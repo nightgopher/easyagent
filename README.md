@@ -53,6 +53,9 @@
 
 从上方按钮或 [Easy Suite 下载页](https://nightgopher.github.io/easy-suite/download/) 安装对应版本：
 - **macOS**：打开 `.dmg` 拖入 Applications；可在「设置 → 通用 → 命令行」一键启用 `easyagent` 终端命令。
+- **Windows**：运行 `setup.exe` 安装向导完成安装（x64）。
+- **Linux**：安装 `.deb` 包，或使用 `tar.gz` + 安装脚本（支持应用内自动更新）。
+- **Android**：下载 `.apk` 安装后，扫码或填写主机地址连接桌面 / 服务器。
 - **模型连接**：在桌面端「设置 → 模型连接」填入你的 OpenAI / Claude / 智谱 GLM 密钥，或填入本地 [EasyGateway](https://github.com/nightgopher/easygateway) 地址（默认 `http://localhost:4001`）。
 
 ### 2. 命令行一键安装（macOS / Linux）
