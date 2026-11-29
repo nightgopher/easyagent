@@ -1,73 +1,86 @@
+<div align="center">
+
 # EasyAgent
 
-**Go 驱动的个人 AI 编程助手与 Agent 工作台 — 覆盖原生桌面、Android、Web、终端 TUI 与飞书。**
+**把你的编程 Agent，装进桌面、手机和飞书。**
 
-[English](README_EN.md) · 官方网站：[Easy Suite](https://nightgopher.github.io/easy-suite/) · 在线文档：[文档中心](https://nightgopher.github.io/easy-suite/docs/) · 仓库文档：[docs/](docs/)
+原生桌面端 · Android 手机端 · Web 工作区 · 终端 TUI · 飞书机器人，全端共用同一套本地优先会话。<br />
+在对话中读写代码、按步审批工具执行，离开电脑也能随时查看进度与接收交付文件。
 
-在对话中阅读与修改代码、按步审批工具执行，并把每段任务保留为可继续的历史会话。日常在桌面或终端工作区使用，离开电脑也能通过 Android 手机或已配对的飞书账号远程指挥；底层能力通过公共 Go SDK 复用。
+简体中文 · [English](README_EN.md)
 
-![EasyAgent 原生桌面客户端](https://nightgopher.github.io/easy-suite/screenshots/easyagent-desktop.webp)
+[![Release](https://img.shields.io/github/v/release/nightgopher/easyagent?color=34d399&label=release&style=flat-square)](https://github.com/nightgopher/easyagent/releases/latest)
+[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Android-1f2d2e?style=flat-square)](https://nightgopher.github.io/easy-suite/download/)
+[![Built with](https://img.shields.io/badge/built%20with-Go%20%2B%20MyGo-00ADD8?style=flat-square)](go.mod)
+[![License](https://img.shields.io/github/license/nightgopher/easyagent?color=38bdf8&style=flat-square)](LICENSE)
 
-## 核心能力
+<br />
 
-- **原生桌面客户端**：Go / MyGo 原生界面，支持本机与多台远程主机切换、Slash 命令、工具审批，连接凭据由系统钥匙串保存。
-- **Android 手机端**：Kotlin / Jetpack Compose 原生客户端，保存并切换多个远程主机，支持流式对话、工具审批与消息排队，见 [手机端说明](mobile-native/README.md)。
-- **Web 工作区**：浏览器访问完整工作台，支持流式对话、模型切换、工具结果展开、历史会话与飞书 / MCP 设置，断线恢复且保留草稿。
-- **终端 TUI**：全屏界面、Markdown 渲染、工具分组折叠、鼠标选区复制，支持 `/loop` 循环任务与会话搜索。
-- **飞书对话与交付**：长连接接收消息，卡片随生成过程实时刷新；首次配对鉴权，支持主动播报（`send_message`）与文件直达聊天（`send_file`）。
-- **MCP 与技能市场**：官方 Go SDK 传输（stdio / Streamable HTTP / SSE / OAuth），内置技能市场搜索与安装（`~/.agents/skills`）。
-- **可复用 Go SDK**：Provider、工具系统、会话持久化、上下文压缩、Skills、本地/SSH 执行与 `AgentSession`。
+[![下载 macOS Apple Silicon](https://img.shields.io/badge/macOS-Apple%20Silicon%20.dmg-11181c?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/nightgopher/easyagent/releases/latest)
+[![下载 Linux 版](https://img.shields.io/badge/Linux-.deb%20%2F%20tar.gz-1d4ed8?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/nightgopher/easyagent/releases/latest)
+[![下载 Android APK](https://img.shields.io/badge/Android-APK%20%E4%B8%8B%E8%BD%BD-15803d?style=for-the-badge&logo=android&logoColor=white)](https://github.com/nightgopher/easyagent/releases/latest/download/easyagent-android.apk)
 
-## 快速安装
+<br />
 
-### 一键安装命令行（macOS / Linux）
+[官方网站](https://nightgopher.github.io/easy-suite/) · [下载中心](https://nightgopher.github.io/easy-suite/download/) · [52 秒宣传片](https://nightgopher.github.io/easy-suite/#easyagent) · [文档中心](https://nightgopher.github.io/easy-suite/docs/) · [参与贡献](docs/CONTRIBUTING.md)
+
+<br />
+
+<img src="https://nightgopher.github.io/easy-suite/screenshots/easyagent-desktop.webp" alt="EasyAgent 原生桌面客户端" width="860" />
+
+</div>
+
+---
+
+## 核心体验
+
+- **原生桌面，开箱顺滑**：Go / MyGo 原生客户端，支持切换本机与多台远程主机，凭据存在系统钥匙串，告别网页卡顿。
+- **离开电脑，手机和飞书接着用**：Android 原生客户端随时查看输出、审批敏感命令；飞书长连接机器人支持实时刷新卡片并直达交付文件。
+- **工具审批与长会话不丢进度**：每一步文件修改、终端命令都可按步确认；Web / 终端断线可恢复，历史会话按工作区归档。
+- **主流模型自由接入**：支持 OpenAI、Anthropic (Claude)、智谱 GLM 等兼容接口；配合 [EasyGateway](https://github.com/nightgopher/easygateway) 可实现多模型自动切换与 GPT 等订阅额度复用。
+- **MCP 与技能市场**：原生支持 MCP 工具扩展（stdio / Streamable HTTP / OAuth），内置技能市场一键安装到 `~/.agents/skills`。
+
+## 52 秒产品宣传片
+
+点击封面前往官网观看完整 1080p 演示（原生桌面、个人管家与 Android 远程审批）：
+
+[![观看 EasyAgent 52 秒产品宣传片](https://nightgopher.github.io/easy-suite/videos/easyagent-promo-poster.jpg)](https://nightgopher.github.io/easy-suite/#easyagent)
+
+## 快速开始
+
+### 1. 桌面端 / 手机端
+
+从上方按钮或 [Easy Suite 下载页](https://nightgopher.github.io/easy-suite/download/) 安装对应版本：
+- **macOS**：打开 `.dmg` 拖入 Applications；可在「设置 → 通用 → 命令行」一键启用 `easyagent` 终端命令。
+- **模型连接**：在桌面端「设置 → 模型连接」填入你的 OpenAI / Claude / 智谱 GLM 密钥，或填入本地 [EasyGateway](https://github.com/nightgopher/easygateway) 地址（默认 `http://localhost:4001`）。
+
+### 2. 命令行一键安装（macOS / Linux）
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/nightgopher/easyagent/main/scripts/install.sh | bash
 ```
 
-### 桌面端与手机端
-
-前往 [GitHub Releases](https://github.com/nightgopher/easyagent/releases/latest) 或 [Easy Suite 下载页](https://nightgopher.github.io/easy-suite/download/) 获取安装包：
-
-| 平台 | 安装产物 | 说明 |
-|---|---|---|
-| **macOS (Apple Silicon)** | `easyagent-native-darwin-arm64.dmg` | 拖入 Applications；可在「设置 → 通用 → 命令行」一键安装 `easyagent` |
-| **Linux 桌面** | `easyagent-native-linux-<架构>.deb` | 或使用 `tar.gz` + 用户级安装脚本（支持应用内自动更新） |
-| **Android (8.0+)** | [`easyagent-android.apk`](https://github.com/nightgopher/easyagent/releases/latest/download/easyagent-android.apk) | 备用包：[`easyagent-android.zip`](https://github.com/nightgopher/easyagent/releases/latest/download/easyagent-android.zip) |
-| **Debian / Ubuntu 服务端** | `easyagent-server_<版本>-1_<架构>.deb` | 自动注册 `systemd`（`127.0.0.1:8080`）并生成 `/etc/easyagent/easyagent.env` |
-
-## 配置模型
-
-### 方式一：飞书登录 EasyCode（免配密钥）
-
-- **桌面端**：打开「设置 → 模型连接 → EasyCode 飞书登录」，完成浏览器授权即可自动启用账号可用模型。
-- **命令行**：运行 `easyagent easycode login`（远程 SSH 加 `--no-browser`），用 `easyagent easycode models` / `use <模型ID>` 切换。
-
-### 方式二：直连模型或接入 EasyGateway
-
-环境变量统一使用 `EA_*` 前缀。若配合 [EasyGateway](https://github.com/nightgopher/easygateway) 使用，只需将 `EA_BASE_URL` 指向网关地址（默认 `http://localhost:4001`）：
+在项目目录配置 `.env`（或 `~/.easyagent/.env`）：
 
 ```dotenv
 EA_PROVIDER=openai
-EA_BASE_URL=http://localhost:4001
+EA_BASE_URL=http://localhost:4001   # 或其他 OpenAI 兼容服务地址
 EA_MODEL=your-model-id
 EA_API_KEY=your-api-key
 ```
 
-可用 `EA_SERVER_API_KEY` 单独设置 HTTP API 的 Bearer 令牌（未设置时默认使用 `EA_API_KEY`）。更多 Provider、工具权限与路径策略见 [配置说明](docs/CONFIG.md)。
-
-## 常用命令
+常用命令：
 
 ```bash
-easyagent                         # 交互式 TUI 对话（按步询问工具审批）
-easyagent -y                      # 完全权限模式：自动批准 + 解除路径限制
-easyagent run -p "分析这个项目"    # 执行单次任务并退出
-easyagent serve --listen 127.0.0.1:8080   # 启动 Web 工作区与 HTTP API
-easyagent update                  # 校验 SHA-256 并原子升级到最新 Release
+easyagent                                 # 交互式终端 TUI（按步询问工具审批）
+easyagent -y                              # 自动批准模式
+easyagent run -p "分析这个项目"            # 执行单次任务并退出
+easyagent serve --listen 127.0.0.1:8080   # 启动 Web 工作区
+easyagent update                          # 校验 SHA-256 并升级到最新 Release
 ```
 
-### TUI 常用快捷键
+<details>
+<summary>TUI 常用快捷键</summary>
 
 | 按键 / 命令 | 作用 |
 |---|---|
@@ -77,9 +90,9 @@ easyagent update                  # 校验 SHA-256 并原子升级到最新 Rele
 | `Ctrl+R` | 搜索当前会话输入历史并回填 |
 | `Ctrl+O` / `Ctrl+T` | 展开最近工具组 / 进入工具浏览 |
 | `F2` / `F3` | 复制最近回复 / 复制完整对话与工具结果 |
-| `/config` | 配置 CLI 默认模型和飞书看门狗；默认模型与桌面设置独立 |
-| `/watch` | 直接打开飞书看门狗设置，Linux 常驻条件见[部署说明](docs/LARK_WATCH.md) |
-| `/loop 5m <任务>` | 在当前会话创建定时循环任务（`/loop clear` 停止） |
+| `/loop 5m <任务>` | 创建定时循环任务（`/loop clear` 停止） |
+
+</details>
 
 ## 从源码构建
 
@@ -89,29 +102,14 @@ easyagent update                  # 校验 SHA-256 并原子升级到最新 Rele
 git clone https://github.com/nightgopher/easyagent.git
 cd easyagent
 make build
-cp .env.example .env   # 填写 Provider、模型与密钥
-./bin/easyagent
+cp .env.example .env && ./bin/easyagent
 ```
 
-## 文档
+## 文档与开发
 
-| 需要做什么 | 文档 |
-|---|---|
-| 配置模型、权限、路径与认证 | [配置说明](docs/CONFIG.md) |
-| 连接 Mac / 迷你主机、构建桌面应用 | [桌面客户端](docs/DESKTOP.md) |
-| 用 Android 手机连接远程 Agent | [Android 手机端](mobile-native/README.md) |
-| 扫码远程访问与中继设计 | [扫码远程访问](docs/RELAY_ACCESS_DESIGN.md) |
-| 配置外部工具、项目授权与 OAuth | [MCP](docs/MCP.md) |
-| 浏览与安装技能市场技能 | [技能市场](docs/SKILL_MARKET.md) |
-| 接入飞书、配对与排错 | [飞书](docs/FEISHU.md) |
-| 开机启动、同步 main、健康检查与回滚 | [部署运维](docs/MINI_DEPLOY.md) |
-| 远程部署的隔离与 HTTPS | [安全模型](docs/SECURITY_MODEL.md) |
-| 接入 HTTP / SSE / WebSocket | [API](docs/API.md) |
-| 理解源码与 SDK 边界 | [架构](docs/ARCHITECTURE.md) |
-| 开发、测试、合并与发布 | [贡献指南](docs/CONTRIBUTING.md) · [版本与发布](docs/RELEASING.md) · [更新记录](CHANGELOG.md) |
+- 完整使用手册、配置项与部署说明请访问 **[Easy Suite 在线文档中心](https://nightgopher.github.io/easy-suite/docs/)**。
+- 源码架构、SDK 边界与贡献规范见仓库内 [docs/](docs/)（含 [架构说明](docs/ARCHITECTURE.md) 与 [贡献指南](docs/CONTRIBUTING.md)）。
 
-完整文档索引见 [docs/README.md](docs/README.md) 或访问 [Easy Suite 文档中心](https://nightgopher.github.io/easy-suite/docs/)。
+## 许可
 
-## 许可与开源组件
-
-项目代码使用 [MIT License](LICENSE)。第三方代码的来源与许可保留在各自目录，修改和发布时须保留对应许可及 NOTICE。
+项目代码使用 [MIT License](LICENSE)，第三方组件许可保留在各自目录。
