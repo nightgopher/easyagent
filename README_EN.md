@@ -1,35 +1,56 @@
+<div align="center">
+
 # EasyAgent
 
-**A Go-powered personal AI coding assistant and agent workbench — native desktop, Android, web, terminal TUI, Feishu, and MCP.**
+**A Go-powered personal AI coding assistant and agent workbench — native desktop, Android, web, terminal TUI, and Feishu.**
 
-[中文文档](README.md) · Website: [Easy Suite](https://nightgopher.github.io/easy-suite/) · Docs: [Online Docs](https://nightgopher.github.io/easy-suite/docs/)
+Read and edit code in conversation, approve tools step-by-step, and keep resumable sessions across every device.<br />
+Local-first, open-source, and backed by a reusable Go SDK.
 
-EasyAgent reads and edits code, runs tools with explicit approval, and keeps resumable sessions across a native desktop client, an Android app, a browser workspace, a terminal TUI, and Feishu chats. Its agent core (providers, tools, sessions, context compaction, skills, local/SSH execution) is reusable as a public Go SDK.
+[简体中文](README.md) · English
 
-![EasyAgent Desktop](https://nightgopher.github.io/easy-suite/screenshots/easyagent-desktop.webp)
+[![Release](https://img.shields.io/github/v/release/nightgopher/easyagent?color=34d399&label=release&style=flat-square)](https://github.com/nightgopher/easyagent/releases/latest)
+[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Android-1f2d2e?style=flat-square)](https://nightgopher.github.io/easy-suite/download/)
+[![Built with](https://img.shields.io/badge/built%20with-Go%20%2B%20MyGo-00ADD8?style=flat-square)](go.mod)
+[![License](https://img.shields.io/github/license/nightgopher/easyagent?color=38bdf8&style=flat-square)](LICENSE)
 
-> Documentation is Chinese-first. See [README.md](README.md) and [docs/](docs/) for the full manuals; this page covers the essentials in English.
+<br />
 
-## Install
+[![Download macOS Apple Silicon](https://img.shields.io/badge/macOS-Apple%20Silicon%20.dmg-11181c?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/nightgopher/easyagent/releases/latest)
+[![Download Linux](https://img.shields.io/badge/Linux-.deb%20%2F%20tar.gz-1d4ed8?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/nightgopher/easyagent/releases/latest)
+[![Download Android APK](https://img.shields.io/badge/Android-APK%20Download-15803d?style=for-the-badge&logo=android&logoColor=white)](https://github.com/nightgopher/easyagent/releases/latest/download/easyagent-android.apk)
 
-### One-line CLI install (macOS / Linux)
+<br />
+
+[Website](https://nightgopher.github.io/easy-suite/) · [Downloads](https://nightgopher.github.io/easy-suite/download/) · [52s Promo Video](https://nightgopher.github.io/easy-suite/#easyagent) · [Docs](https://nightgopher.github.io/easy-suite/docs/) · [Contributing](docs/CONTRIBUTING.md)
+
+<br />
+
+<img src="https://nightgopher.github.io/easy-suite/screenshots/easyagent-desktop.webp" alt="EasyAgent Native Desktop" width="860" />
+
+</div>
+
+---
+
+> Documentation is Chinese-first. See [README.md](README.md) and the [Online Docs Center](https://nightgopher.github.io/easy-suite/docs/) for full manuals; this page covers the essentials in English.
+
+## Highlights
+
+- **Native Desktop**: Go / MyGo desktop app with local & remote host switching, slash commands, tool approval, and system keychain credential storage.
+- **Mobile & Feishu Companion**: Native Kotlin / Jetpack Compose Android app for remote host switching and approvals, plus Feishu bot integration with streaming cards and file delivery.
+- **Web Workspace & Terminal TUI**: Full-screen TUI with `/loop` scheduled tasks and resumable browser workspace.
+- **Any Model & Gateway**: Works with OpenAI, Anthropic, Zhipu GLM, or [EasyGateway](https://github.com/nightgopher/easygateway) for multi-model fallback and subscription quota sharing.
+- **MCP & Skills**: Official Go SDK MCP transports (stdio / Streamable HTTP / OAuth) and shared skill market (`~/.agents/skills`).
+
+## Quickstart
+
+One-line CLI install (macOS / Linux):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/nightgopher/easyagent/main/scripts/install.sh | bash
 ```
 
-### Desktop, Mobile & Server
-
-Download installers from [GitHub Releases](https://github.com/nightgopher/easyagent/releases/latest) or the [Easy Suite Download Page](https://nightgopher.github.io/easy-suite/download/):
-
-- **macOS (Apple Silicon)** — `easyagent-native-darwin-arm64.dmg` (includes one-click `easyagent` CLI symlink in Settings).
-- **Linux desktop** — `easyagent-native-linux-<arch>.deb`, or `tar.gz` + user-level install script.
-- **Servers (Debian/Ubuntu)** — `easyagent-server_<version>-1_<arch>.deb` registers a systemd service on `127.0.0.1:8080` and generates a random `EA_SERVER_API_KEY`.
-- **Android (8.0+)** — [easyagent-android.apk](https://github.com/nightgopher/easyagent/releases/latest/download/easyagent-android.apk) or [ZIP mirror](https://github.com/nightgopher/easyagent/releases/latest/download/easyagent-android.zip).
-
-## Quickstart
-
-Minimal configuration for an OpenAI-compatible upstream or [EasyGateway](https://github.com/nightgopher/easygateway) (`EA_*` prefix):
+Minimal configuration (`EA_*` prefix in `.env` or `~/.easyagent/.env`):
 
 ```dotenv
 EA_PROVIDER=openai
@@ -38,7 +59,7 @@ EA_MODEL=your-model-id
 EA_API_KEY=your-api-key
 ```
 
-Run the terminal TUI or web workspace:
+Run TUI or Web workspace:
 
 ```bash
 easyagent                                 # interactive TUI
@@ -54,10 +75,7 @@ make build
 cp .env.example .env && ./bin/easyagent
 ```
 
-## Security
+## Security & Contributing
 
-Report vulnerabilities privately via GitHub's **Report a vulnerability** button on the [Security tab](https://github.com/nightgopher/easyagent/security) — see [SECURITY.md](SECURITY.md). Please do not open public issues for security problems.
-
-## Contributing
-
-See [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) (Chinese). Every PR runs the full verify pipeline: Go tests, vet, golangci-lint with a shrink-only legacy baseline, race + coverage gates, govulncheck, and Android unit/lint/build checks for client changes. Keep changes minimal and add regression tests for behavior you touch.
+- Report vulnerabilities privately via GitHub's **Report a vulnerability** button on the [Security tab](https://github.com/nightgopher/easyagent/security) — see [SECURITY.md](SECURITY.md).
+- See [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) for the full verify pipeline (Go tests, vet, golangci-lint, race + coverage gates, govulncheck, and Android checks).
