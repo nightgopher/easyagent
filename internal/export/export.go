@@ -124,9 +124,10 @@ func userText(message ai.UserMessage) string {
 	}
 	var b strings.Builder
 	for _, block := range message.Content {
-		if block.Type == "text" {
+		switch block.Type {
+		case "text":
 			b.WriteString(block.Text)
-		} else if block.Type == "image" {
+		case "image":
 			b.WriteString("[图片]")
 		}
 	}
@@ -146,8 +147,12 @@ func renderMarkdown(messages []ai.Message, opts Options) string {
 	b.WriteString("# 会话导出:" + opts.Title + "\n\n")
 	b.WriteString("- 会话 ID:`" + opts.SessionID + "`\n")
 	b.WriteString("- 导出时间:" + time.Now().Format("2006-01-02 15:04:05") + "\n")
-	b.WriteString(fmt.Sprintf("- 消息数:%d\n", len(messages)))
-	b.WriteString(fmt.Sprintf("- 包含工具调用:%s\n", map[bool]string{true: "是", false: "否"}[opts.IncludeTools]))
+	fmt.Fprintf(&b, "- 消息数:%d\n", len(messages))
+	includeTools := "否"
+	if opts.IncludeTools {
+		includeTools = "是"
+	}
+	fmt.Fprintf(&b, "- 包含工具调用:%s\n", includeTools)
 	b.WriteString("\n---\n\n")
 
 	for _, message := range messages {
