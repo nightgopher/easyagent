@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -24,7 +25,6 @@ func TestTerminalAccess(t *testing.T) {
 	}{
 		{"unauthenticated", "1", "", "valid", "", 401},
 		{"disabled", "", workspaceSessionTestToken, "valid", "", 403},
-		{"missing session", "1", workspaceSessionTestToken, "", "", 400},
 		{"invalid session", "1", workspaceSessionTestToken, "../escape", "", 404},
 		{"foreign origin", "1", workspaceSessionTestToken, "valid", "https://evil.example", 403},
 	} {
@@ -65,6 +65,46 @@ func TestTerminalAccess(t *testing.T) {
 	w := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(w, localReq("GET", "/terminal", nil))
 	require.Equal(t, 401, w.Code)
+}
+
+// A draft session has no id yet: the workspace query names the shell directory
+// directly, and a param-less dial falls back to the global workspace.
+func TestTerminalWorkspaceParam(t *testing.T) {
+	t.Setenv("EA_ENABLE_TERMINAL", "1")
+	t.Setenv("SHELL", "/bin/sh")
+	f := newWorkspaceSessionFixture(t)
+	server := httptest.NewServer(f.handler)
+	defer server.Close()
+	base := strings.Replace(server.URL, "http", "ws", 1) + "/terminal"
+	headers := http.Header{"Authorization": {"Bearer " + workspaceSessionTestToken}}
+
+	for _, tc := range []struct {
+		name   string
+		params url.Values
+		ok     bool
+		status int
+	}{
+		{"workspace", url.Values{"workspace": {f.project}}, true, 0},
+		{"global fallback", nil, true, 0},
+		{"missing workspace", url.Values{"workspace": {filepath.Join(f.project, "missing")}}, false, 404},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			target := base
+			if tc.params != nil {
+				target += "?" + tc.params.Encode()
+			}
+			conn, response, err := websocket.DefaultDialer.Dial(target, headers)
+			if tc.ok {
+				require.NoError(t, err)
+				conn.Close()
+				return
+			}
+			require.Error(t, err)
+			require.NotNil(t, response)
+			response.Body.Close()
+			require.Equal(t, tc.status, response.StatusCode)
+		})
+	}
 }
 
 func TestTerminalInteractiveDirectoryResizeInterruptAndCleanup(t *testing.T) {

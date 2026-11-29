@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"os"
 	"strconv"
 	"time"
 
@@ -26,6 +27,22 @@ func terminalSize(cols, rows uint16) (uint16, uint16) {
 	return cols, rows
 }
 
+// terminalCwd resolves the shell's directory: an explicit session's workspace,
+// else a named workspace (a draft session has no id yet), else the global
+// workspace via the shared root lookup.
+func (s *Server) terminalCwd(w http.ResponseWriter, r *http.Request) (string, bool) {
+	dir := r.URL.Query().Get("workspace")
+	if r.URL.Query().Has("session_id") || dir == "" {
+		return s.workspaceRoot(w, r)
+	}
+	info, err := os.Stat(dir)
+	if err != nil || !info.IsDir() {
+		writeError(w, http.StatusNotFound, "workspace not found")
+		return "", false
+	}
+	return dir, true
+}
+
 // A manual shell is opt-in and always authenticated, independent of Agent tools.
 func (s *Server) handleTerminal(w http.ResponseWriter, r *http.Request) {
 	if s.apiKey == "" || !s.wsAuthorized(r) {
@@ -40,11 +57,7 @@ func (s *Server) handleTerminal(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "interactive terminal is not enabled on this host")
 		return
 	}
-	if !r.URL.Query().Has("session_id") {
-		writeError(w, http.StatusBadRequest, "session_id is required")
-		return
-	}
-	cwd, ok := s.workspaceRoot(w, r)
+	cwd, ok := s.terminalCwd(w, r)
 	if !ok {
 		return
 	}
