@@ -517,6 +517,13 @@ func (a *preview) liveComposer(c *ui.Context) {
 					a.action(c, "放弃录音").Disabled(l.Loading["voice"]).OnClick(a.discardPendingVoice)
 				})
 			}
+			if l.Loading["compact"] || l.Loading["compact/"+s.RemoteID] {
+				ui.Row(c).Gap(10).FillWidth().AlignItems(ui.Center).Margin(2, 0).Children(func() {
+					ui.Divider(c).Grow(1)
+					ui.Text(c, "正在压缩上下文").FontSize(12).TextColor(c.Theme().TextMuted)
+					ui.Divider(c).Grow(1)
+				})
+			}
 			box := ui.Column(c).Label("输入面板").Padding(13, 14, 10, 14).Gap(6).Radius(12).Background(composerSurface(c)).Border(1, c.Theme().Accent.Alpha(.32))
 			box.Children(func() {
 				if s.SelectedExpertID != "" {
