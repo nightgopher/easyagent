@@ -10,13 +10,14 @@ Local-first, open-source, and backed by a reusable Go SDK.
 [简体中文](README.md) · English
 
 [![Release](https://img.shields.io/github/v/release/nightgopher/easyagent?color=34d399&label=release&style=flat-square)](https://github.com/nightgopher/easyagent/releases/latest)
-[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Android-1f2d2e?style=flat-square)](https://nightgopher.github.io/easy-suite/download/)
+[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20Android-1f2d2e?style=flat-square)](https://nightgopher.github.io/easy-suite/download/)
 [![Built with](https://img.shields.io/badge/built%20with-Go%20%2B%20MyGo-00ADD8?style=flat-square)](go.mod)
 [![License](https://img.shields.io/github/license/nightgopher/easyagent?color=38bdf8&style=flat-square)](LICENSE)
 
 <br />
 
-[![Download macOS Apple Silicon](https://img.shields.io/badge/macOS-Apple%20Silicon%20.dmg-11181c?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/nightgopher/easyagent/releases/latest)
+[![Download macOS Apple Silicon](https://img.shields.io/badge/macOS-Apple%20Silicon%20.dmg-11181c?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/nightgopher/easyagent/releases/latest/download/easyagent-native-darwin-arm64.dmg)
+[![Download Windows](https://img.shields.io/badge/Windows-x64%20setup.exe-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/nightgopher/easyagent/releases/latest/download/easyagent-native-windows-amd64-setup.exe)
 [![Download Linux](https://img.shields.io/badge/Linux-.deb%20%2F%20tar.gz-1d4ed8?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/nightgopher/easyagent/releases/latest)
 [![Download Android APK](https://img.shields.io/badge/Android-APK%20Download-15803d?style=for-the-badge&logo=android&logoColor=white)](https://github.com/nightgopher/easyagent/releases/latest/download/easyagent-android.apk)
 
