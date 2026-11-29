@@ -12,12 +12,22 @@ import (
 	"github.com/nightgopher/easyagent/internal/feishu"
 )
 
-// Codex 模型清单走 ChatGPT 后端 /codex/models，只有登录账号可用的模型。
+// Codex 模型清单对齐 ChatGPT 订阅通道实际可用模型（2026-11 实测：
+// gpt-5.2/5.1-codex 系在订阅 /codex/responses 返回 400 model not supported；
+// gpt-6.2-sol/gpt-6.1-sol/gpt-5.6-sol 实测可用）。与官方 Codex
+// models-manager bundled 目录（visibility=list）保持一致。
 var codexModels = []codex.Model{
-	{ID: "gpt-5.2-codex", Name: "GPT-5.2 Codex", ContextWindow: 272000},
-	{ID: "gpt-5.1-codex-max", Name: "GPT-5.1 Codex Max", ContextWindow: 272000},
-	{ID: "gpt-5.1-codex", Name: "GPT-5.1 Codex", ContextWindow: 272000},
-	{ID: "gpt-5.1-codex-mini", Name: "GPT-5.1 Codex Mini", ContextWindow: 272000},
+	{ID: "gpt-6.2-sol", Name: "GPT-6.2-Sol", ContextWindow: 500000},
+	{ID: "gpt-6.2-astra", Name: "GPT-6.2-Astra", ContextWindow: 272000},
+	{ID: "gpt-6.1-sol", Name: "GPT-6.1 Sol", ContextWindow: 272000},
+	{ID: "gpt-6.1-terra", Name: "GPT-6.1 Terra", ContextWindow: 500000},
+	{ID: "gpt-6-sol", Name: "GPT-6 Sol", ContextWindow: 272000},
+	{ID: "gpt-6-luna", Name: "GPT-6 Luna", ContextWindow: 272000},
+	{ID: "gpt-6-astra", Name: "GPT-6 Astra", ContextWindow: 272000},
+	{ID: "gpt-5.6-sol", Name: "GPT-5.6 Sol", ContextWindow: 272000},
+	{ID: "gpt-5.6-terra", Name: "GPT-5.6 Terra", ContextWindow: 272000},
+	{ID: "gpt-5.6-luna", Name: "GPT-5.6 Luna", ContextWindow: 272000},
+	{ID: "gpt-5.5", Name: "GPT-5.5", ContextWindow: 272000},
 }
 
 // runCodexCommand implements `easyagent codex login|status|models|logout`.
@@ -35,6 +45,11 @@ func runCodexCommand(ctx context.Context, args []string, home string, out io.Wri
 	encoder := json.NewEncoder(out)
 	switch args[0] {
 	case "login":
+		if _, loggedIn, statusErr := manager.Status(ctx); statusErr != nil {
+			return statusErr
+		} else if loggedIn {
+			return errors.New("当前 ChatGPT 账号已登录；请先退出或选择其他已有账号")
+		}
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 		defer cancel()
 		session, err := manager.StartLogin(ctx)
