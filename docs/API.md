@@ -539,7 +539,9 @@ GET /health
 | POST | `/settings/feishu/qr/poll` | 使用 `device_code` 轮询注册结果，不自动保存凭据 |
 | POST | `/settings/feishu/qr/confirm` | 使用当前 `device_code` 确认保存已完成注册的凭据 |
 | POST | `/settings/feishu/bridge/restart` | 非托管主机启动/重启进程内桥接；systemd 托管主机返回 409 |
-| POST | `/feishu/relay` | 看门狗托付任务给进程内桥接：`{session_id, prompt, request_id?, title?, preview?}`，以 `larkwatch` 渠道运行并由扫码绑定的机器人发流式卡片；核心受理即返回 `{"status":"accepted"}`（会话忙转插话时为 `steered`）。桥接未在本进程运行返回 503 `bridge_unavailable`，未受理返回 409 `not_admitted` |
+| GET | `/feishu/relay/capabilities?session_id=…` | 只读预检；`image_inputs: true` 表示绑定桥接可在主人私聊回传、指定会话模型明确支持图片。无明确支持不应上传；会话忙或桥接不可用时等待重试 |
+| POST | `/feishu/relay` | 文本巡检托付给绑定桥接：`{session_id, prompt, request_id?, title?, preview?}`。受理为 `accepted`；会话忙时可转插话 `steered` |
+| POST | `/feishu/relay/images` | 含图片的批次使用独立入口，携带 `image_count`、`image_only`、按顺序排列的会话 `attachment_ids` 及稳定的 `request_id`。503 `bridge_unavailable` 或 409 `not_admitted` 保留待发，不转文本插话；409 `image_inputs_unavailable` 表示图片未被受理，可按未查看处理 |
 | POST | `/asr/transcribe` | 上传音频并转写，需配置语音服务 |
 | GET / PUT | `/settings/model-services` | 读取或局部更新 ASR 和 Jev 连接；不回显密钥，显式 `clear_asr_api_key` / `clear_jev_api_key` 清除密钥。`jev_observe_triage` 默认 false，开启即同意向判断模型服务发送被观察消息 |
 | POST | `/triage` | 判断一批消息；观察开关关闭时不会请求上游。结果仅供观察，不拦截消息或替代审批 |

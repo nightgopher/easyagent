@@ -783,20 +783,27 @@ func (e notAdmittedError) Unwrap() error { return e.err }
 
 // chatKey/messageID 用于 send_message 工具的独立播报投递；可为空（不投递）。
 func (h *Handler) streamChat(ctx context.Context, chatKey, messageID, sessionID, prompt string, card *StreamingCardHandle, requestIDs ...string) (string, error) {
-	return h.streamChatOn(ctx, "feishu", chatKey, messageID, sessionID, prompt, card, requestIDs...)
+	var requestID string
+	if len(requestIDs) > 0 {
+		requestID = requestIDs[0]
+	}
+	return h.streamChatOn(ctx, "feishu", chatKey, messageID, sessionID, prompt, card, requestID, nil)
 }
 
 // streamChatOn 与 streamChat 相同，但以指定渠道提交任务（如看门狗的 larkwatch），
 // 使渠道对应的权限模式生效。
-func (h *Handler) streamChatOn(ctx context.Context, channel, chatKey, messageID, sessionID, prompt string, card *StreamingCardHandle, requestIDs ...string) (string, error) {
+func (h *Handler) streamChatOn(ctx context.Context, channel, chatKey, messageID, sessionID, prompt string, card *StreamingCardHandle, requestID string, attachments []string) (string, error) {
 	startTime := time.Now()
-	values := map[string]string{
+	values := map[string]any{
 		"prompt":     prompt,
 		"session_id": sessionID,
 		"channel":    channel,
 	}
-	if len(requestIDs) > 0 && requestIDs[0] != "" {
-		values["request_id"] = requestIDs[0]
+	if requestID != "" {
+		values["request_id"] = requestID
+	}
+	if len(attachments) > 0 {
+		values["inputs"] = map[string][]string{"attachments": attachments}
 	}
 	body, _ := json.Marshal(values)
 
@@ -810,7 +817,13 @@ func (h *Handler) streamChatOn(ctx context.Context, channel, chatKey, messageID,
 	req.Header.Set("Accept", "text/event-stream")
 	setAgentAuth(req, h.piAgentAPIKey)
 
-	resp, err := h.httpClient.Do(req)
+	client := h.httpClient
+	if channel == relayChannel {
+		private := *client
+		private.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		client = &private
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return "", notAdmittedError{fmt.Errorf("do request: %w", err)}
 	}
@@ -822,11 +835,14 @@ func (h *Handler) streamChatOn(ctx context.Context, channel, chatKey, messageID,
 			Code string `json:"code"`
 		}
 		_ = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&failure)
-		if resp.StatusCode == http.StatusConflict && failure.Code == "request_conflict" && sessionID != "" && values["request_id"] != "" {
+		if resp.StatusCode == http.StatusConflict && failure.Code == "request_conflict" && channel == "feishu" && sessionID != "" && requestID != "" {
 			// /new 后旧消息重投仍应回放原任务，不能拿新会话再执行。
 			// 只去掉会话约束；原身份与内容仍由核心校验，最多查询一次。
 			resp.Body.Close()
-			return h.streamChatOn(ctx, channel, chatKey, messageID, "", prompt, card, values["request_id"])
+			return h.streamChatOn(ctx, channel, chatKey, messageID, "", prompt, card, requestID, nil)
+		}
+		if resp.StatusCode == http.StatusConflict && failure.Code == "image_inputs_unavailable" && len(attachments) > 0 {
+			return "", ErrRelayImageInputsUnavailable
 		}
 		if resp.StatusCode == http.StatusConflict && failure.Code == "busy" {
 			// 会话有任务在跑：交给上层转插话，而不是当错误抛给用户。
@@ -1095,7 +1111,11 @@ func (h *Handler) getAnySender() string {
 func (h *Handler) getRoute(chatKey string) *ChatRoute {
 	h.routesMu.Lock()
 	defer h.routesMu.Unlock()
-	return h.routes[chatKey]
+	if route := h.routes[chatKey]; route != nil {
+		copy := *route
+		return &copy
+	}
+	return nil
 }
 
 func (h *Handler) setRoute(chatKey string, route *ChatRoute) {

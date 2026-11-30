@@ -149,19 +149,20 @@ type feishuForm struct {
 	Bridge, FeishuSaved, Pairing, QR, QRAuthorized bool
 }
 type settingsState struct {
-	ModelShowChatGPT                                        bool
-	ModelTab                                                string
-	ModelServices, SavedModelServices                       modelServicesForm
-	ModelServicesLoaded                                     bool
-	SpeechAPIKey                                            string
-	HookDraft, HookSaved, HookRevision                      string
-	HookEvent, HookTool, HookCommand, HookArgs, HookTimeout string
-	HookFormOpen, HookEnabled                               bool
-	HookEditIndex                                           int
-	HookEpoch                                               uint64
-	RelayURL, RelayRegistrationKey                          string
-	Business                                                businessSettingsState
-	Teams                                                   teamSettingsState
+	ModelShowChatGPT                   bool
+	ModelTab                           string
+	ModelServices, SavedModelServices  modelServicesForm
+	ModelServicesLoaded                bool
+	SpeechAPIKey                       string
+	HookDraft, HookSaved, HookRevision string
+	hookForm
+	HookBaseline                   hookForm
+	HookFormOpen                   bool
+	HookEditIndex                  int
+	HookEpoch                      uint64
+	RelayURL, RelayRegistrationKey string
+	Business                       businessSettingsState
+	Teams                          teamSettingsState
 	modelForm
 	hostForm
 	mcpForm
@@ -212,6 +213,9 @@ func newSettings() settingsState {
 }
 func (a *preview) openSettings(tab string) {
 	if a.Live != nil && (a.Live.Loading["business-save"] || a.Live.Loading["model-services-save"]) {
+		return
+	}
+	if a.Live != nil && a.Settings.Tab == "hooks" && a.Live.Loading["hooks-save"] {
 		return
 	}
 	requestedTab := tab
@@ -279,6 +283,19 @@ func (a *preview) closeSettings() {
 	}
 	if a.Live != nil && (a.Live.Loading["business-save"] || a.Live.Loading["model-services-save"]) {
 		return
+	}
+	if a.Live != nil && a.Settings.Tab == "hooks" {
+		if a.Live.Loading["hooks-save"] {
+			return
+		}
+		if a.Settings.hooksDirty() {
+			a.requestConfirmation("放弃未保存的修改？", "返回工作区将丢弃未保存的 Hooks 修改。", func() {
+				a.Settings.HookFormOpen = false
+				a.Settings.HookDraft = a.Settings.HookSaved
+				a.closeSettings()
+			})
+			return
+		}
 	}
 	if a.Live != nil && a.Settings.Business.dirty() {
 		a.businessNavigate(a.closeSettings)
@@ -357,6 +374,8 @@ func settingsPageMatches(p settingsPage, search string) bool {
 		text += " api key 供应商 provider 模型服务 网关 codex"
 	case "permissions":
 		text += " 审批 批准 自动执行 approval"
+	case "hooks":
+		text += " 钩子 事件钩子 触发器"
 	case "mcp":
 		text += " 工具服务 stdio sse 扩展"
 	case "experiments":

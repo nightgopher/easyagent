@@ -22,6 +22,7 @@ type ChatState struct {
 // pendingBatch is the single outbox slot. Retry the saved request verbatim;
 // never rediscover its messages from a moving window or substitute a new target.
 type pendingBatch struct {
+	Images    []pendingImage   `json:"images,omitempty"`
 	Request   RelayRequest     `json:"request"`
 	CoreID    string           `json:"core_id"`
 	SelfID    string           `json:"self_id"`
@@ -142,7 +143,21 @@ func (w *Watch) deliverPending(ctx, observeCtx context.Context) error {
 			return w.deliveryFailure(errTargetChanged)
 		}
 		w.selfID = self
+		if err := w.prepareImages(ctx, p); err != "" {
+			return w.deliveryFailure(err)
+		}
 		status, err := w.inject.Relay(ctx, p.Request)
+		if err == errImageInputsUnavailable && len(p.Request.AttachmentIDs) > 0 {
+			// Only this explicit refusal guarantees the vision task was never admitted.
+			// Persist the replacement before the next attempt with the same request ID.
+			if !dropImageInputs(&p.Request) {
+				return w.deliveryFailure(errState)
+			}
+			if reason := w.checkpointImages(); reason != "" {
+				return w.deliveryFailure(reason)
+			}
+			return w.deliveryFailure(errNotAdmitted)
+		}
 		if err != nil {
 			reason, ok := err.(deliveryError)
 			if !ok {
