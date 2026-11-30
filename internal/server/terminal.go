@@ -2,7 +2,10 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"time"
 
@@ -26,6 +29,46 @@ func terminalSize(cols, rows uint16) (uint16, uint16) {
 	return cols, rows
 }
 
+// terminalCwd resolves the shell's directory: an explicit session's workspace,
+// else a named workspace (a draft session has no id yet), else the global
+// workspace via the shared root lookup. A named workspace follows the same
+// rule as POST /sessions cwd, so a draft can only open a shell where its
+// session could be created. Project scope never reaches here: the handler
+// refuses the terminal up front.
+func (s *Server) terminalCwd(w http.ResponseWriter, r *http.Request) (string, bool) {
+	dir := r.URL.Query().Get("workspace")
+	if r.URL.Query().Has("session_id") || dir == "" {
+		return s.workspaceRoot(w, r)
+	}
+	root, err := realWorkspaceDir(dir)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "workspace not found")
+		return "", false
+	}
+	return root, true
+}
+
+// realWorkspaceDir canonicalizes a client-named directory the same way
+// POST /sessions accepts cwd: an absolute path is taken as is, since the
+// native picker may select a project outside the core's default workspace.
+func realWorkspaceDir(dir string) (string, error) {
+	if !filepath.IsAbs(dir) {
+		return "", fmt.Errorf("workspace must be an absolute path")
+	}
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(root) // #nosec G703 -- metadata check of a canonical directory chosen by the authenticated client, mirroring POST /sessions cwd.
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("workspace is not a directory")
+	}
+	return root, nil
+}
+
 // A manual shell is opt-in and always authenticated, independent of Agent tools.
 func (s *Server) handleTerminal(w http.ResponseWriter, r *http.Request) {
 	if s.apiKey == "" || !s.wsAuthorized(r) {
@@ -40,11 +83,7 @@ func (s *Server) handleTerminal(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "interactive terminal is not enabled on this host")
 		return
 	}
-	if !r.URL.Query().Has("session_id") {
-		writeError(w, http.StatusBadRequest, "session_id is required")
-		return
-	}
-	cwd, ok := s.workspaceRoot(w, r)
+	cwd, ok := s.terminalCwd(w, r)
 	if !ok {
 		return
 	}
