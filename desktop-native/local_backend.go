@@ -119,6 +119,9 @@ type localBackend struct {
 	watchCmd    *exec.Cmd
 	watchDone   chan struct{}
 	watchStderr *ringBuffer
+
+	// The child's stdout copier updates this independently of mu.
+	watchDelivery watchDelivery
 }
 
 // coreBinary locates the EasyAgent core binary to serve the local backend.

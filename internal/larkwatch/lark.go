@@ -79,7 +79,6 @@ func decodeEnvelope(out []byte) (json.RawMessage, error) {
 type P2PChat struct {
 	ChatID    string
 	Name      string
-	TargetID  string
 	IsBotChat bool // 对端是机器人（含管家自己依赖的机器人会话，恒不巡查）
 }
 
@@ -96,7 +95,7 @@ type Message struct {
 	Deleted  bool
 }
 
-// Lark 封装看门狗需要的 lark-cli 只读/发送能力。
+// Lark 封装看门狗需要的 lark-cli 只读能力。
 type Lark struct {
 	runner Runner
 }
@@ -132,25 +131,6 @@ func (l *Lark) SelfOpenID(ctx context.Context) (string, error) {
 	return payload.User.OpenID, nil
 }
 
-// BotOpenID 返回 lark-cli 配置应用的机器人 open_id（auth status）；取不到时返回空。
-func (l *Lark) BotOpenID(ctx context.Context) string {
-	out, err := l.runner.Output(ctx, "auth", "status", "--json", "--verify")
-	if err != nil {
-		return ""
-	}
-	var payload struct {
-		Identities struct {
-			Bot struct {
-				OpenID string `json:"openId"`
-			} `json:"bot"`
-		} `json:"identities"`
-	}
-	if err := json.Unmarshal(out, &payload); err != nil {
-		return ""
-	}
-	return payload.Identities.Bot.OpenID
-}
-
 // P2PChats 列出主人参与的全部单聊（自动翻页）。
 func (l *Lark) P2PChats(ctx context.Context) ([]P2PChat, error) {
 	data, err := l.run(ctx, "im", "+chat-list", "--types=p2p", "--as", "user", "--page-all")
@@ -161,7 +141,6 @@ func (l *Lark) P2PChats(ctx context.Context) ([]P2PChat, error) {
 		Chats []struct {
 			ChatID     string `json:"chat_id"`
 			Name       string `json:"name"`
-			TargetID   string `json:"p2p_target_id"`
 			TargetType string `json:"p2p_target_type"`
 		} `json:"chats"`
 	}
@@ -176,7 +155,6 @@ func (l *Lark) P2PChats(ctx context.Context) ([]P2PChat, error) {
 		chats = append(chats, P2PChat{
 			ChatID:    c.ChatID,
 			Name:      c.Name,
-			TargetID:  c.TargetID,
 			IsBotChat: c.TargetType == "bot",
 		})
 	}
@@ -223,11 +201,4 @@ func (l *Lark) LatestMessages(ctx context.Context, chatID string, limit int) ([]
 		})
 	}
 	return msgs, nil
-}
-
-// SendToChat 以指定身份向会话发送文本（identity: "bot" 或 "user"）。
-func (l *Lark) SendToChat(ctx context.Context, chatID, text, identity string) error {
-	_, err := l.run(ctx, "im", "+messages-send", "--chat-id", chatID,
-		"--text", text, "--as", identity)
-	return err
 }

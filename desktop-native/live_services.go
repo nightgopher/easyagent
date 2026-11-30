@@ -428,7 +428,7 @@ func (a *preview) liveFeishuSettings(c *ui.Context) {
 			a.operation("bridge", "POST", "/settings/feishu/bridge/restart", map[string]any{}, func(v any) { l.Data["feishu"] = v })
 		})
 	}
-	if a.Settings.host().Local {
+	if !phoneClient && a.Settings.host().Local {
 		a.heading(c, "收件箱看门狗（本机）")
 		a.note(c, "用 lark-cli 用户身份低频巡查主人单聊及指定群，发现新消息自动唤醒当前主机的会话处理并转达；没事不叫醒 Agent。前提：lark-cli 已 auth login 且用户身份授权 im:chat:read、im:message:readonly。")
 		a.input(c, "指定巡查的群会话 ID", &a.Settings.Preferences.LarkWatchGroups, "例如 oc_xxx，多个用英文逗号分隔", false)
@@ -444,11 +444,8 @@ func (a *preview) liveFeishuSettings(c *ui.Context) {
 			}
 		}
 		a.note(c, "当前状态："+status)
-		if tail := strings.TrimSpace(detail); tail != "" {
-			if len(tail) > 400 {
-				tail = tail[len(tail)-400:]
-			}
-			ui.Text(c, tail).FontSize(12).TextColor(c.Theme().Danger)
+		if detail != "" {
+			ui.Text(c, detail).FontSize(12).TextColor(c.Theme().Danger)
 		}
 		if l.Loading["larkwatch"] {
 			a.note(c, "正在应用…")

@@ -21,7 +21,7 @@ func relayRequest(t *testing.T, s *Server, body string) (int, map[string]any) {
 	return w.Code, out
 }
 
-// 桥接不在本进程运行时返回 bridge_unavailable，看门狗据此退回文本转达。
+// 桥接不在本进程运行时，明确告知看门狗当前不可投递。
 func TestFeishuRelayWithoutBridge(t *testing.T) {
 	code, out := relayRequest(t, &Server{}, `{"session_id":"s","prompt":"p"}`)
 	if code != http.StatusServiceUnavailable || out["code"] != "bridge_unavailable" {
