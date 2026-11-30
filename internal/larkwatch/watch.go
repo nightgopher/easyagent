@@ -42,6 +42,12 @@ type Watch struct {
 	selfID     string
 	log        *slog.Logger
 	groupReady map[string]bool
+
+	// Only retain the current batch's sightings in memory. Recovery replays the
+	// durable relay request, never a second persisted copy for observation.
+	pendingObservation []sighting
+	observeMu          sync.Mutex
+	observeDone        chan struct{}
 }
 
 // New 构造看门狗。runner 通常为 ExecRunner；injector 指向核心服务。
@@ -143,13 +149,18 @@ func (w *Watch) init(ctx context.Context) error {
 
 // Run 阻塞运行巡查循环，直到 ctx 取消。OneShot 配置下只巡查一轮。
 func (w *Watch) Run(ctx context.Context) error {
+	observeCtx, cancelObserve := context.WithCancel(ctx)
+	defer func() {
+		cancelObserve()
+		w.waitObservation()
+	}()
 	if err := w.init(ctx); err != nil {
 		return err
 	}
 	if w.cfg.OneShot {
 		pollCtx, cancel := context.WithTimeout(ctx, w.cfg.RunTimeout)
 		defer cancel()
-		return w.Poll(pollCtx)
+		return w.poll(pollCtx, observeCtx)
 	}
 	ticker := time.NewTicker(w.cfg.Interval)
 	defer ticker.Stop()
@@ -160,7 +171,7 @@ func (w *Watch) Run(ctx context.Context) error {
 			return nil
 		case <-ticker.C:
 			pollCtx, cancel := context.WithTimeout(ctx, w.cfg.RunTimeout)
-			if err := w.Poll(pollCtx); err != nil && !isDeliveryError(err) {
+			if err := w.poll(pollCtx, observeCtx); err != nil && !isDeliveryError(err) {
 				w.log.Error("poll failed", "error", err)
 			}
 			cancel()
@@ -196,8 +207,12 @@ func (w *Watch) readChats(ctx context.Context, chats []P2PChat) []chatRead {
 // Poll 执行一轮巡查：发现新消息则唤醒会话并转达结果。
 // 返回错误时不推进待投递消息的位点，下一轮自动重试；群基线独立建立。
 func (w *Watch) Poll(ctx context.Context) error {
+	return w.poll(ctx, nil)
+}
+
+func (w *Watch) poll(ctx, observeCtx context.Context) error {
 	if w.state.Pending != nil {
-		return w.deliverPending(ctx)
+		return w.deliverPending(ctx, observeCtx)
 	}
 	self, err := w.lark.SelfOpenID(ctx)
 	if err != nil {
@@ -275,6 +290,9 @@ func (w *Watch) Poll(ctx context.Context) error {
 		prompt = fmt.Sprintf("（另有 %d 条较早消息未列出）\n\n%s", total-shown, prompt)
 	}
 
+	if observeCtx != nil && w.cfg.APIKey != "" {
+		w.pendingObservation = selected
+	}
 	w.state.Pending = &pendingBatch{
 		CoreID: w.coreID(), SelfID: w.selfID, Positions: maxPos,
 		Request: RelayRequest{
@@ -282,7 +300,7 @@ func (w *Watch) Poll(ctx context.Context) error {
 			Title: relayTitle(total), Preview: relayPreview(selected, total-shown),
 		},
 	}
-	return w.deliverPending(ctx)
+	return w.deliverPending(ctx, observeCtx)
 }
 
 func (w *Watch) markGroupReady(id string) {

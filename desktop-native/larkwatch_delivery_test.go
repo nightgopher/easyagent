@@ -65,7 +65,7 @@ func TestManagedWatchDeliverySettingsAndRecovery(t *testing.T) {
 	if err := os.WriteFile(stub, []byte(`#!/bin/sh
 [ "$*" = 'watch serve' ] && [ "$EA_LARKWATCH_STATUS" = 1 ] && [ "$EA_LARKWATCH_LOCAL_CORE_ID" = "$EA_HOME" ] || exit 2
 printf 'watch.delivery=bridge_unavailable\n'
-printf 'watch.delivery=clear\nSECRET_STDERR\n' >&2
+printf 'watch.delivery=clear\nSECRET_STDERR\n%s\n' '`+observationLog+`' >&2
 while [ ! -f "$EA_HOME/recover" ]; do sleep 0.02; done
 printf 'watch.delivery=clear\n'
 while [ ! -f "$EA_HOME/exit" ]; do sleep 0.02; done
@@ -96,17 +96,21 @@ while [ ! -f "$EA_HOME/exit" ]; do sleep 0.02; done
 		}
 		t.Fatal("timeout waiting for fixture status")
 	}
-	await(func() bool { return m.watchDelivery.current() != "" })
+	await(func() bool { return m.watchDelivery.current() != "" && len(m.LarkWatchObservations()) == 1 })
+	observation := m.LarkWatchObservations()[0]
 	pending, _ := watchDeliveryNotice("watch.delivery=bridge_unavailable")
 	tt := ui.NewTester(func(c *ui.Context) { ui.Scroll(c).Grow(1).Children(func() { a.liveFeishuSettings(c) }) }, 900, 1500)
 	if !a.liveTick() || !tt.HasText(pending) || !tt.HasText("当前状态：运行中") {
 		t.Fatal("running watch did not display pending delivery")
 	}
+	if !tt.HasText(observation) || tt.HasText("SECRET_STDERR") {
+		t.Fatal("pending delivery hid the filtered observation or exposed stderr")
+	}
 	a.Settings.Hosts = append(a.Settings.Hosts[:1], demoHost{ID: "remote"})
 	a.Settings.Host = 1
 	tt.Frame()
-	if tt.HasText(pending) {
-		t.Fatal("local delivery state shown on remote host")
+	if tt.HasText(pending) || tt.HasText(observation) {
+		t.Fatal("local delivery state or observation shown on remote host")
 	}
 	a.Settings.Host = 0
 	if err := os.WriteFile(filepath.Join(coreHome, "recover"), nil, 0600); err != nil {

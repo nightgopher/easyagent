@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -668,9 +669,12 @@ func TestPendingSurvivesRestartAndRollingWindow(t *testing.T) {
 	if err := fresh.init(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := fresh.Poll(ctx); err != nil {
+	// The restored relay request is sufficient for delivery; recovery must not
+	// reconstruct private observation input or even query the observation setting.
+	if err := fresh.poll(ctx, ctx); err != nil {
 		t.Fatal(err)
 	}
+	fresh.waitObservation() // the mock core rejects every non-relay request
 	if len(accepted.byPath("relay")) != 1 || !reflect.DeepEqual(failed.byPath("relay")[0], accepted.byPath("relay")[0]) {
 		t.Fatal("restart changed frozen request")
 	}
@@ -800,17 +804,40 @@ func TestStateWriteFaultsDoNotRepeatAdmission(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	var settingsCalls, observations atomic.Int32
+	observer := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/settings/model-services":
+			settingsCalls.Add(1)
+			fmt.Fprint(rw, `{"jev_observe_triage":true}`)
+		case "/triage":
+			observations.Add(1)
+			fmt.Fprint(rw, `{"needs_owner":0.5,"confidence":0.8,"category":"work"}`)
+		default:
+			t.Error("unexpected observer request")
+		}
+	}))
+	defer observer.Close()
+	var attempts atomic.Int32
 	w, rec := newTestWatchWithRelay(t, newPendingTestLark(), nil, func(map[string]string) (int, string) {
 		persisted, err := LoadState(path)
 		if err != nil || persisted.Pending == nil {
 			t.Error("relay before outbox persisted")
+		}
+		if attempts.Add(1) == 1 {
+			return 503, `{"code":"bridge_unavailable"}`
 		}
 		if err := block(); err != nil {
 			t.Error(err)
 		}
 		return 200, `{"status":"accepted"}`
 	})
-	w.statePath = path
+	w.statePath, w.cfg.CoreURL = path, observer.URL
+	poll := func() error {
+		err := w.poll(ctx, ctx)
+		w.waitObservation()
+		return err
+	}
 	var notices []string
 	w.DeliveryStatus = func(reason string) { notices = append(notices, reason) }
 	if err := w.init(ctx); err != nil {
@@ -820,19 +847,29 @@ func TestStateWriteFaultsDoNotRepeatAdmission(t *testing.T) {
 	if err := block(); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.Poll(ctx); err != errState || len(rec.byPath("relay")) != 0 || w.state.Pending == nil {
+	if err := poll(); err != errState || len(rec.byPath("relay")) != 0 || w.state.Pending == nil || settingsCalls.Load() != 0 {
 		t.Fatalf("failed pre-admission write: %v", err)
 	}
 	unblock()
-	if err := w.Poll(ctx); err != errState || w.state.Position(testPeerChat) != 10 {
+	if err := poll(); err != ErrRelayUnavailable || settingsCalls.Load() != 0 {
+		t.Fatalf("unavailable bridge: %v", err)
+	}
+	if err := poll(); err != errState || w.state.Position(testPeerChat) != 10 || settingsCalls.Load() != 0 {
 		t.Fatalf("failed acknowledgement write: %v", err)
 	}
 	unblock()
-	if err := w.Poll(ctx); err != nil {
+	if err := poll(); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(notices, []string{"state_error", "state_error", "clear"}) || len(rec.byPath("relay")) != 1 {
-		t.Fatal("duplicate admission or bad status")
+	if err := poll(); err != nil { // No new messages after recovery.
+		t.Fatal(err)
+	}
+	posts := rec.byPath("relay")
+	if len(posts) != 2 || !reflect.DeepEqual(posts[0], posts[1]) || settingsCalls.Load() != 1 || observations.Load() != 1 || w.pendingObservation != nil {
+		t.Fatal("duplicate admission/observation or stale observation input")
+	}
+	if !reflect.DeepEqual(notices, []string{"state_error", "bridge_unavailable", "state_error", "clear"}) {
+		t.Fatalf("bad status transitions: %v", notices)
 	}
 	persisted, err := LoadState(path)
 	if err != nil || persisted.Pending != nil || persisted.Position(testPeerChat) != 11 {
