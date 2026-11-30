@@ -166,6 +166,7 @@ func (a *App) SessionSetup(ctx context.Context, application, agentID string, cfg
 			return nil
 		}
 	}
+	resolveModel := a.sessionModelResolver(cfg)
 	deps.RefreshApplication = func(ctx context.Context) (runtime.Application, error) {
 		current, err := loadDefinition(ctx)
 		if err != nil {
@@ -186,9 +187,9 @@ func (a *App) SessionSetup(ctx context.Context, application, agentID string, cfg
 		if err != nil || currentWorkspace != workspace {
 			return nil, fmt.Errorf("agent workspace changed; start a new session")
 		}
-		return business.Application{Definition: current, Config: a.Config(), Store: store, Sessions: a.sessionMgr, WorkReader: a.readWork, Dispatch: a.stewardDispatcher(), Authorize: checkPrivate}, nil
+		return business.Application{Definition: current, Config: a.Config(), Store: store, Sessions: a.sessionMgr, WorkReader: a.readWork, Dispatch: a.stewardDispatcher(), Authorize: checkPrivate, ModelResolver: resolveModel}, nil
 	}
-	deps.Application = business.Application{Definition: definition, Config: cfg, Store: store, Sessions: a.sessionMgr, WorkReader: a.readWork, Dispatch: a.stewardDispatcher(), Authorize: checkPrivate}
+	deps.Application = business.Application{Definition: definition, Config: cfg, Store: store, Sessions: a.sessionMgr, WorkReader: a.readWork, Dispatch: a.stewardDispatcher(), Authorize: checkPrivate, ModelResolver: resolveModel}
 	deps.ToolDiscoveryPolicy = func() (agent.ToolSearchMode, uint64) {
 		mode, revision := a.toolDiscoveryPolicy()
 		current, err := store.GetAgent(context.Background(), agentID)

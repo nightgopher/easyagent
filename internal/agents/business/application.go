@@ -13,6 +13,7 @@ import (
 	"github.com/nightgopher/easyagent/internal/stewardtools"
 	"github.com/nightgopher/easyagent/internal/worktools"
 	"github.com/nightgopher/easyagent/sdk/agent"
+	"github.com/nightgopher/easyagent/sdk/ai"
 	"github.com/nightgopher/easyagent/sdk/config"
 	"github.com/nightgopher/easyagent/sdk/runtime"
 	"github.com/nightgopher/easyagent/sdk/sessionmgr"
@@ -29,8 +30,16 @@ type Application struct {
 	// Dispatch lets the steward spawn independent task sessions. Nil for
 	// regular business agents and for runs without a server (CLI/TUI); the
 	// tool whitelist still gates the steward's use of it.
-	Dispatch  stewardtools.Dispatcher
-	Authorize func(context.Context) error
+	Dispatch      stewardtools.Dispatcher
+	Authorize     func(context.Context) error
+	ModelResolver func(ai.Model) ai.Model
+}
+
+func (a Application) ResolveModel(model ai.Model) ai.Model {
+	if a.ModelResolver != nil {
+		return a.ModelResolver(model)
+	}
+	return model
 }
 
 // Keep the host tool settings captured when the session was created, while

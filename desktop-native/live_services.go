@@ -674,7 +674,7 @@ func (a *preview) settingsFormDirty() bool {
 	s, l := &a.Settings, a.Live
 	switch s.Tab {
 	case "hooks":
-		return s.HookFormOpen || s.HookRevision != "" && s.HookDraft != s.HookSaved
+		return s.hooksDirty()
 	case "models":
 		want, form := l.SavedModelForm, s.modelForm
 		return form.Mode != want.Mode || form.Provider != want.Provider || form.BaseURL != want.BaseURL || form.Model != want.Model ||

@@ -243,7 +243,7 @@
       "message": "G304: Potential file inclusion via variable",
       "source_sha256": "885ba584560202f83d53ae443064cb57e66874619e80cbb375aa0ad6522c6c13",
       "line_at_baseline": 320,
-      "count": 2
+      "count": 1
     },
     {
       "linter": "gosec",

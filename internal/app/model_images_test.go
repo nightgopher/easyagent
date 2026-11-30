@@ -13,11 +13,15 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 
+	"github.com/nightgopher/easyagent/internal/agentdata"
+	"github.com/nightgopher/easyagent/internal/agents/business"
 	"github.com/nightgopher/easyagent/sdk/agent"
 	"github.com/nightgopher/easyagent/sdk/ai"
 	"github.com/nightgopher/easyagent/sdk/config"
+	"github.com/nightgopher/easyagent/sdk/runtime"
 	"github.com/stretchr/testify/require"
 )
 
@@ -101,4 +105,79 @@ func TestModelImageCapabilitiesReachActualRequests(t *testing.T) {
 			require.True(t, *snapshot.Model.SupportsImages)
 		})
 	}
+}
+
+// Watch reads the target session's runtime model, not the host's model list.
+func TestBusinessSessionResolvesImageSupportAfterSwitchAndRefresh(t *testing.T) {
+	ctx := context.Background()
+	catalog := func(sharedVision bool) (*httptest.Server, *atomic.Int32) {
+		var calls atomic.Int32
+		gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != "GET" || r.URL.Path != "/v1/models" {
+				t.Errorf("unexpected gateway request %s %s", r.Method, r.URL.Path)
+				w.WriteHeader(404)
+				return
+			}
+			calls.Add(1)
+			fmt.Fprintf(w, `{"data":[{"id":"shared","supports_images":%t},{"id":"plain","input_modalities":["text"]},{"id":"vision-in-name-only"}]}`, sharedVision)
+		}))
+		t.Cleanup(gateway.Close)
+		return gateway, &calls
+	}
+	boot, bootCalls := catalog(true)
+	cfg := config.Default()
+	cfg.DataDir = t.TempDir()
+	cfg.Workspace = t.TempDir()
+	cfg.MCPConfigPath = filepath.Join(cfg.DataDir, "mcp.json")
+	t.Setenv("EA_MODELS_FILE", filepath.Join(cfg.DataDir, "models.json"))
+	cfg.Provider, cfg.OpenAIBaseURL, cfg.OpenAIAPIKey, cfg.OpenAIModel = "openai", boot.URL, "test-key", "plain"
+	a, err := New(AppOptions{Config: cfg})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, a.Close()) })
+	steward, err := a.Agents().EnsureSteward(ctx)
+	require.NoError(t, err)
+	role, err := a.Agents().SaveAgent(ctx, agentdata.Agent{Name: "Role", Instructions: "Help", Model: "plain"})
+	require.NoError(t, err)
+	makeSession := func(id string, team bool) *runtime.AgentSession {
+		var deps runtime.Dependencies
+		c := a.Config()
+		var err error
+		if team {
+			c, deps, err = a.TeamSessionSetupFromSnapshot(ctx, business.TeamSnapshot{ID: "team", LeaderID: role.ID, Members: []business.TeamMemberSnapshot{{AgentID: steward.ID}}}, c)
+		} else {
+			c, deps, err = a.SessionSetup(ctx, "business", id, c)
+		}
+		require.NoError(t, err)
+		sess, err := a.SessionStore().Create(ctx, runtime.AgentSessionOptions{Config: c}, deps)
+		require.NoError(t, err)
+		return sess
+	}
+	check := func(t *testing.T, sess *runtime.AgentSession, id string, want *bool) {
+		t.Helper()
+		require.NoError(t, sess.SwitchModel(ctx, id, "openai"))
+		require.NoError(t, sess.RefreshTools(ctx))
+		snap, err := sess.ContextSnapshot(ctx)
+		require.NoError(t, err)
+		require.Equal(t, id, snap.Model.ID)
+		require.Equal(t, "openai", snap.Model.Provider)
+		require.Equal(t, want, snap.Model.SupportsImages)
+	}
+	yes, no := true, false
+	old := makeSession(steward.ID, false)
+	for _, tc := range []struct {
+		name string
+		sess *runtime.AgentSession
+	}{{"steward", old}, {"business", makeSession(role.ID, false)}, {"team leader", makeSession(role.ID, true)}} {
+		t.Run(tc.name, func(t *testing.T) {
+			check(t, tc.sess, "shared", &yes)
+			check(t, tc.sess, "plain", &no)
+			check(t, tc.sess, "vision-in-name-only", nil)
+		})
+	}
+	require.EqualValues(t, 1, bootCalls.Load(), "reuse the boot catalog, never rediscover on every model switch or turn")
+	other, otherCalls := catalog(false)
+	_, err = a.SetProviderConnection("openai", other.URL, "other-test-key", "shared")
+	require.NoError(t, err)
+	check(t, makeSession(steward.ID, false), "shared", &no)
+	require.EqualValues(t, 1, otherCalls.Load(), "new connections cannot inherit the old endpoint's capabilities")
 }
