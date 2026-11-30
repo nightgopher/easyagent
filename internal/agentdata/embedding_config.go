@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"strings"
 )
@@ -50,8 +51,12 @@ func (s *Store) SaveEmbeddingConfig(ctx context.Context, c EmbeddingConfig) erro
 		c.APIKey = ""
 	}
 	u, err := url.Parse(c.Endpoint)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return fmt.Errorf("embedding endpoint must be an HTTPS URL without credentials or query")
+	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("invalid embedding endpoint")
+	}
+	ip := net.ParseIP(u.Hostname())
+	if u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || ip != nil && ip.IsLoopback())) {
+		return fmt.Errorf("embedding endpoint must use HTTPS or loopback HTTP")
 	}
 	if c.Model == "" || len(c.Model) > 200 || len(c.APIKey) > 4096 || strings.ContainsAny(c.APIKey, "\r\n\x00") {
 		return fmt.Errorf("invalid embedding model or key")

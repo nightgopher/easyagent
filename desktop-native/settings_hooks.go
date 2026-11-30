@@ -101,6 +101,30 @@ func (a *preview) setHookItems(items []nativeHook) {
 	a.Settings.HookDraft = string(data)
 }
 
+// Compare the editable values as displayed, before validation or wire-format normalization.
+type hookForm struct {
+	HookEvent, HookTool, HookCommand, HookArgs, HookTimeout string
+	HookEnabled                                             bool
+}
+
+func (s *settingsState) hookFormDirty() bool {
+	return s.HookFormOpen && s.hookForm != s.HookBaseline
+}
+
+func (s *settingsState) hooksDirty() bool {
+	return s.hookFormDirty() || s.HookRevision != "" && s.HookDraft != s.HookSaved
+}
+
+func (a *preview) cancelHookEdit() {
+	s := &a.Settings
+	cancel := func() { s.HookFormOpen = false }
+	if s.hookFormDirty() {
+		a.requestConfirmation("放弃未保存的修改？", "取消编辑将丢弃此 Hook 表单中的修改。", cancel)
+		return
+	}
+	cancel()
+}
+
 func (a *preview) editHook(index int) {
 	s := &a.Settings
 	h := nativeHook{Event: "before_tool", Tool: "*", TimeoutSeconds: 10, Enabled: true}
@@ -117,6 +141,7 @@ func (a *preview) editHook(index int) {
 		h.TimeoutSeconds = 10
 	}
 	s.HookTimeout = strconv.Itoa(h.TimeoutSeconds)
+	s.HookBaseline = s.hookForm
 }
 
 func (a *preview) applyHookForm() {
@@ -170,15 +195,34 @@ func (a *preview) liveHookSettings(c *ui.Context) {
 		a.action(c, "加载 hooks").OnClick(func() { a.loadHookSettings(true) })
 		return
 	}
-	busy := l.Loading["hooks-save"] || l.Loading["hooks-load"]
+	busy := l.Loading["hooks-save"]
+	if busy {
+		a.note(c, "正在保存 Hooks…")
+	}
 	items := a.hookItems()
-	ui.Row(c).AlignItems(ui.Center).Children(func() {
-		a.heading(c, fmt.Sprintf("已配置 Hooks · %d", len(items)))
-		ui.Spacer(c)
-		a.action(c, "新建 Hook").Disabled(busy || s.HookFormOpen).OnClick(func() { a.editHook(-1) })
-	})
-	if len(items) == 0 && !s.HookFormOpen {
-		a.note(c, "还没有配置 Hook。")
+	a.heading(c, fmt.Sprintf("已配置 Hooks · %d", len(items)))
+	if !s.HookFormOpen {
+		if len(items) == 0 {
+			ui.Column(c).Gap(4).Padding(12).Radius(8).Border(1, c.Theme().Border).Children(func() {
+				a.text(c, "还没有配置 Hook。").FontWeight(600)
+				a.note(c, "新建一个 Hook，指定事件发生时要运行的命令。")
+			})
+		}
+		ui.Row(c).Gap(8).Wrap().Children(func() {
+			create := a.primary
+			if !busy && s.HookDraft != s.HookSaved {
+				a.primary(c, "重试保存 Hooks").OnClick(a.saveHookSettings)
+				create = a.action
+			}
+			create(c, "新建 Hook").Disabled(busy).OnClick(func() { a.editHook(-1) })
+			a.action(c, "重新加载 Hooks").Disabled(busy).OnClick(func() {
+				if s.HookDraft != s.HookSaved {
+					a.requestConfirmation("放弃未保存的 Hooks 修改？", "重新加载会替换当前编辑内容。", func() { a.loadHookSettings(true) })
+					return
+				}
+				a.loadHookSettings(true)
+			})
+		})
 	}
 	for i, hook := range items {
 		i, hook := i, hook
@@ -229,17 +273,7 @@ func (a *preview) liveHookSettings(c *ui.Context) {
 		a.note(c, "标准输入为 JSON；工具执行前退出失败或返回 deny 会阻止工具，其余事件失败仅记录日志。命令不自动经过 shell。")
 		ui.Row(c).Gap(8).Children(func() {
 			a.primary(c, "保存 Hook").Disabled(busy).OnClick(a.applyHookForm)
-			a.action(c, "取消编辑").Disabled(busy).OnClick(func() { s.HookFormOpen = false })
+			a.action(c, "取消编辑").Disabled(busy).OnClick(a.cancelHookEdit)
 		})
 	}
-	if s.HookDraft != s.HookSaved && !s.HookFormOpen {
-		a.action(c, "重试保存 Hooks").Disabled(busy).OnClick(a.saveHookSettings)
-	}
-	a.action(c, "重新加载 Hooks").Disabled(busy || s.HookFormOpen).OnClick(func() {
-		if s.HookDraft != s.HookSaved {
-			a.requestConfirmation("放弃未保存的 Hooks 修改？", "重新加载会替换当前编辑内容。", func() { a.loadHookSettings(true) })
-			return
-		}
-		a.loadHookSettings(true)
-	})
 }

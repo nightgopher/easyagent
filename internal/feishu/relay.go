@@ -18,6 +18,10 @@ import (
 // ErrRelayUnavailable 表示桥接无法确定投递对象（会话未绑定飞书对话且主人未配对）。
 var ErrRelayUnavailable = errors.New("feishu relay target is unavailable")
 
+// ErrRelayImageInputsUnavailable means no run was admitted: a text-only
+// replacement may be persisted under the same request ID.
+var ErrRelayImageInputsUnavailable = errors.New("收到图片，未能查看内容")
+
 // ErrRelayNotAdmitted 表示核心没有受理任务（会话不存在、请求被拒等），
 // 没有任务开始运行，也没有发出卡片；调用方可在下一轮重试。
 var ErrRelayNotAdmitted = errors.New("relay task was not admitted")
@@ -30,8 +34,15 @@ type RelayRequest struct {
 	// RequestID 是稳定的幂等身份：同一批消息重试不会重复执行任务。
 	RequestID string `json:"request_id,omitempty"`
 	// Title 是卡片标题栏；Preview 是固定在回复前的 Markdown（如新消息摘要）。
-	Title   string `json:"title,omitempty"`
-	Preview string `json:"preview,omitempty"`
+	Title         string   `json:"title,omitempty"`
+	Preview       string   `json:"preview,omitempty"`
+	AttachmentIDs []string `json:"attachment_ids,omitempty"`
+	ImageCount    int      `json:"image_count,omitempty"`
+	ImageOnly     bool     `json:"image_only,omitempty"`
+}
+
+func (r RelayRequest) HasImages() bool {
+	return r.ImageCount != 0 || r.ImageOnly || len(r.AttachmentIDs) != 0
 }
 
 // RelayResult 报告托付的处理结果。Status：accepted（核心已受理，卡片在后台
@@ -83,11 +94,34 @@ func (h *Handler) Relay(ctx context.Context, req RelayRequest) (RelayResult, err
 	if h.client == nil {
 		return RelayResult{}, ErrRelayUnavailable
 	}
-	chatKey := h.relayChatKey(req.SessionID)
+	imageBatch := req.HasImages()
+	var chatKey string
+	if imageBatch {
+		if len(req.AttachmentIDs) > 8 || req.ImageCount < 0 || (req.ImageCount != 0 && req.ImageCount < len(req.AttachmentIDs)) || (req.ImageOnly && req.ImageCount == 0 && len(req.AttachmentIDs) == 0) || strings.TrimSpace(req.RequestID) == "" || len(req.RequestID) > 128 {
+			return RelayResult{}, errors.New("invalid image relay request")
+		}
+		chatKey = h.imageRelayOwner(req.SessionID)
+	} else {
+		chatKey = h.relayChatKey(req.SessionID)
+	}
 	if chatKey == "" {
 		return RelayResult{}, ErrRelayUnavailable
 	}
+	const unseen = "收到图片，未能查看内容"
+	if req.ImageOnly && len(req.AttachmentIDs) == 0 {
+		sendCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		id := notificationID(h.appID, chatKey, req.RequestID, "watch-unseen-image:"+req.SessionID)
+		if err := h.client.sendMarkdownOnce(sendCtx, chatKey, unseen, id); err != nil {
+			return RelayResult{}, ErrRelayNotAdmitted
+		}
+		return RelayResult{Status: "completed", Text: unseen}, nil
+	}
 	preview := strings.TrimSpace(req.Preview)
+	if req.ImageCount > len(req.AttachmentIDs) {
+		preview = strings.TrimSpace(preview + "\n\n" + unseen + "（未附上的图片）。")
+		req.Prompt += "\n未附上的图片：收到图片，未能查看内容。不要猜测图片内容，或在没有依据时建议无需回复。只分析实际附上的图片和文字。"
+	}
 	var header *CardHeader
 	if title := strings.TrimSpace(req.Title); title != "" {
 		header = &CardHeader{Title: title, Template: relayCardTemplate}
@@ -95,14 +129,17 @@ func (h *Handler) Relay(ctx context.Context, req RelayRequest) (RelayResult, err
 
 	startTime := time.Now()
 	card := h.client.newDeferredStreamingCard(chatKey, preview, header)
-	fullText, err := h.streamChatOn(ctx, relayChannel, chatKey, "", req.SessionID, req.Prompt, card, req.RequestID)
-	if errors.Is(err, errAgentBusy) {
+	fullText, err := h.streamChatOn(ctx, relayChannel, chatKey, "", req.SessionID, req.Prompt, card, req.RequestID, req.AttachmentIDs)
+	if !imageBatch && errors.Is(err, errAgentBusy) {
 		if h.steer(ctx, req.SessionID, req.Prompt) {
 			h.finishRelayCard(ctx, card, chatKey, steerAckText, &FooterMetrics{Status: "已插话", ElapsedMs: time.Since(startTime).Milliseconds()})
 			return RelayResult{Status: "steered"}, nil
 		}
 		// 插话失败（任务恰好结束的竞态）：按普通任务重投一次。
-		fullText, err = h.streamChatOn(ctx, relayChannel, chatKey, "", req.SessionID, req.Prompt, card, req.RequestID)
+		fullText, err = h.streamChatOn(ctx, relayChannel, chatKey, "", req.SessionID, req.Prompt, card, req.RequestID, req.AttachmentIDs)
+	}
+	if errors.Is(err, ErrRelayImageInputsUnavailable) {
+		return RelayResult{}, err
 	}
 	var notAdmitted notAdmittedError
 	if errors.As(err, &notAdmitted) || errors.Is(err, errAgentBusy) {
@@ -118,7 +155,7 @@ func (h *Handler) Relay(ctx context.Context, req RelayRequest) (RelayResult, err
 		fullText = strings.TrimSpace(fullText + "\n\n❌ 处理出错：`" + errorDetail(err) + "`")
 	}
 	h.finishRelayCard(ctx, card, chatKey, fullText, metrics)
-	if err == nil && fullText != "" {
+	if !imageBatch && err == nil && fullText != "" {
 		h.sendDetectedFiles(ctx, chatKey, fullText, h.workspaceFor(chatKey))
 	}
 	return RelayResult{Status: status, Text: fullText}, nil
@@ -165,6 +202,25 @@ func (h *Handler) relayChatKey(sessionID string) string {
 		return owner // 群里不发主人私聊的摘要：有主人时宁可发私聊
 	}
 	return fallback
+}
+
+// CanRelayImages is also checked immediately before routing. A session bound
+// to another chat must not retain private images in its conversation history.
+func (h *Handler) CanRelayImages(sessionID string) bool { return h.imageRelayOwner(sessionID) != "" }
+
+func (h *Handler) imageRelayOwner(sessionID string) string {
+	owner := h.ownerOpenID()
+	if h.client == nil || !strings.HasPrefix(owner, "ou_") || sessionID == "" {
+		return ""
+	}
+	h.routesMu.Lock()
+	defer h.routesMu.Unlock()
+	for chat, route := range h.routes {
+		if chat != owner && route != nil && route.SessionID == sessionID {
+			return ""
+		}
+	}
+	return owner
 }
 
 func (h *Handler) ownerOpenID() string {

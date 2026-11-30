@@ -9,6 +9,14 @@ import (
 	"strings"
 )
 
+// MatchesHTTPSOrigin checks a configured base against a trusted canonical ASCII
+// https://host constant. Accept only the root, with an optional default port.
+func MatchesHTTPSOrigin(base, origin string) bool {
+	base = strings.TrimSuffix(strings.TrimSuffix(base, "/"), ":443")
+	// EqualFold alone also treats some non-ASCII host characters as ASCII.
+	return !strings.ContainsFunc(base, func(r rune) bool { return r > 127 }) && strings.EqualFold(base, origin)
+}
+
 // IsPrivateHost determines if a hostname resolves to a private/internal address.
 // This is the canonical SSRF protection function used by all outbound HTTP tools.
 //

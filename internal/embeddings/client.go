@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -24,8 +25,12 @@ type Client struct {
 
 func (c Client) Embed(ctx context.Context, input []string) ([][]float32, error) {
 	u, err := url.Parse(c.Endpoint)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return nil, errors.New("embedding endpoint must be an HTTPS URL without credentials, query or fragment")
+	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return nil, errors.New("invalid embedding endpoint")
+	}
+	ip := net.ParseIP(u.Hostname())
+	if u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || ip != nil && ip.IsLoopback())) {
+		return nil, errors.New("embedding endpoint must use HTTPS or loopback HTTP")
 	}
 	if strings.TrimSpace(c.Model) == "" || len(input) == 0 || len(input) > 32 {
 		return nil, errors.New("invalid embedding model or batch size")

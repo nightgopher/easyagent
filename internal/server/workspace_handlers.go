@@ -199,7 +199,12 @@ func (s *Server) writeFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := checkAPIWrite(s.app.Config(), root, safePath); err != nil {
+	cfg, err := s.sessionWriteConfig(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusForbidden, "session write policy unavailable")
+		return
+	}
+	if err := checkAPIWrite(cfg, root, safePath); err != nil {
 		writeError(w, http.StatusForbidden, err.Error())
 		return
 	}
@@ -566,7 +571,12 @@ func (s *Server) workspaceWriteFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := checkAPIWrite(s.app.Config(), root, safePath); err != nil {
+	cfg, err := s.sessionWriteConfig(r.Context(), r.URL.Query().Get("session_id"))
+	if err != nil {
+		writeError(w, http.StatusForbidden, "session write policy unavailable")
+		return
+	}
+	if err := checkAPIWrite(cfg, root, safePath); err != nil {
 		writeError(w, http.StatusForbidden, err.Error())
 		return
 	}

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -184,4 +185,115 @@ func TestStartRelayReturnsOnceAdmitted(t *testing.T) {
 		cards, _, _ := f.snapshot()
 		return len(cards) > 0 && strings.Contains(cards[len(cards)-1], "处理完毕")
 	}, 2*time.Second, 10*time.Millisecond)
+}
+
+func TestImageRelayUsesOnlySessionIDsAndNeverSteers(t *testing.T) {
+	id := "att_" + strings.Repeat("a", 32)
+	for _, code := range []string{"busy", "request_conflict", "image_inputs_unavailable", "success"} {
+		t.Run(code, func(t *testing.T) {
+			var calls atomic.Int32
+			core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				require.Equal(t, "/chat/stream", r.URL.Path)
+				var req struct {
+					Session string `json:"session_id"`
+					Request string `json:"request_id"`
+					Channel string
+					Prompt  string
+					Inputs  map[string][]string
+				}
+				require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+				require.Equal(t, "s", req.Session)
+				require.Equal(t, "stable", req.Request)
+				require.Equal(t, "larkwatch", req.Channel)
+				require.Equal(t, map[string][]string{"attachments": {id}}, req.Inputs)
+				require.Contains(t, req.Prompt, "不要猜测")
+				if code != "success" {
+					w.WriteHeader(409)
+					fmt.Fprintf(w, `{"code":%q}`, code)
+					return
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				writeEvent(w, "accepted", `{"session_id":"s","run_id":"run"}`)
+				writeEvent(w, "done", `{"final_message":{"text":"仅看到了已附上的图片"}}`)
+			}))
+			defer core.Close()
+			f := &relayFeishu{}
+			h := relayHandler(t, core, f)
+			res, err := h.Relay(context.Background(), RelayRequest{SessionID: "s", RequestID: "stable", Prompt: "check", AttachmentIDs: []string{id}, ImageCount: 2, ImageOnly: true})
+			cards, receivers, traffic := f.snapshot()
+			if code == "success" {
+				require.NoError(t, err)
+				require.Equal(t, "completed", res.Status)
+				require.Equal(t, []string{"ou_owner"}, receivers)
+				require.Contains(t, cards[len(cards)-1], "收到图片，未能查看内容")
+			} else {
+				if code == "image_inputs_unavailable" {
+					require.ErrorIs(t, err, ErrRelayImageInputsUnavailable)
+				} else {
+					require.ErrorIs(t, err, ErrRelayNotAdmitted)
+				}
+				require.Zero(t, traffic)
+			}
+			require.EqualValues(t, 1, calls.Load(), "no steering, sessionless retry, or new request_id")
+		})
+	}
+}
+
+func TestUnseenImageOnlyRequiresOwnerDelivery(t *testing.T) {
+	var coreCalls atomic.Int32
+	core := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { coreCalls.Add(1) }))
+	defer core.Close()
+	h := relayHandler(t, core, &relayFeishu{})
+	var ids []string
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/open-apis/auth/v3/tenant_access_token/internal" {
+			fmt.Fprint(w, `{"code":0,"tenant_access_token":"test","expire":7200}`)
+			return
+		}
+
+		require.Equal(t, "/open-apis/im/v1/messages", r.URL.Path)
+		var b struct {
+			ID      string `json:"uuid"`
+			Content string
+			Owner   string `json:"receive_id"`
+		}
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&b))
+		ids = append(ids, b.ID)
+		require.NotEmpty(t, b.ID)
+		require.Equal(t, "ou_owner", b.Owner)
+		require.Contains(t, b.Content, "收到图片，未能查看内容")
+		require.NotContains(t, b.Content, "canary")
+		if len(ids) == 1 {
+			fmt.Fprint(w, `{"code":999,"msg":"simulated rejection"}`)
+			return
+		}
+		fmt.Fprint(w, `{"code":0,"data":{"message_id":"om_1"}}`)
+	}))
+	defer api.Close()
+	h.client = newClientWithBaseURL("unseen-image-test", "secret", api.URL)
+	req := RelayRequest{SessionID: "s", RequestID: "stable", Prompt: "private-canary", Preview: "canary", ImageCount: 1, ImageOnly: true}
+	_, err := h.Relay(context.Background(), req)
+	require.ErrorIs(t, err, ErrRelayNotAdmitted)
+	result, err := h.Relay(context.Background(), req)
+	require.NoError(t, err)
+	require.Equal(t, "completed", result.Status)
+	require.Len(t, ids, 2)
+	require.Equal(t, ids[0], ids[1])
+	require.Zero(t, coreCalls.Load())
+	for _, key := range []string{"oc_group", "ou_another"} {
+		h.routes[key] = &ChatRoute{SessionID: "s"}
+		h.routes["ou_owner"] = &ChatRoute{SessionID: "s"}
+		require.False(t, h.CanRelayImages("s"))
+		_, err = h.Relay(context.Background(), req)
+		require.ErrorIs(t, err, ErrRelayUnavailable)
+		delete(h.routes, key)
+	}
+	h.access = nil
+	require.False(t, h.CanRelayImages("s"))
+	_, err = h.Relay(context.Background(), req)
+	require.ErrorIs(t, err, ErrRelayUnavailable)
+	require.Len(t, ids, 2)
+	require.Zero(t, coreCalls.Load())
 }

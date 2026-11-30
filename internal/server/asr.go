@@ -18,11 +18,13 @@ import (
 // ASRHandler proxies audio files to SiliconFlow's speech-to-text API.
 // This avoids exposing the API key to the frontend.
 type ASRHandler struct {
-	cfg config.Config
+	// current yields the live service settings, so a connection saved from the
+	// settings page applies to the next recording without a core restart.
+	current func() config.ModelServices
 }
 
-func NewASRHandler(cfg config.Config) *ASRHandler {
-	return &ASRHandler{cfg: cfg}
+func NewASRHandler(current func() config.ModelServices) *ASRHandler {
+	return &ASRHandler{current: current}
 }
 
 func (h *ASRHandler) Register(mux *http.ServeMux) {
@@ -34,8 +36,9 @@ type asrResponse struct {
 }
 
 func (h *ASRHandler) transcribe(w http.ResponseWriter, r *http.Request) {
-	if h.cfg.ASRAPIKey == "" {
-		writeError(w, http.StatusServiceUnavailable, "ASR_API_KEY not configured on server")
+	svc := h.current()
+	if svc.ASRAPIKey == "" || svc.ASRBaseURL == "" {
+		writeError(w, http.StatusServiceUnavailable, "speech-to-text is not configured on this host")
 		return
 	}
 
@@ -67,7 +70,7 @@ func (h *ASRHandler) transcribe(w http.ResponseWriter, r *http.Request) {
 	// Build SiliconFlow multipart request using a byte buffer
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
-	_ = mw.WriteField("model", h.cfg.ASRModel)
+	_ = mw.WriteField("model", svc.ASRModel)
 
 	// Ensure filename has an extension (SiliconFlow may require it)
 	filename := header.Filename
@@ -87,7 +90,7 @@ func (h *ASRHandler) transcribe(w http.ResponseWriter, r *http.Request) {
 	mw.Close()
 
 	// Build upstream request
-	baseURL := strings.TrimRight(h.cfg.ASRBaseURL, "/")
+	baseURL := strings.TrimRight(svc.ASRBaseURL, "/")
 	if !strings.HasSuffix(baseURL, "/v1") {
 		baseURL += "/v1"
 	}
@@ -99,10 +102,12 @@ func (h *ASRHandler) transcribe(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to create upstream request")
 		return
 	}
-	sfReq.Header.Set("Authorization", "Bearer "+h.cfg.ASRAPIKey)
+	sfReq.Header.Set("Authorization", "Bearer "+svc.ASRAPIKey)
 	sfReq.Header.Set("Content-Type", mw.FormDataContentType())
 
-	client := &http.Client{Timeout: 60 * time.Second}
+	client := &http.Client{Timeout: 60 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
 	resp, err := client.Do(sfReq)
 	if err != nil {
 		slog.Error("ASR upstream request failed", "error", err)

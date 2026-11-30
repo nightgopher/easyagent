@@ -30,6 +30,14 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	visible := s.sessionVisibility(r.Context())
+	filtered := make([]sessionmgr.SessionInfo, 0, len(sessions))
+	for _, info := range sessions {
+		if visible(info.AgentID) {
+			filtered = append(filtered, info)
+		}
+	}
+	sessions = filtered
 
 	// Live run state lets clients mark sessions that are working or waiting for
 	// approval without opening each one. Fields are omitted for idle sessions.
@@ -385,6 +393,8 @@ func (s *Server) switchModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	unlock := s.runs.lockModel(sessionID)
+	defer unlock()
 	if err := sess.SwitchModel(r.Context(), req.Model, req.Provider); err != nil {
 		writeError(w, http.StatusInternalServerError, "switch model failed: "+err.Error())
 		return
@@ -661,6 +671,10 @@ func (s *Server) executeCommand(w http.ResponseWriter, r *http.Request) {
 		App:     s.app,
 	}
 	name, _ := slashcmd.ParseSlashCommand(req.Command)
+	if name == "model" {
+		unlock := s.runs.lockModel(sessionID)
+		defer unlock()
+	}
 	if s.slashCmds.Command(name).Handler == nil {
 		if err := sess.RefreshTools(ctx); err != nil {
 			writeError(w, http.StatusConflict, "无法刷新技能："+err.Error())

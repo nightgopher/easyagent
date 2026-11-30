@@ -70,6 +70,7 @@ type sessionRun struct {
 }
 
 type sessionRunState struct {
+	modelMu     sync.Mutex // serialize model changes with the image capability check + prompt admission
 	seq         uint64
 	run         *sessionRun
 	admission   *runAdmission
@@ -112,6 +113,14 @@ func displayRunPrompt(run *sessionRun) string {
 		return run.DisplayPrompt
 	}
 	return run.Prompt
+}
+
+func (g *runRegistry) lockModel(id string) func() {
+	g.mu.Lock()
+	state := g.sessionLocked(id)
+	g.mu.Unlock()
+	state.modelMu.Lock()
+	return state.modelMu.Unlock
 }
 
 func (g *runRegistry) sessionLocked(id string) *sessionRunState {
@@ -438,6 +447,9 @@ func (s *Server) cancelRun(sessionID, runID string) error {
 }
 
 func (s *Server) runSnapshot(sessionID string, afterSeq uint64, runID string, ws *wsConn) (wsServerMessage, error) {
+	if err := s.checkPrivateSession(s.ctx, sessionID); err != nil {
+		return wsServerMessage{}, err
+	}
 	queue, queueErr := s.readQueue(sessionID)
 	if queueErr != nil {
 		return wsServerMessage{}, queueErr

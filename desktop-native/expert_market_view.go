@@ -153,6 +153,9 @@ func (a *preview) expertMarketView(c *ui.Context) {
 	if s.ExpertHint != "" {
 		a.note(c, s.ExpertHint)
 	}
+	if msg := str(object(l.Data["expert-market"])["private_error"]); msg != "" {
+		a.note(c, msg)
+	}
 
 	templates := a.expertTemplates()
 	installed := a.expertInstalled()

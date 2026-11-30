@@ -42,6 +42,12 @@ type Watch struct {
 	selfID     string
 	log        *slog.Logger
 	groupReady map[string]bool
+
+	// Only retain the current batch's sightings in memory. Recovery replays the
+	// durable relay request, never a second persisted copy for observation.
+	pendingObservation []sighting
+	observeMu          sync.Mutex
+	observeDone        chan struct{}
 }
 
 // New 构造看门狗。runner 通常为 ExecRunner；injector 指向核心服务。
@@ -143,13 +149,18 @@ func (w *Watch) init(ctx context.Context) error {
 
 // Run 阻塞运行巡查循环，直到 ctx 取消。OneShot 配置下只巡查一轮。
 func (w *Watch) Run(ctx context.Context) error {
+	observeCtx, cancelObserve := context.WithCancel(ctx)
+	defer func() {
+		cancelObserve()
+		w.waitObservation()
+	}()
 	if err := w.init(ctx); err != nil {
 		return err
 	}
 	if w.cfg.OneShot {
 		pollCtx, cancel := context.WithTimeout(ctx, w.cfg.RunTimeout)
 		defer cancel()
-		return w.Poll(pollCtx)
+		return w.poll(pollCtx, observeCtx)
 	}
 	ticker := time.NewTicker(w.cfg.Interval)
 	defer ticker.Stop()
@@ -160,7 +171,7 @@ func (w *Watch) Run(ctx context.Context) error {
 			return nil
 		case <-ticker.C:
 			pollCtx, cancel := context.WithTimeout(ctx, w.cfg.RunTimeout)
-			if err := w.Poll(pollCtx); err != nil && !isDeliveryError(err) {
+			if err := w.poll(pollCtx, observeCtx); err != nil && !isDeliveryError(err) {
 				w.log.Error("poll failed", "error", err)
 			}
 			cancel()
@@ -196,8 +207,12 @@ func (w *Watch) readChats(ctx context.Context, chats []P2PChat) []chatRead {
 // Poll 执行一轮巡查：发现新消息则唤醒会话并转达结果。
 // 返回错误时不推进待投递消息的位点，下一轮自动重试；群基线独立建立。
 func (w *Watch) Poll(ctx context.Context) error {
+	return w.poll(ctx, nil)
+}
+
+func (w *Watch) poll(ctx, observeCtx context.Context) error {
 	if w.state.Pending != nil {
-		return w.deliverPending(ctx)
+		return w.deliverPending(ctx, observeCtx)
 	}
 	self, err := w.lark.SelfOpenID(ctx)
 	if err != nil {
@@ -217,6 +232,7 @@ func (w *Watch) Poll(ctx context.Context) error {
 	maxPos := map[string]int64{}
 	var sightings []sighting
 	total := 0
+	overflow := false
 	for _, r := range results {
 		if r.err != nil {
 			w.log.Warn("read messages failed")
@@ -249,6 +265,7 @@ func (w *Watch) Poll(ctx context.Context) error {
 		}
 		maxPos[r.chat.ChatID] = top
 		if len(msgs) == pollDepth && msgs[pollDepth-1].Position > last {
+			overflow = true
 			w.log.Warn("message window overflow; older messages skipped", "chat", r.chat.ChatID, "last_seen", last)
 		}
 		if len(fresh) > 0 {
@@ -275,14 +292,20 @@ func (w *Watch) Poll(ctx context.Context) error {
 		prompt = fmt.Sprintf("（另有 %d 条较早消息未列出）\n\n%s", total-shown, prompt)
 	}
 
+	if observeCtx != nil && w.cfg.APIKey != "" {
+		w.pendingObservation = withoutImages(selected)
+	}
+	images, imageCount := selectedImages(selected)
 	w.state.Pending = &pendingBatch{
+		Images: images,
 		CoreID: w.coreID(), SelfID: w.selfID, Positions: maxPos,
 		Request: RelayRequest{
 			SessionID: w.cfg.SessionID, Prompt: prompt, RequestID: requestID(selected),
+			ImageCount: imageCount, ImageOnly: imageCount == total && !overflow,
 			Title: relayTitle(total), Preview: relayPreview(selected, total-shown),
 		},
 	}
-	return w.deliverPending(ctx)
+	return w.deliverPending(ctx, observeCtx)
 }
 
 func (w *Watch) markGroupReady(id string) {
@@ -335,6 +358,7 @@ func capSightings(sightings []sighting, maxN int) ([]sighting, int) {
 
 func buildPrompt(items []sighting, total int) string {
 	var b strings.Builder
+	imageNo := 0
 	fmt.Fprintf(&b, "【飞书看门狗】发现 %d 条新消息：\n", total)
 	for _, s := range items {
 		chatLabel := s.chat.Name
@@ -345,7 +369,10 @@ func buildPrompt(items []sighting, total int) string {
 			// 富文本（post）等类型经 lark-cli 已解析出可读文字，直接携带；
 			// 仅当确实没有文字内容（图片/文件等）时标注消息类型。
 			content := strings.TrimSpace(m.Content)
-			if content == "" {
+			if m.MsgType == "image" {
+				imageNo++
+				content = fmt.Sprintf("[图片 %d]", imageNo)
+			} else if content == "" {
 				kind := m.MsgType
 				if kind == "" {
 					kind = "unknown"
@@ -377,7 +404,9 @@ func relayPreview(items []sighting, hidden int) string {
 		}
 		for _, m := range s.msgs {
 			content := strings.Join(strings.Fields(m.Content), " ")
-			if content == "" {
+			if m.MsgType == "image" {
+				content = "[图片]"
+			} else if content == "" {
 				kind := m.MsgType
 				if kind == "" {
 					kind = "unknown"

@@ -133,10 +133,16 @@ type Config struct {
 	// Knowledge base (second-brain)
 	KBRepoPath string // path to the personal knowledge repo (default: ~/agent-lessons)
 
-	// ASR (speech-to-text)
-	ASRAPIKey  string // API key for SiliconFlow ASR
-	ASRModel   string // ASR model name (default: TeleAI/TeleSpeechASR)
-	ASRBaseURL string // ASR API base URL (default: https://api.siliconflow.cn)
+	// Non-chat model services, all optional. Each one is resolved per request
+	// from the live config, so a connection saved from settings applies at once.
+	ModelServices ModelServices
+
+	// Legacy ASR fields remain available to SDK callers.
+	ASRAPIKey             string
+	ASRModel              string
+	ASRBaseURL            string
+	modelServicesOverride bool
+	asrInitialized        bool
 
 	// Skill marketplace (EasyCode official skill store)
 	SkillMarketEnabled  bool   // expose skill_market tool and REST endpoints (default: true)
@@ -149,6 +155,29 @@ type Config struct {
 
 	// Server security
 	APIKey string // Bearer token for HTTP API auth (empty = no auth, backward compatible)
+}
+
+// ModelServices groups the model capabilities a host uses besides chat. The
+// zero value means "follow the chat connection": no extra key, the provider's
+// default endpoint, the provider's usual model.
+type ModelServices struct {
+	// ASR transcribes voice input (POST /asr/transcribe). Model defaults to
+	// TeleAI/TeleSpeechASR; an empty BaseURL/APIKey inherits the chat provider's.
+	ASRModel   string `json:"asr_model,omitempty"`
+	ASRBaseURL string `json:"asr_base_url,omitempty"`
+	ASRAPIKey  string `json:"asr_api_key,omitempty"`
+	// Jev makes structured judgements (noul / choice / score) for triage. Empty
+	// BaseURL/APIKey inherits the chat provider's, so a gateway serves both.
+	JevModel   string `json:"jev_model,omitempty"`
+	JevBaseURL string `json:"jev_base_url,omitempty"`
+	JevAPIKey  string `json:"jev_api_key,omitempty"`
+	// JevObserveTriage explicitly permits observation-mode message triage.
+	JevObserveTriage bool `json:"jev_observe_triage,omitempty"`
+	// Embedding vectorises knowledge for semantic retrieval. Not yet consumed
+	// by the keyword index; it is configured so the page can show what is set.
+	EmbeddingModel   string `json:"embedding_model,omitempty"`
+	EmbeddingBaseURL string `json:"embedding_base_url,omitempty"`
+	EmbeddingAPIKey  string `json:"embedding_api_key,omitempty"`
 }
 
 // HomeDirName is the directory name used for persistent EasyAgent user data.
@@ -382,30 +411,27 @@ func (c *Config) LoadFromEnv() {
 	// ASR: credentials and endpoint must come from the same provider. Never
 	// forward a gateway key to the default SiliconFlow endpoint (or vice versa).
 	asrKey, siliconKey, asrURL := os.Getenv("ASR_API_KEY"), os.Getenv("SILICONFLOW_API_KEY"), os.Getenv("ASR_BASE_URL")
-	savedASRKey, savedASRURL := c.ASRAPIKey, c.ASRBaseURL
-	c.ASRBaseURL = "https://api.siliconflow.cn"
-	if asrURL != "" {
-		c.ASRBaseURL = asrURL
+	key, url := c.ASRAPIKey, c.ASRBaseURL
+	model := c.ASRModel
+	if c.asrInitialized {
+		key, url, model = c.ModelServices.ASRAPIKey, c.ModelServices.ASRBaseURL, c.ModelServices.ASRModel
 	}
-	if asrKey != "" {
-		c.ASRAPIKey = asrKey
-	} else if savedASRKey != "" && asrURL == "" {
-		c.ASRAPIKey = savedASRKey
-		if savedASRURL != "" {
-			c.ASRBaseURL = savedASRURL
-		}
-	} else if siliconKey != "" && asrURL == "" {
-		c.ASRAPIKey = siliconKey
-	} else if asrURL == "" && c.OpenAIAPIKey != "" && c.OpenAIBaseURL != "" {
-		c.ASRAPIKey, c.ASRBaseURL = c.OpenAIAPIKey, c.OpenAIBaseURL
-	} else {
-		c.ASRAPIKey = ""
+	if asrKey != "" || asrURL != "" {
+		// A new endpoint or key never borrows the other half from YAML.
+		key, url = asrKey, asrURL
+	} else if key == "" && url == "" && siliconKey != "" {
+		key, url = siliconKey, "https://api.siliconflow.cn"
+	}
+	if key != "" && url == "" {
+		url = "https://api.siliconflow.cn"
 	}
 	if v := os.Getenv("ASR_MODEL"); v != "" {
-		c.ASRModel = v
-	} else if c.ASRModel == "" {
-		c.ASRModel = "TeleAI/TeleSpeechASR"
+		model = v
 	}
+	c.ModelServices.ASRAPIKey, c.ModelServices.ASRBaseURL, c.ModelServices.ASRModel = key, url, model
+	c.asrInitialized = true
+	resolved := c.ResolvedModelServices()
+	c.ASRAPIKey, c.ASRBaseURL, c.ASRModel = resolved.ASRAPIKey, resolved.ASRBaseURL, resolved.ASRModel
 
 	// Server security
 	if v := getEnv("EA_API_KEY", ""); v != "" {
@@ -735,6 +761,7 @@ type runtimeOverrides struct {
 	OpenAIBaseURL          *string           `json:"openai_base_url,omitempty"`
 	AnthropicAPIKey        *string           `json:"anthropic_api_key,omitempty"`
 	AnthropicBaseURL       *string           `json:"anthropic_base_url,omitempty"`
+	ModelServices          json.RawMessage   `json:"model_services,omitempty"`
 }
 
 // LoadRuntimeOverrides applies <dataDir>/settings.json on top of c. Missing
@@ -774,6 +801,14 @@ func (c *Config) LoadRuntimeOverrides(dataDir string) {
 		c.ComputerApprovalPolicy = *o.ComputerApprovalPolicy
 	}
 	c.ApprovedApps = o.ApprovedApps
+	// Only restore complete pairs; an old partial override must not be mixed
+	// with credentials from another source.
+	if o.OpenAIBaseURL != nil && o.OpenAIAPIKey != nil && *o.OpenAIBaseURL != "" && *o.OpenAIAPIKey != "" {
+		c.OpenAIBaseURL, c.OpenAIAPIKey = *o.OpenAIBaseURL, *o.OpenAIAPIKey
+	}
+	if o.AnthropicBaseURL != nil && o.AnthropicAPIKey != nil && *o.AnthropicBaseURL != "" && *o.AnthropicAPIKey != "" {
+		c.AnthropicBaseURL, c.AnthropicAPIKey = *o.AnthropicBaseURL, *o.AnthropicAPIKey
+	}
 	if c.Provider == "deepv" && o.EasyCodeDefaultModel != nil && *o.EasyCodeDefaultModel != "" {
 		c.OpenAIModel = *o.EasyCodeDefaultModel
 	} else if c.Provider != "deepv" && o.DefaultModel != nil && *o.DefaultModel != "" {
@@ -791,6 +826,143 @@ func (c *Config) LoadRuntimeOverrides(dataDir string) {
 			c.OpenAIModel = *o.DefaultModel
 		}
 	}
+	if len(o.ModelServices) != 0 && string(o.ModelServices) != "null" {
+		svc := c.ModelServices
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(o.ModelServices, &fields) == nil {
+			if _, ok := fields["asr_base_url"]; ok {
+				svc.ASRBaseURL, svc.ASRAPIKey = "", ""
+			}
+			if _, ok := fields["asr_api_key"]; ok {
+				svc.ASRBaseURL, svc.ASRAPIKey = "", ""
+			}
+			if _, ok := fields["jev_base_url"]; ok {
+				svc.JevBaseURL, svc.JevAPIKey = "", ""
+			}
+			if _, ok := fields["jev_api_key"]; ok {
+				svc.JevBaseURL, svc.JevAPIKey = "", ""
+			}
+			if _, ok := fields["embedding_base_url"]; ok {
+				svc.EmbeddingBaseURL, svc.EmbeddingAPIKey = "", ""
+			}
+			if _, ok := fields["embedding_api_key"]; ok {
+				svc.EmbeddingBaseURL, svc.EmbeddingAPIKey = "", ""
+			}
+		}
+		if json.Unmarshal(o.ModelServices, &svc) == nil {
+			c.SetModelServices(svc)
+		}
+	}
+}
+
+// SetModelServices replaces the raw service settings, including follow mode.
+func (c *Config) SetModelServices(svc ModelServices) {
+	c.ModelServices = svc
+	c.modelServicesOverride = true
+	resolved := c.ResolvedModelServices()
+	c.ASRAPIKey, c.ASRBaseURL, c.ASRModel = resolved.ASRAPIKey, resolved.ASRBaseURL, resolved.ASRModel
+}
+
+// ResolvedModelServices returns a per-request snapshot without modifying raw settings.
+func (c Config) ResolvedModelServices() ModelServices {
+	m := c.ModelServices
+	if !c.asrInitialized && !c.modelServicesOverride && m.ASRAPIKey == "" && m.ASRBaseURL == "" {
+		m.ASRAPIKey, m.ASRBaseURL = c.ASRAPIKey, c.ASRBaseURL
+		if m.ASRModel == "" {
+			m.ASRModel = c.ASRModel
+		}
+	}
+	if m.ASRModel == "" {
+		m.ASRModel = "TeleAI/TeleSpeechASR"
+	}
+	// Other provider types have separate credentials and are not OpenAI-compatible.
+	baseURL, apiKey := "", ""
+	if c.Provider == "" || c.Provider == "openai" {
+		baseURL, apiKey = c.OpenAIBaseURL, c.OpenAIAPIKey
+	}
+	if m.ASRBaseURL == "" && m.ASRAPIKey == "" {
+		if baseURL != "" && apiKey != "" {
+			m.ASRBaseURL, m.ASRAPIKey = baseURL, apiKey
+		} else {
+			m.ASRBaseURL = "https://api.siliconflow.cn"
+		}
+	}
+	m.InheritChat(baseURL, apiKey)
+	return m
+}
+
+// InheritChat fills in the jev and embedding endpoints and keys from the chat
+// provider's when a service has none of its own. A service with only a key or
+// only an endpoint keeps exactly that: credentials and endpoint must come from
+// the same source, and a half-inherited pair could send one provider's key to
+// another's address.
+func (m *ModelServices) InheritChat(baseURL, apiKey string) {
+	inherit := func(baseURLField, apiKeyField *string) {
+		if *baseURLField == "" && *apiKeyField == "" {
+			*baseURLField, *apiKeyField = baseURL, apiKey
+		}
+	}
+	inherit(&m.JevBaseURL, &m.JevAPIKey)
+	inherit(&m.EmbeddingBaseURL, &m.EmbeddingAPIKey)
+}
+
+// SaveRuntimeOverrideModelServices persists raw service settings without changing other settings.
+func SaveRuntimeOverrideModelServices(dataDir string, svc ModelServices) error {
+	return mutateRuntimeOverrides(dataDir, func(o *runtimeOverrides) {
+		fields := map[string]json.RawMessage{}
+		_ = json.Unmarshal(o.ModelServices, &fields)
+		if fields == nil {
+			fields = map[string]json.RawMessage{}
+		}
+		for _, key := range []string{"asr_model", "asr_base_url", "asr_api_key", "jev_model", "jev_base_url", "jev_api_key", "jev_observe_triage", "embedding_model", "embedding_base_url", "embedding_api_key"} {
+			delete(fields, key)
+		}
+		data, _ := json.Marshal(svc)
+		var updated map[string]json.RawMessage
+		_ = json.Unmarshal(data, &updated)
+		for key, value := range updated {
+			fields[key] = value
+		}
+		o.ModelServices, _ = json.Marshal(fields)
+	})
+}
+
+// SaveRuntimeOverrideModelServicesChanges persists only edited fields. Connection
+// pairs are saved together, including explicit empty values, to prevent mixing sources.
+func SaveRuntimeOverrideModelServicesChanges(dataDir string, before, after ModelServices) error {
+	return mutateRuntimeOverrides(dataDir, func(o *runtimeOverrides) {
+		fields := map[string]json.RawMessage{}
+		_ = json.Unmarshal(o.ModelServices, &fields)
+		if fields == nil {
+			fields = map[string]json.RawMessage{}
+		}
+		set := func(name string, value any) { fields[name], _ = json.Marshal(value) }
+		if before.ASRModel != after.ASRModel {
+			set("asr_model", after.ASRModel)
+		}
+		if before.ASRBaseURL != after.ASRBaseURL || before.ASRAPIKey != after.ASRAPIKey {
+			set("asr_base_url", after.ASRBaseURL)
+			set("asr_api_key", after.ASRAPIKey)
+		}
+		if before.JevModel != after.JevModel {
+			set("jev_model", after.JevModel)
+		}
+		if before.JevBaseURL != after.JevBaseURL || before.JevAPIKey != after.JevAPIKey {
+			set("jev_base_url", after.JevBaseURL)
+			set("jev_api_key", after.JevAPIKey)
+		}
+		if before.JevObserveTriage != after.JevObserveTriage {
+			set("jev_observe_triage", after.JevObserveTriage)
+		}
+		if before.EmbeddingModel != after.EmbeddingModel {
+			set("embedding_model", after.EmbeddingModel)
+		}
+		if before.EmbeddingBaseURL != after.EmbeddingBaseURL || before.EmbeddingAPIKey != after.EmbeddingAPIKey {
+			set("embedding_base_url", after.EmbeddingBaseURL)
+			set("embedding_api_key", after.EmbeddingAPIKey)
+		}
+		o.ModelServices, _ = json.Marshal(fields)
+	})
 }
 
 // SaveEasyCodeDefaultModel keeps the account's selection separate from the

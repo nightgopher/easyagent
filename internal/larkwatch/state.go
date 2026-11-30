@@ -22,6 +22,7 @@ type ChatState struct {
 // pendingBatch is the single outbox slot. Retry the saved request verbatim;
 // never rediscover its messages from a moving window or substitute a new target.
 type pendingBatch struct {
+	Images    []pendingImage   `json:"images,omitempty"`
 	Request   RelayRequest     `json:"request"`
 	CoreID    string           `json:"core_id"`
 	SelfID    string           `json:"self_id"`
@@ -121,7 +122,7 @@ func (w *Watch) coreID() string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (w *Watch) deliverPending(ctx context.Context) error {
+func (w *Watch) deliverPending(ctx, observeCtx context.Context) error {
 	p := w.state.Pending
 	if w.acceptedStatus == "" {
 		// Persist before any admission attempt, including after a failed disk write.
@@ -142,7 +143,21 @@ func (w *Watch) deliverPending(ctx context.Context) error {
 			return w.deliveryFailure(errTargetChanged)
 		}
 		w.selfID = self
+		if err := w.prepareImages(ctx, p); err != "" {
+			return w.deliveryFailure(err)
+		}
 		status, err := w.inject.Relay(ctx, p.Request)
+		if err == errImageInputsUnavailable && len(p.Request.AttachmentIDs) > 0 {
+			// Only this explicit refusal guarantees the vision task was never admitted.
+			// Persist the replacement before the next attempt with the same request ID.
+			if !dropImageInputs(&p.Request) {
+				return w.deliveryFailure(errState)
+			}
+			if reason := w.checkpointImages(); reason != "" {
+				return w.deliveryFailure(reason)
+			}
+			return w.deliveryFailure(errNotAdmitted)
+		}
 		if err != nil {
 			reason, ok := err.(deliveryError)
 			if !ok {
@@ -166,6 +181,10 @@ func (w *Watch) deliverPending(ctx context.Context) error {
 	w.pendingSaved = false
 	if w.DeliveryStatus != nil {
 		w.DeliveryStatus("clear")
+	}
+	if items := w.pendingObservation; len(items) != 0 {
+		w.pendingObservation = nil
+		w.scheduleObservation(observeCtx, items)
 	}
 	return nil
 }

@@ -26,18 +26,19 @@ var (
 )
 
 type Agent struct {
-	MemoryEnabled bool               `json:"memory_enabled"`
-	Knowledge     []KnowledgeBinding `json:"knowledge"`
-	ID            string             `json:"id"`
-	Name          string             `json:"name"`
-	Instructions  string             `json:"instructions"`
-	Model         string             `json:"model,omitempty"`
-	Workspace     string             `json:"workspace,omitempty"`
-	Tools         []string           `json:"tools"`
-	Skills        []string           `json:"skills"`
-	Disabled      bool               `json:"disabled"`
-	Version       int64              `json:"version"`
-	UpdatedAt     string             `json:"updated_at"`
+	MemoryEnabled     bool               `json:"memory_enabled"`
+	Knowledge         []KnowledgeBinding `json:"knowledge"`
+	ID                string             `json:"id"`
+	Name              string             `json:"name"`
+	PrivateTemplateID string             `json:"private_template_id,omitempty"`
+	Instructions      string             `json:"instructions"`
+	Model             string             `json:"model,omitempty"`
+	Workspace         string             `json:"workspace,omitempty"`
+	Tools             []string           `json:"tools"`
+	Skills            []string           `json:"skills"`
+	Disabled          bool               `json:"disabled"`
+	Version           int64              `json:"version"`
+	UpdatedAt         string             `json:"updated_at"`
 	// PresetVersion tracks which revision of a built-in preset (steward) the
 	// definition was written from, independent of the per-record Version that
 	// increments on every save. Zero for user-created agents.
