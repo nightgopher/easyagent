@@ -956,6 +956,8 @@ func (a *preview) submitLive() {
 				l.Error = "当前草稿还没有可导出的会话记录"
 			case s.Running || s.Pending:
 				l.Error = "请等待当前任务结束后再导出会话"
+			case l.Loading["export/"+s.RemoteID]:
+				l.Error = "会话导出正在进行，请等待完成"
 			default:
 				a.exportNativeSession(s)
 				s.Draft = ""

@@ -52,6 +52,18 @@ func TestDesktopExportSubmitsToCurrentSession(t *testing.T) {
 	}
 }
 
+func TestDesktopExportAlreadyInProgress(t *testing.T) {
+	a := alignmentPreview(t)
+	a.Live.Connected = true
+	s := a.current()
+	s.Draft = "/export"
+	a.Live.Loading["export/"+s.RemoteID] = true
+	a.submit()
+	if s.Draft != "/export" || a.Live.Error != "会话导出正在进行，请等待完成" {
+		t.Fatalf("expected feedback and unchanged draft, error=%q draft=%q", a.Live.Error, s.Draft)
+	}
+}
+
 func TestDesktopExportGuards(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
