@@ -24,7 +24,7 @@ const watchUsage = `usage: easyagent watch serve [--core-url URL] [--session ID]
        easyagent watch once   [同上 flags，只巡查一轮]
 
 lark 看门狗：用 lark-cli 用户身份巡查主人单聊和指定群的新消息，发现新消息才唤醒
-EasyAgent 会话（忙时转插话），并把处理结果以机器人身份转达给主人。
+EasyAgent 会话。结果只由核心绑定的飞书机器人转达；桥接不可用时保留待发批次。
 配置也可用环境变量：EA_LARKWATCH_CORE_URL（或 PI_AGENT_URL）、EA_SERVER_API_KEY、
 EA_LARKWATCH_SESSION_ID、EA_LARKWATCH_INTERVAL、EA_LARKWATCH_STATE_FILE、
 EA_LARKWATCH_EXCLUDE_CHATS、EA_LARKWATCH_GROUP_CHATS、EA_LARKWATCH_MAX_PER_WAKE、EA_LARKWATCH_LARK_CLI。
@@ -97,6 +97,11 @@ func runWatchCLI(args []string) {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
+	}
+
+	// 桌面端只消费独立的投递状态行，不必解析可能包含私有数据的 stderr。
+	if os.Getenv("EA_LARKWATCH_STATUS") == "1" {
+		watch.DeliveryStatus = func(reason string) { fmt.Fprintln(os.Stdout, "watch.delivery="+reason) }
 	}
 
 	ctx := context.Background()

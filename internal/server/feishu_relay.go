@@ -11,7 +11,7 @@ import (
 
 // feishuRelay 把看门狗托付的任务交给进程内飞书桥接：结果以扫码绑定机器人
 // 的流式卡片发给主人，而不是由看门狗用另一个应用发纯文本。桥接未在本进程
-// 运行时返回 503 bridge_unavailable，看门狗据此退回旧的转达方式。
+// 运行时返回 503 bridge_unavailable，看门狗保留待发批次。
 func (s *Server) feishuRelay(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	relay := s.localBridge.relayer()
