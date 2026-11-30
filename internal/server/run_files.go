@@ -488,6 +488,12 @@ func (s *Server) downloadWorkspaceFile(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// Workspace routes are outside /sessions/{id}/ middleware. A saved card
+	// must not continue serving bytes after private-session access is revoked.
+	if id := r.URL.Query().Get("session_id"); id != "" && s.checkPrivateSession(r.Context(), id) != nil {
+		writeError(w, http.StatusNotFound, "session not found or unavailable")
+		return
+	}
 	path, err := securePath(root, r.URL.Query().Get("path"))
 	if err != nil {
 		writeError(w, 400, err.Error())

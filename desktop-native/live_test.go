@@ -232,6 +232,19 @@ func nativeCoreFixture(t *testing.T) (*preview, *httptest.Server, string, *atomi
 		last := object(messages[len(messages)-1])
 		text := displayText(last["content"])
 		w.Header().Set("Content-Type", "text/event-stream")
+		if (str(last["role"]) == "user" && strings.Contains(text, "fixture_hello_delivery")) || str(last["tool_call_id"]) == "fixture-hello-write" {
+			name, id := "write", "fixture-hello-write"
+			args := map[string]string{"path": filepath.Join(workspace, "hello.txt"), "content": "hello from the fixture\n"}
+			if str(last["role"]) == "tool" {
+				name, id = "send_file", "fixture-hello-delivery"
+				delete(args, "content")
+			}
+			arguments, _ := json.Marshal(args)
+			call := map[string]any{"index": 0, "id": id, "type": "function", "function": map[string]string{"name": name, "arguments": string(arguments)}}
+			chunk, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"index": 0, "delta": map[string]any{"tool_calls": []any{call}}, "finish_reason": "tool_calls"}}})
+			fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", chunk)
+			return
+		}
 		if str(last["role"]) != "tool" && strings.Contains(text, "fixture_host_work") {
 			chunk := map[string]any{"choices": []any{map[string]any{"index": 0, "delta": map[string]any{"tool_calls": []any{map[string]any{"index": 0, "id": "fixture-work", "type": "function", "function": map[string]any{"name": "host_work_search", "arguments": `{"view":"open"}`}}}}, "finish_reason": "tool_calls"}}}
 			encoded, _ := json.Marshal(chunk)

@@ -607,6 +607,7 @@ func (a *preview) receive(e envelope) {
 			l.Error = e.Message
 		}
 		wasRunning, previousRun := s.Running, s.runID()
+		s.deliverySource = deliverySource{epoch: l.epoch, sessionID: e.SessionID}
 		s.reduce(e)
 		if phoneClient && a.Settings.Preferences.SpeechAuto && a.current() == s {
 			if text := completedSpeechText(s, wasRunning, previousRun); text != "" {
