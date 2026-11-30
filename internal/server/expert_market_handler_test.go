@@ -142,7 +142,11 @@ func TestPrivateExpertAccessChangesWithAccount(t *testing.T) {
 	businessRequest(t, s, "PUT", "/workspace/write-file?session_id="+session.ID+"&path=src/components/blocked.tsx", map[string]any{"content": "blocked"}, 403)
 	businessRequest(t, s, "PUT", "/sessions/"+session.ID+"/file?path=src/content/allowed.md", map[string]any{"content": "allowed"}, 200)
 	businessRequest(t, s, "POST", "/sessions/"+session.ID+"/fork", map[string]any{"application": "coding"}, 403)
+	require.NoError(t, os.WriteFile(filepath.Join(workspace, "hello.txt"), []byte("hello"), 0600))
+	download := "/workspace/download?session_id=" + session.ID + "&path=hello.txt"
+	require.Equal(t, "hello", businessRequest(t, s, "GET", download, nil, 200).Body.String())
 	setToken("test-other")
+	businessRequest(t, s, "GET", download, nil, 404)
 	w = businessRequest(t, s, "GET", "/experts/market/templates", nil, 200)
 	require.NotContains(t, w.Body.String(), "fullstack")
 	businessRequest(t, s, "GET", "/agents/"+privateID, nil, 404)

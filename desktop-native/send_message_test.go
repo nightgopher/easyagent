@@ -124,24 +124,28 @@ func TestNativeSendFileCardFromEvent(t *testing.T) {
 	}
 }
 
-// TestNativeSendFileCardFromHistory：历史重载按 args 重导文件卡片。
 func TestNativeSendFileCardFromHistory(t *testing.T) {
+	call := storedMessage{Role: "assistant", ToolCalls: []struct {
+		ID, Name string
+		Args     any
+	}{
+		{ID: "sf9", Name: "send_file", Args: map[string]any{"path": "/fictional/workspace/hello.txt"}},
+	}}
+	details := map[string]any{"kind": "file", "path": "hello.txt", "size": 5, "mime": "text/plain"}
 	s := &session{}
-	s.history([]storedMessage{
-		{Role: "user", Content: "生成周报"},
-		{Role: "assistant", Content: "", StopReason: "tool_calls", ToolCalls: []struct {
-			ID, Name string
-			Args     any
-		}{{ID: "sf9", Name: "send_file", Args: map[string]any{"path": "周报.md", "caption": "本周总结"}}}},
-		{Role: "tool", ToolID: "sf9", Content: "File delivered: 周报.md (1200 bytes)"},
-		{Role: "assistant", Content: "已交付", StopReason: "stop"},
-	})
-	if len(s.Messages) != 4 {
-		t.Fatalf("user/tool/card/assistant expected: %d", len(s.Messages))
+	s.history([]storedMessage{call, {Role: "tool", ToolID: "sf9", Details: details}})
+	if len(s.Messages) != 2 || s.Messages[1].Kind != "file" || s.Messages[1].Details["path"] != "hello.txt" || s.Messages[1].Details["size"] != 5 {
+		t.Fatalf("expected result metadata, not arguments: %+v", s.Messages)
 	}
-	card := s.Messages[2]
-	if card.Kind != "file" || card.CallID != "sf9" || str(object(card.Details)["path"]) != "周报.md" {
-		t.Fatalf("history file card wrong: %+v", card)
+	for _, records := range [][]storedMessage{
+		{call}, {call, {Role: "tool", ToolID: "sf9"}},
+		{call, {Role: "tool", ToolID: "sf9", Error: true, Details: details}},
+		{call, {Role: "tool", ToolID: "sf9", Details: map[string]any{"approval": "declined"}}},
+	} {
+		s.history(records)
+		if len(s.Messages) != 1 {
+			t.Fatal("no confirmed attachment should mean no file card")
+		}
 	}
 }
 
@@ -151,14 +155,16 @@ func TestNativeSendFileCardRender(t *testing.T) {
 	a.Live = &liveState{Workbench: newNativeWorkbench()}
 	s := a.current()
 	s.Messages = []*message{
-		{User: true, Text: "生成周报"},
-		{Kind: "file", CallID: "sf1", Details: map[string]any{"kind": "file", "path": "report.md", "name": "report.md", "size": 1500}},
+		{User: true, Text: "生成普通文本"},
+		{Kind: "thought", Tool: "思考过程", Text: "fixture"},
+		{Kind: "file", CallID: "sf1", Details: map[string]any{"kind": "file", "path": "hello.txt", "name": "hello.txt", "size": 5}},
+		{Text: "已完成"},
 	}
 	s.Run = &runInfo{ID: "r1", State: "completed"}
 	s.Seq = 2
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if !tt.HasText("交付文件") || !tt.HasText("report.md") {
+	if !tt.HasText("交付文件") || !tt.HasText("hello.txt") || !tt.HasText("预览文本") || !tt.HasText("另存到本机…") {
 		t.Fatal("file card not rendered with label and name")
 	}
 }
