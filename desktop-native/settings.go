@@ -299,6 +299,8 @@ func (a *preview) settingsView(c *ui.Context) {
 						a.text(c, "语言与外观保存在此设备；连接与能力设置仅为演示。").FontSize(11).TextColor(c.Theme().TextMuted)
 					} else if page.ID == "general" || page.ID == "appearance" {
 						a.note(c, "语言与外观保存在此设备，修改后立即保存。")
+					} else if page.ID == "models" && !phoneClient {
+						a.note(c, "对话、识别和向量模型属于运行主机；朗读由当前设备提供。各项生效方式以对应说明为准。")
 					} else if page.ID == "permissions" {
 						a.note(c, "权限配置应用于当前主机，选择后自动保存。")
 					} else if page.ID != "capabilities" && page.ID != "mcp" && page.ID != "remote-access" && page.ID != "workflows" && !(phoneClient && page.ID == "connections") {

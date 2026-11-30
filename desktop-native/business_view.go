@@ -565,7 +565,13 @@ func (a *preview) embeddingSettings(c *ui.Context) {
 	a.heading(c, "向量模型")
 	a.note(c, "启用后，Agent 检索知识时会将已授权的知识内容和查询发送到所配置的服务。请先确认服务商和可能产生的费用。每个知识来源最多 200 个文档、400 KB 和 100 万个向量数值；首次检索需要建立索引。")
 	if !s.EmbeddingLoaded {
-		a.note(c, "正在读取配置…")
+		if errText := a.Live.ResourceErrors["embedding-load"]; errText != "" {
+			a.note(c, "读取向量模型配置失败："+errText)
+		} else if a.Live.Loading["embedding-load"] {
+			a.note(c, "正在读取配置…")
+		} else {
+			a.note(c, "尚未读取向量模型配置。")
+		}
 		a.action(c, "重新读取").OnClick(func() {
 			a.operation("embedding-load", "GET", "/knowledge/embeddings", nil, func(v any) { s.setEmbedding(v) })
 		})

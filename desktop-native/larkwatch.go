@@ -10,9 +10,12 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -154,21 +157,69 @@ func (m *localBackend) stopLarkWatchLocked() {
 	}
 }
 
-// LarkWatchStatus 报告看门狗开关、运行状态与最近的错误输出尾部。
+// LarkWatchObservations returns only complete, strictly structured observation
+// records from the current process's bounded in-memory stderr buffer. Never
+// return arbitrary stderr: even a line containing the marker may contain secrets.
+func (m *localBackend) LarkWatchObservations() []string {
+	m.mu.Lock()
+	buffer := m.watchStderr
+	m.mu.Unlock()
+	if buffer == nil {
+		return nil
+	}
+	return filteredWatchObservations(buffer.String())
+}
+
+var watchObservationPattern = regexp.MustCompile(`^time=([^ ]{1,40}) level=INFO msg="triage observation only; relay unchanged" event=larkwatch-[0-9a-f]{16} needs_owner=([0-9.eE+-]{1,24}) threshold=([0-9.eE+-]{1,24}) below_threshold=(true|false) category=(work|approval|question|routine|unknown) confidence=([0-9.eE+-]{1,24}) messages=([0-9]{1,7})$`)
+
+func filteredWatchObservations(stderr string) []string {
+	lines := strings.Split(stderr, "\n")
+	// The last fragment may still be in the middle of a write.
+	lines = lines[:len(lines)-1]
+	var result []string
+	for _, line := range lines {
+		matches := watchObservationPattern.FindStringSubmatch(line)
+		if matches == nil {
+			continue
+		}
+		when, err := time.Parse(time.RFC3339Nano, matches[1])
+		if err != nil {
+			continue
+		}
+		values := make([]float64, 3)
+		valid := true
+		for i, index := range []int{2, 3, 6} {
+			values[i], err = strconv.ParseFloat(matches[index], 64)
+			if err != nil || values[i] < 0 || values[i] > 1 {
+				valid = false
+			}
+		}
+		count, err := strconv.Atoi(matches[7])
+		if !valid || err != nil {
+			continue
+		}
+		result = append(result, fmt.Sprintf("%s · 类型 %s · 需主人 %.3f · 阈值 %.3f · 低于阈值 %s · 置信度 %.3f · 消息数 %d", when.Format(time.RFC3339), matches[5], values[0], values[1], matches[4], values[2], count))
+	}
+	if len(result) > 20 {
+		result = result[len(result)-20:]
+	}
+	return result
+}
+
+// LarkWatchStatus reports state without exposing arbitrary process stderr.
 func (m *localBackend) LarkWatchStatus() (on, running bool, detail string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	on = m.watchOn
 	if m.watchCmd == nil {
-		detail = m.watchErr
+		if m.watchErr != "" {
+			detail = "看门狗启动失败，请检查本机配置。"
+		}
 		return on, false, detail
 	}
 	select {
 	case <-m.watchDone:
-		if m.watchStderr != nil {
-			detail = m.watchStderr.String()
-		}
-		return on, false, detail
+		return on, false, "看门狗已退出，请检查本机配置。"
 	default:
 		return on, true, ""
 	}

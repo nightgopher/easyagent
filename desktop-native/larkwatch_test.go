@@ -2,12 +2,15 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func withLarkLookup(t *testing.T, lookPath func(string) (string, error)) {
@@ -77,6 +80,50 @@ func TestLarkWatchStatusAndStop(t *testing.T) {
 	m.stopLarkWatch()
 	if _, running, detail := m.LarkWatchStatus(); running || detail != "" {
 		t.Fatalf("want clean stop, got running=%v detail=%q", running, detail)
+	}
+}
+
+const observationLog = `time=2026-11-29T12:34:56.123+08:00 level=INFO msg="triage observation only; relay unchanged" event=larkwatch-0123456789abcdef needs_owner=0.35 threshold=0.5 below_threshold=true category=question confidence=0.9 messages=2`
+
+func TestLarkWatchObservationsStrictFiltering(t *testing.T) {
+	secret := "SECRET_MESSAGE_TOKEN"
+	input := "error " + secret + "\n" + observationLog + "\n" +
+		observationLog + " extra=" + secret + "\n" +
+		strings.Replace(observationLog, "category=question", "category="+secret, 1) + "\n" +
+		strings.Replace(observationLog, "level=INFO", "level=ERROR", 1) + "\n" +
+		strings.Replace(observationLog, "needs_owner=0.35", "needs_owner=999", 1) + "\n" +
+		observationLog // incomplete final line must be ignored
+	got := filteredWatchObservations(input)
+	if len(got) != 1 || !strings.Contains(got[0], "类型 question") || strings.Contains(got[0], secret) || strings.Contains(got[0], "larkwatch-") {
+		t.Fatalf("unexpected filtered records: %#v", got)
+	}
+	many := filteredWatchObservations(strings.Repeat(observationLog+"\n", 25))
+	if len(many) != 20 {
+		t.Fatalf("expected bounded records, got %d", len(many))
+	}
+	if got := filteredWatchObservations("partial " + observationLog + "\n"); len(got) != 0 {
+		t.Fatalf("truncated line accepted: %#v", got)
+	}
+}
+
+func TestLarkWatchObservationLocalUIAndRemoteIsolation(t *testing.T) {
+	a := alignmentPreview(t)
+	a.Live.Data["feishu"] = map[string]any{"managed": true}
+	a.Live.Core.watchStderr = newRingBuffer(8192)
+	_, _ = fmt.Fprintln(a.Live.Core.watchStderr, observationLog)
+	_, _ = fmt.Fprintln(a.Live.Core.watchStderr, "SECRET_MESSAGE_TOKEN")
+	tt := ui.NewTester(func(c *ui.Context) { ui.Scroll(c).Grow(1).Children(func() { a.liveFeishuSettings(c) }) }, 900, 1500)
+	if !tt.HasText("判断观察记录（本机）") || !tt.HasText("2026-11-29T12:34:56+08:00 · 类型 question · 需主人 0.350 · 阈值 0.500 · 低于阈值 true · 置信度 0.900 · 消息数 2") {
+		t.Fatal("local observation record not displayed")
+	}
+	if tt.HasText("SECRET_MESSAGE_TOKEN") {
+		t.Fatal("raw stderr displayed")
+	}
+	a.Settings.Hosts = append(a.Settings.Hosts[:1], demoHost{ID: "remote", Name: "remote"})
+	a.Settings.Host = 1
+	tt.Frame()
+	if tt.HasText("判断观察记录（本机）") || !tt.HasText("判断观察记录仅可在托管看门狗的本机桌面查看，手机及远程主机不可在此查看。") {
+		t.Fatal("remote host must not show local observations")
 	}
 }
 

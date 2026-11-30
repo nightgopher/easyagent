@@ -42,6 +42,9 @@ type Watch struct {
 	relayChat  string
 	log        *slog.Logger
 	groupReady map[string]bool
+
+	observeMu   sync.Mutex
+	observeDone chan struct{}
 }
 
 // New 构造看门狗。runner 通常为 ExecRunner；injector 指向核心服务。
@@ -144,13 +147,18 @@ func (w *Watch) init(ctx context.Context) error {
 
 // Run 阻塞运行巡查循环，直到 ctx 取消。OneShot 配置下只巡查一轮。
 func (w *Watch) Run(ctx context.Context) error {
+	observeCtx, cancelObserve := context.WithCancel(ctx)
+	defer func() {
+		cancelObserve()
+		w.waitObservation()
+	}()
 	if err := w.init(ctx); err != nil {
 		return err
 	}
 	if w.cfg.OneShot {
 		pollCtx, cancel := context.WithTimeout(ctx, w.cfg.RunTimeout)
 		defer cancel()
-		return w.Poll(pollCtx)
+		return w.poll(pollCtx, observeCtx)
 	}
 	ticker := time.NewTicker(w.cfg.Interval)
 	defer ticker.Stop()
@@ -161,7 +169,7 @@ func (w *Watch) Run(ctx context.Context) error {
 			return nil
 		case <-ticker.C:
 			pollCtx, cancel := context.WithTimeout(ctx, w.cfg.RunTimeout)
-			if err := w.Poll(pollCtx); err != nil {
+			if err := w.poll(pollCtx, observeCtx); err != nil {
 				w.log.Error("poll failed", "error", err)
 			}
 			cancel()
@@ -197,6 +205,10 @@ func (w *Watch) readChats(ctx context.Context, chats []P2PChat) []chatRead {
 // Poll 执行一轮巡查：发现新消息则唤醒会话并转达结果。
 // 返回错误时不推进待投递消息的位点，下一轮自动重试；群基线独立建立。
 func (w *Watch) Poll(ctx context.Context) error {
+	return w.poll(ctx, nil)
+}
+
+func (w *Watch) poll(ctx, observeCtx context.Context) error {
 	chats, err := w.lark.P2PChats(ctx)
 	if err != nil {
 		return fmt.Errorf("list p2p chats: %w", err)
@@ -273,6 +285,7 @@ func (w *Watch) Poll(ctx context.Context) error {
 	if err == nil {
 		w.log.Info("relayed to feishu bridge", "status", status)
 		w.advanceAndSave(maxPos)
+		w.scheduleObservation(observeCtx, selected)
 		return nil
 	}
 	if !errors.Is(err, ErrRelayUnavailable) {
@@ -289,7 +302,8 @@ func (w *Watch) Poll(ctx context.Context) error {
 	if err != nil && !errors.Is(err, ErrDuplicate) {
 		return fmt.Errorf("wake session: %w", err) // 位点不动，下轮重试
 	}
-	if errors.Is(err, ErrDuplicate) {
+	duplicate := errors.Is(err, ErrDuplicate)
+	if duplicate {
 		w.log.Info("duplicate request id; skipping relay")
 		text = ""
 	}
@@ -300,6 +314,9 @@ func (w *Watch) Poll(ctx context.Context) error {
 		if rerr := w.lark.SendToChat(ctx, w.relayChat, truncateRunes(text, maxRelayRunes), "bot"); rerr != nil {
 			w.log.Warn("relay reply failed", "error", rerr)
 		}
+	}
+	if !duplicate {
+		w.scheduleObservation(observeCtx, selected)
 	}
 	return nil
 }
