@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -24,7 +25,6 @@ func TestTerminalAccess(t *testing.T) {
 	}{
 		{"unauthenticated", "1", "", "valid", "", 401},
 		{"disabled", "", workspaceSessionTestToken, "valid", "", 403},
-		{"missing session", "1", workspaceSessionTestToken, "", "", 400},
 		{"invalid session", "1", workspaceSessionTestToken, "../escape", "", 404},
 		{"foreign origin", "1", workspaceSessionTestToken, "valid", "https://evil.example", 403},
 	} {
@@ -65,6 +65,79 @@ func TestTerminalAccess(t *testing.T) {
 	w := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(w, localReq("GET", "/terminal", nil))
 	require.Equal(t, 401, w.Code)
+}
+
+// A draft session has no id yet: the workspace query names the shell directory
+// directly, and a param-less dial falls back to the global workspace.
+func TestTerminalWorkspaceParam(t *testing.T) {
+	t.Setenv("EA_ENABLE_TERMINAL", "1")
+	t.Setenv("SHELL", "/bin/sh")
+	f := newWorkspaceSessionFixture(t)
+	server := httptest.NewServer(f.handler)
+	defer server.Close()
+	base := strings.Replace(server.URL, "http", "ws", 1) + "/terminal"
+	headers := http.Header{"Authorization": {"Bearer " + workspaceSessionTestToken}}
+
+	for _, tc := range []struct {
+		name   string
+		params url.Values
+		ok     bool
+		status int
+	}{
+		{"workspace", url.Values{"workspace": {f.project}}, true, 0},
+		{"global fallback", nil, true, 0},
+		{"missing workspace", url.Values{"workspace": {filepath.Join(f.project, "missing")}}, false, 404},
+		{"not a directory", url.Values{"workspace": {filepath.Join(f.project, "hello.txt")}}, false, 404},
+		{"relative path", url.Values{"workspace": {"project"}}, false, 404},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			target := base
+			if tc.params != nil {
+				target += "?" + tc.params.Encode()
+			}
+			conn, response, err := websocket.DefaultDialer.Dial(target, headers)
+			if tc.ok {
+				require.NoError(t, err)
+				conn.Close()
+				return
+			}
+			require.Error(t, err)
+			require.NotNil(t, response)
+			response.Body.Close()
+			require.Equal(t, tc.status, response.StatusCode)
+		})
+	}
+}
+
+// Project scope refuses the interactive terminal up front, whatever workspace
+// a draft names; this pins that order so the draft path cannot open a way in.
+func TestTerminalWorkspaceParamInProjectScope(t *testing.T) {
+	t.Setenv("EA_ENABLE_TERMINAL", "1")
+	t.Setenv("SHELL", "/bin/sh")
+	srv, _ := newProjectScopeServer(t, "project", false)
+	server := httptest.NewServer(srv.Handler())
+	defer server.Close()
+	base := strings.Replace(server.URL, "http", "ws", 1) + "/terminal"
+	headers := http.Header{"Authorization": {"Bearer " + workspaceSessionTestToken}}
+	root, err := filepath.EvalSymlinks(srv.app.Config().Workspace)
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		name   string
+		params url.Values
+	}{
+		{"configured workspace", url.Values{"workspace": {root}}},
+		{"other directory", url.Values{"workspace": {t.TempDir()}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			conn, response, err := websocket.DefaultDialer.Dial(base+"?"+tc.params.Encode(), headers)
+			require.Error(t, err)
+			require.Nil(t, conn)
+			require.NotNil(t, response)
+			response.Body.Close()
+			require.Equal(t, 403, response.StatusCode)
+		})
+	}
 }
 
 func TestTerminalInteractiveDirectoryResizeInterruptAndCleanup(t *testing.T) {

@@ -1,10 +1,17 @@
 package larkwatch
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // ChatState 记录单个会话已处理到的消息位点。
@@ -12,9 +19,19 @@ type ChatState struct {
 	LastPosition int64 `json:"last_position"`
 }
 
-// State 是看门狗的持久化状态：每个会话的最后位点。
+// pendingBatch is the single outbox slot. Retry the saved request verbatim;
+// never rediscover its messages from a moving window or substitute a new target.
+type pendingBatch struct {
+	Request   RelayRequest     `json:"request"`
+	CoreID    string           `json:"core_id"`
+	SelfID    string           `json:"self_id"`
+	Positions map[string]int64 `json:"positions"`
+}
+
+// State 保存已处理位点、以及至多一个尚未确认的批次。
 type State struct {
-	Chats map[string]ChatState `json:"chats"`
+	Chats   map[string]ChatState `json:"chats"`
+	Pending *pendingBatch        `json:"pending,omitempty"`
 }
 
 // NewState 返回空状态。
@@ -34,6 +51,9 @@ func LoadState(path string) (*State, error) {
 	var st State
 	if err := json.Unmarshal(raw, &st); err != nil {
 		return nil, fmt.Errorf("parse watch state %s: %w", path, err)
+	}
+	if p := st.Pending; p != nil && (p.SelfID == "" || p.CoreID == "" || p.Request.SessionID == "" || p.Request.Prompt == "" || p.Request.RequestID == "" || len(p.Positions) == 0) {
+		return nil, errState
 	}
 	if st.Chats == nil {
 		st.Chats = map[string]ChatState{}
@@ -85,4 +105,84 @@ func (s *State) Advance(chatID string, position int64) {
 		return
 	}
 	s.Chats[chatID] = ChatState{LastPosition: position}
+}
+
+func (w *Watch) coreID() string {
+	raw := strings.TrimRight(w.inject.BaseURL, "/")
+	identity := "url:" + raw
+	// Desktop manages a single loopback core with ephemeral ports. Opt-in only;
+	// a remote endpoint or a path-based proxy must not inherit its local identity.
+	home := os.Getenv("EA_LARKWATCH_LOCAL_CORE_ID")
+	u, err := url.Parse(raw)
+	if err == nil && filepath.IsAbs(home) && u.Scheme == "http" && u.User == nil && u.Path == "" && u.RawQuery == "" && !u.ForceQuery && u.Fragment == "" && (u.Hostname() == "localhost" || net.ParseIP(u.Hostname()).IsLoopback()) {
+		identity = "local:" + filepath.Clean(home)
+	}
+	sum := sha256.Sum256([]byte(identity))
+	return hex.EncodeToString(sum[:])
+}
+
+func (w *Watch) deliverPending(ctx context.Context) error {
+	p := w.state.Pending
+	if w.acceptedStatus == "" {
+		// Persist before any admission attempt, including after a failed disk write.
+		if !w.pendingSaved {
+			if err := w.saveState(w.state); err != nil {
+				return w.deliveryFailure(errState)
+			}
+			w.pendingSaved = true
+		}
+		if p.CoreID != w.coreID() || p.Request.SessionID != w.cfg.SessionID {
+			return w.deliveryFailure(errTargetChanged)
+		}
+		self, err := w.lark.SelfOpenID(ctx)
+		if err != nil {
+			return w.deliveryFailure(errRelayFailed)
+		}
+		if self != p.SelfID {
+			return w.deliveryFailure(errTargetChanged)
+		}
+		w.selfID = self
+		status, err := w.inject.Relay(ctx, p.Request)
+		if err != nil {
+			reason, ok := err.(deliveryError)
+			if !ok {
+				reason = errRelayFailed
+			}
+			return w.deliveryFailure(reason)
+		}
+		w.acceptedStatus = status
+	}
+	// Clear the slot and advance its original cursors in one atomic replacement.
+	next := &State{Chats: maps.Clone(w.state.Chats)}
+	for id, pos := range p.Positions {
+		next.Advance(id, pos)
+	}
+	if err := w.saveState(next); err != nil {
+		return w.deliveryFailure(errState)
+	}
+	w.state = next
+	w.log.Info("relayed to feishu bridge", "status", w.acceptedStatus)
+	w.acceptedStatus = ""
+	w.pendingSaved = false
+	if w.DeliveryStatus != nil {
+		w.DeliveryStatus("clear")
+	}
+	return nil
+}
+
+func isDeliveryError(err error) bool { _, ok := err.(deliveryError); return ok }
+
+func (w *Watch) deliveryFailure(reason deliveryError) error {
+	w.log.Warn("watch relay pending", "reason", string(reason))
+	if w.DeliveryStatus != nil {
+		w.DeliveryStatus(string(reason))
+	}
+	return reason
+}
+
+func (w *Watch) saveState(state *State) error {
+	if w.statePath == "" {
+		return nil
+	}
+	return state.Save(w.statePath)
 }
