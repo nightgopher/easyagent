@@ -74,21 +74,18 @@ func resolveNodeDir(home string) string {
 // 拉起失败不回滚开关，错误经状态接口在设置页展示。
 func (m *localBackend) ApplyLarkWatch(on bool, groups string) {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.watchOn = on
 	m.watchGroups = groups
-	err := error(nil)
+	m.watchErr = ""
 	if m.client != nil {
 		if on {
-			err = m.startLarkWatchLocked()
+			if err := m.startLarkWatchLocked(); err != nil {
+				m.watchErr = err.Error()
+			}
 		} else {
 			m.stopLarkWatchLocked()
 		}
-	}
-	m.mu.Unlock()
-	if err != nil {
-		m.mu.Lock()
-		m.watchErr = err.Error()
-		m.mu.Unlock()
 	}
 }
 
@@ -114,23 +111,35 @@ func (m *localBackend) startLarkWatchLocked() error {
 		pathDirs = append(pathDirs, nodeDir)
 	}
 	pathDirs = append(pathDirs, os.Getenv("PATH"))
+	// m.client belongs exclusively to the loopback core spawned by localBackend.
+	// Its port rotates on restart; its private core home is stable.
+	coreHome, err := filepath.Abs(filepath.Join(m.dir, "core-home"))
+	if err != nil {
+		return err
+	}
 	env := map[string]string{
-		"EA_LARKWATCH_CORE_URL":    m.client.URL,
-		"EA_SERVER_API_KEY":        m.client.Token,
-		"EA_HOME":                  filepath.Join(m.dir, "core-home"),
-		"EA_LARKWATCH_LARK_CLI":    larkCLI,
-		"EA_LARKWATCH_GROUP_CHATS": m.watchGroups,
-		"PATH":                     strings.Join(pathDirs, ":"),
+		"EA_LARKWATCH_STATUS":        "1",
+		"EA_LARKWATCH_LOCAL_CORE_ID": coreHome,
+		"EA_LARKWATCH_CORE_URL":      m.client.URL,
+		"EA_SERVER_API_KEY":          m.client.Token,
+		"EA_HOME":                    coreHome,
+		"EA_LARKWATCH_LARK_CLI":      larkCLI,
+		"EA_LARKWATCH_GROUP_CHATS":   m.watchGroups,
+		"PATH":                       strings.Join(pathDirs, ":"),
 	}
 	stderr := newRingBuffer(8192)
 	cmd := exec.Command(binary, "watch", "serve") //nolint:gosec // 与核心 helper 同源：Bin 为本机装配的核心，参数固定
 	cmd.Env = filterEnvironment(env)
+	cmd.Stdout = &watchDeliveryStream{status: &m.watchDelivery}
 	cmd.Stderr = stderr
 	if err = cmd.Start(); err != nil {
 		return err
 	}
 	done := make(chan struct{})
-	go func() { _ = cmd.Wait(); close(done) }()
+	go func() {
+		_ = cmd.Wait() // also drains stdout before discarding this process's state
+		m.watchDelivery.processExited(done)
+	}()
 	m.watchCmd, m.watchDone, m.watchStderr = cmd, done, stderr
 	return nil
 }
@@ -221,6 +230,6 @@ func (m *localBackend) LarkWatchStatus() (on, running bool, detail string) {
 	case <-m.watchDone:
 		return on, false, "看门狗已退出，请检查本机配置。"
 	default:
-		return on, true, ""
+		return on, true, m.watchDelivery.current()
 	}
 }

@@ -280,6 +280,9 @@ func (a *preview) liveTick() bool {
 			i = 256
 		}
 	}
+	if !phoneClient && a.Settings.Open && a.Settings.Tab == "feishu" && a.Settings.host().Local && l.Core != nil && l.Core.watchDelivery.takeChange() {
+		changed = true
+	}
 	changed = a.tickSessionSearch() || changed
 	if l.Connected && l.Client != nil && !l.NextSessionRefresh.IsZero() && time.Now().After(l.NextSessionRefresh) && !l.Loading["session-index"] {
 		a.refreshLiveSessions("")

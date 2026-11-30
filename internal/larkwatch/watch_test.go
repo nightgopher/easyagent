@@ -7,19 +7,25 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
-// fakeLark 按 lark-cli 参数返回预设输出，并记录发送调用。测试是单 goroutine 串行调用。
+// fakeLark rejects bot identity and any send, even if the caller ignores errors.
 type fakeLark struct {
 	handler func(args []string) (string, error)
-	sent    []string // 记录 +messages-send 的 (chatID|identity|text)
 }
 
 func (f *fakeLark) Output(_ context.Context, args ...string) ([]byte, error) {
+	if indexOf(args, "+messages-send") >= 0 || indexOf(args, "bot") >= 0 || args[0] == "auth" {
+		panic("watch must only read as user")
+	}
 	if f.handler == nil {
 		return nil, fmt.Errorf("no handler")
 	}
@@ -28,11 +34,6 @@ func (f *fakeLark) Output(_ context.Context, args ...string) ([]byte, error) {
 		return nil, err
 	}
 	return []byte(out), nil
-}
-
-// sentMessages 返回已记录的 (chatID|identity|text) 发送记录。
-func (f *fakeLark) sentMessages() []string {
-	return append([]string(nil), f.sent...)
 }
 
 const (
@@ -99,14 +100,13 @@ func (r *serverRecorder) byPath(path string) []posted {
 	return out
 }
 
-// newTestWatch 构造看门狗与配套 httptest 核心服务。chatStatus 决定 /chat 的响应。
-// 核心不提供 /feishu/relay（404），看门狗走旧的文本转达。
-func newTestWatch(t *testing.T, lark *fakeLark, chatStatus func(path string, body map[string]string) (int, string)) (*Watch, *serverRecorder) {
-	return newTestWatchWithRelay(t, lark, chatStatus, nil)
+func newTestWatch(t *testing.T, lark *fakeLark) (*Watch, *serverRecorder) {
+	t.Helper()
+	return newTestWatchWithRelay(t, lark, nil, func(map[string]string) (int, string) { return http.StatusOK, `{"status":"accepted"}` })
 }
 
 // newTestWatchWithRelay 额外挂上 /feishu/relay；relay 返回状态码与响应体。
-func newTestWatchWithRelay(t *testing.T, lark *fakeLark, chatStatus func(path string, body map[string]string) (int, string), relay func(body map[string]string) (int, string)) (*Watch, *serverRecorder) {
+func newTestWatchWithRelay(t *testing.T, lark *fakeLark, _ func(path string, body map[string]string) (int, string), relay func(body map[string]string) (int, string)) (*Watch, *serverRecorder) {
 	t.Helper()
 	rec := &serverRecorder{}
 	mux := http.NewServeMux()
@@ -121,26 +121,9 @@ func newTestWatchWithRelay(t *testing.T, lark *fakeLark, chatStatus func(path st
 			fmt.Fprint(w, resp)
 		})
 	}
-	mux.HandleFunc("POST /chat", func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]string
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		rec.record("chat", body)
-		code, text := chatStatus("/chat", body)
-		w.Header().Set("Content-Type", "application/json")
-		if code == http.StatusConflict {
-			w.WriteHeader(code)
-			fmt.Fprintf(w, `{"code":%q}`, text)
-			return
-		}
-		w.WriteHeader(code)
-		fmt.Fprintf(w, `{"text":%q,"session_id":%q}`, text, body["session_id"])
-	})
-	mux.HandleFunc("POST /sessions/"+testSession+"/steer", func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]string
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		rec.record("steer", body)
-		w.WriteHeader(http.StatusOK)
-		fmt.Fprint(w, `{}`)
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected non-relay request %s", r.URL.Path)
+		w.WriteHeader(http.StatusNotFound)
 	})
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
@@ -164,20 +147,12 @@ func standardLark(latestPeerMessage string, latestPosition int) *fakeLark {
 		switch {
 		case strings.HasPrefix(joined, "contact +get-user"):
 			return `{"ok":true,"data":{"user":{"open_id":"` + testSelfID + `"}}}`, nil
-		case strings.HasPrefix(joined, "auth status"):
-			return `{"identities":{"bot":{"openId":"` + testBotID + `"}}}`, nil
 		case strings.HasPrefix(joined, "im +chat-list"):
 			return `{"ok":true,"data":` + chatsJSON() + `}`, nil
 		case strings.HasPrefix(joined, "im +chat-messages-list") && strings.Contains(joined, testPeerChat):
 			return `{"ok":true,"data":` + messagesJSON(latestPeerMessage) + `}`, nil
 		case strings.HasPrefix(joined, "im +chat-messages-list"):
 			return `{"ok":true,"data":` + messagesJSON() + `}`, nil
-		case strings.HasPrefix(joined, "im +messages-send"):
-			chatID := args[indexOf(args, "--chat-id")+1]
-			text := args[indexOf(args, "--text")+1]
-			identity := args[indexOf(args, "--as")+1]
-			lark.sent = append(lark.sent, chatID+"|"+identity+"|"+text)
-			return `{"ok":true,"data":{"message_id":"om_out"}}`, nil
 		}
 		return "", fmt.Errorf("unexpected lark args: %s", joined)
 	}
@@ -191,9 +166,7 @@ func rewind(watch *Watch, chatID string, position int64) {
 
 func TestFirstRunBaselinesWithoutTriggering(t *testing.T) {
 	lark := standardLark(msgJSON("om_old", 10, "2026-11-11 10:00", "ou_peer", "王伟", "早"), 10)
-	watch, rec := newTestWatch(t, lark, func(string, map[string]string) (int, string) {
-		return http.StatusOK, "ok"
-	})
+	watch, rec := newTestWatch(t, lark)
 	ctx := context.Background()
 	if err := watch.init(ctx); err != nil {
 		t.Fatalf("init: %v", err)
@@ -201,7 +174,7 @@ func TestFirstRunBaselinesWithoutTriggering(t *testing.T) {
 	if err := watch.Poll(ctx); err != nil {
 		t.Fatalf("poll: %v", err)
 	}
-	if got := len(rec.byPath("chat")); got != 0 {
+	if got := len(rec.byPath("relay")); got != 0 {
 		t.Fatalf("baseline should not wake session, got %d posts", got)
 	}
 	if got := watch.state.Position(testPeerChat); got != 10 {
@@ -209,57 +182,9 @@ func TestFirstRunBaselinesWithoutTriggering(t *testing.T) {
 	}
 }
 
-func TestPollWakesSessionAndRelays(t *testing.T) {
-	lark := standardLark(msgJSON("om_new", 11, "2026-11-12 09:30", "ou_peer", "王伟", "下午有空吗"), 11)
-	watch, rec := newTestWatch(t, lark, func(string, map[string]string) (int, string) {
-		return http.StatusOK, "已经回复王伟：有空"
-	})
-	if err := watch.init(context.Background()); err != nil {
-		t.Fatalf("init: %v", err)
-	}
-	// init 基线到 11；回拨模拟「上一轮只处理到 10」，这样位置 11 是新消息。
-	rewind(watch, testPeerChat, 10)
-
-	if err := watch.Poll(context.Background()); err != nil {
-		t.Fatalf("poll: %v", err)
-	}
-	posts := rec.byPath("chat")
-	if len(posts) != 1 {
-		t.Fatalf("expected 1 wake, got %d", len(posts))
-	}
-	body := posts[0].body
-	if body["session_id"] != testSession {
-		t.Errorf("session_id = %q", body["session_id"])
-	}
-	if body["channel"] != "larkwatch" {
-		t.Errorf("channel = %q", body["channel"])
-	}
-	if !strings.HasPrefix(body["request_id"], "larkwatch-") {
-		t.Errorf("request_id = %q", body["request_id"])
-	}
-	if !strings.Contains(body["prompt"], "王伟") || !strings.Contains(body["prompt"], "下午有空吗") {
-		t.Errorf("prompt missing message info: %q", body["prompt"])
-	}
-	if got := watch.state.Position(testPeerChat); got != 11 {
-		t.Errorf("position after wake = %d, want 11", got)
-	}
-	sent := lark.sentMessages()
-	if len(sent) != 1 {
-		t.Fatalf("expected 1 relay message, got %d", len(sent))
-	}
-	if !strings.HasPrefix(sent[0], testBotChat+"|bot|") {
-		t.Errorf("relay = %q, want bot chat relay", sent[0])
-	}
-	if !strings.Contains(sent[0], "已经回复王伟") {
-		t.Errorf("relay missing agent text: %q", sent[0])
-	}
-}
-
 func TestPollSkipsSelfMessages(t *testing.T) {
 	lark := standardLark(msgJSON("om_self", 12, "2026-11-12 09:35", testSelfID, "我", "刚发出去的"), 12)
-	watch, rec := newTestWatch(t, lark, func(string, map[string]string) (int, string) {
-		return http.StatusOK, ""
-	})
+	watch, rec := newTestWatch(t, lark)
 	ctx := context.Background()
 	if err := watch.init(ctx); err != nil {
 		t.Fatalf("init: %v", err)
@@ -268,7 +193,7 @@ func TestPollSkipsSelfMessages(t *testing.T) {
 	if err := watch.Poll(ctx); err != nil {
 		t.Fatalf("poll: %v", err)
 	}
-	if got := len(rec.byPath("chat")); got != 0 {
+	if got := len(rec.byPath("relay")); got != 0 {
 		t.Fatalf("self message should not wake, got %d wakes", got)
 	}
 	if got := watch.state.Position(testPeerChat); got != 12 {
@@ -284,22 +209,16 @@ func TestPollExcludesBotAndExplicitChats(t *testing.T) {
 		switch {
 		case strings.HasPrefix(joined, "contact +get-user"):
 			return `{"ok":true,"data":{"user":{"open_id":"` + testSelfID + `"}}}`, nil
-		case strings.HasPrefix(joined, "auth status"):
-			return `{"identities":{"bot":{"openId":"` + testBotID + `"}}}`, nil
 		case strings.HasPrefix(joined, "im +chat-list"):
 			return `{"ok":true,"data":` + chatsJSON(extra) + `}`, nil
 		case strings.HasPrefix(joined, "im +chat-messages-list") && strings.Contains(joined, "oc_muted"):
 			return `{"ok":true,"data":` + messagesJSON(msgJSON("om_m", 5, "2026-11-12 09:00", "ou_x", "某人", "打扰了")) + `}`, nil
 		case strings.HasPrefix(joined, "im +chat-messages-list"):
 			return `{"ok":true,"data":` + messagesJSON() + `}`, nil
-		case strings.HasPrefix(joined, "im +messages-send"):
-			return `{"ok":true,"data":{}}`, nil
 		}
 		return "", fmt.Errorf("unexpected lark args: %s", joined)
 	}
-	watch, rec := newTestWatch(t, lark, func(string, map[string]string) (int, string) {
-		return http.StatusOK, ""
-	})
+	watch, rec := newTestWatch(t, lark)
 	watch.cfg.ExcludeChats = map[string]bool{"oc_muted": true}
 	ctx := context.Background()
 	if err := watch.init(ctx); err != nil {
@@ -308,77 +227,11 @@ func TestPollExcludesBotAndExplicitChats(t *testing.T) {
 	if err := watch.Poll(ctx); err != nil {
 		t.Fatalf("poll: %v", err)
 	}
-	if got := len(rec.byPath("chat")); got != 0 {
+	if got := len(rec.byPath("relay")); got != 0 {
 		t.Fatalf("excluded chats should not wake, got %d", got)
 	}
 	if _, watched := watch.state.Chats["oc_muted"]; watched {
 		t.Errorf("excluded chat should not enter state")
-	}
-}
-
-func TestBusyFallsBackToSteer(t *testing.T) {
-	lark := standardLark(msgJSON("om_n", 11, "2026-11-12 09:30", "ou_peer", "王伟", "在吗"), 11)
-	watch, rec := newTestWatch(t, lark, func(path string, _ map[string]string) (int, string) {
-		if path == "/chat" {
-			return http.StatusConflict, "busy"
-		}
-		return http.StatusOK, ""
-	})
-	if err := watch.init(context.Background()); err != nil {
-		t.Fatalf("init: %v", err)
-	}
-	rewind(watch, testPeerChat, 10)
-	if err := watch.Poll(context.Background()); err != nil {
-		t.Fatalf("poll: %v", err)
-	}
-	if got := len(rec.byPath("steer")); got != 1 {
-		t.Fatalf("expected 1 steer, got %d", got)
-	}
-	if got := watch.state.Position(testPeerChat); got != 11 {
-		t.Errorf("position = %d, want 11", got)
-	}
-}
-
-func TestDuplicateRequestAdvancesWithoutRelay(t *testing.T) {
-	lark := standardLark(msgJSON("om_n", 11, "2026-11-12 09:30", "ou_peer", "王伟", "在吗"), 11)
-	watch, _ := newTestWatch(t, lark, func(path string, _ map[string]string) (int, string) {
-		if path == "/chat" {
-			return http.StatusConflict, "request_conflict"
-		}
-		return http.StatusOK, ""
-	})
-	if err := watch.init(context.Background()); err != nil {
-		t.Fatalf("init: %v", err)
-	}
-	rewind(watch, testPeerChat, 10)
-	if err := watch.Poll(context.Background()); err != nil {
-		t.Fatalf("poll: %v", err)
-	}
-	if got := watch.state.Position(testPeerChat); got != 11 {
-		t.Errorf("position = %d, want 11", got)
-	}
-	if sent := lark.sentMessages(); len(sent) != 0 {
-		t.Errorf("duplicate should not relay, got %v", sent)
-	}
-}
-
-func TestPollFailureKeepsPositionForRetry(t *testing.T) {
-	lark := standardLark(msgJSON("om_n", 11, "2026-11-12 09:30", "ou_peer", "王伟", "在吗"), 11)
-	watch, _ := newTestWatch(t, lark, func(path string, _ map[string]string) (int, string) {
-		if path == "/chat" {
-			return http.StatusInternalServerError, "boom"
-		}
-		return http.StatusOK, ""
-	})
-	if err := watch.init(context.Background()); err != nil {
-		t.Fatalf("init: %v", err)
-	}
-	rewind(watch, testPeerChat, 10)
-	if err := watch.Poll(context.Background()); err == nil {
-		t.Fatal("expected error from failing core")
-	}
-	if got := watch.state.Position(testPeerChat); got != 10 {
-		t.Errorf("position = %d, want 10（失败不推进，下轮重试）", got)
 	}
 }
 
@@ -414,8 +267,8 @@ func TestBuildPrompt(t *testing.T) {
 }
 
 func TestTruncateRunes(t *testing.T) {
-	long := strings.Repeat("汉", maxRelayRunes+10)
-	got := truncateRunes(long, maxRelayRunes)
+	long := strings.Repeat("汉", maxPreviewRunes+10)
+	got := truncateRunes(long, maxPreviewRunes)
 	if got == long {
 		t.Fatal("expected truncation")
 	}
@@ -500,10 +353,7 @@ func TestBuildPromptCarriesRichTextContentAndChatName(t *testing.T) {
 // 以卡片呈现，不再走 /chat，也不用 lark-cli 发纯文本。
 func TestPollRelaysThroughFeishuBridge(t *testing.T) {
 	lark := standardLark(msgJSON("om_new", 11, "2026-11-12 09:30", "ou_peer", "王伟", "下午*有空*吗"), 11)
-	watch, rec := newTestWatchWithRelay(t, lark, func(string, map[string]string) (int, string) {
-		t.Error("/chat must not be called when the bridge relay succeeds")
-		return http.StatusOK, ""
-	}, func(map[string]string) (int, string) {
+	watch, rec := newTestWatchWithRelay(t, lark, nil, func(map[string]string) (int, string) {
 		return http.StatusOK, `{"status":"accepted"}`
 	})
 	if err := watch.init(context.Background()); err != nil {
@@ -533,41 +383,12 @@ func TestPollRelaysThroughFeishuBridge(t *testing.T) {
 	if got := watch.state.Position(testPeerChat); got != 11 {
 		t.Errorf("position after relay = %d, want 11", got)
 	}
-	if sent := lark.sentMessages(); len(sent) != 0 {
-		t.Errorf("no lark-cli text relay expected, got %v", sent)
-	}
-}
-
-// TestRelayUnavailableFallsBackToTextRelay：桥接不在核心进程内（503）时退回旧方式。
-func TestRelayUnavailableFallsBackToTextRelay(t *testing.T) {
-	lark := standardLark(msgJSON("om_new", 11, "2026-11-12 09:30", "ou_peer", "王伟", "在吗"), 11)
-	watch, rec := newTestWatchWithRelay(t, lark, func(string, map[string]string) (int, string) {
-		return http.StatusOK, "已回复"
-	}, func(map[string]string) (int, string) {
-		return http.StatusServiceUnavailable, `{"code":"bridge_unavailable","error":"飞书桥接未在本进程运行"}`
-	})
-	if err := watch.init(context.Background()); err != nil {
-		t.Fatalf("init: %v", err)
-	}
-	rewind(watch, testPeerChat, 10)
-	if err := watch.Poll(context.Background()); err != nil {
-		t.Fatalf("poll: %v", err)
-	}
-	if got := len(rec.byPath("chat")); got != 1 {
-		t.Fatalf("expected fallback /chat wake, got %d", got)
-	}
-	if sent := lark.sentMessages(); len(sent) != 1 || !strings.Contains(sent[0], "已回复") {
-		t.Fatalf("expected fallback text relay, got %v", sent)
-	}
 }
 
 // TestRelayRejectedKeepsPositionForRetry：桥接在、但核心未受理时位点不动，下轮重试。
 func TestRelayRejectedKeepsPositionForRetry(t *testing.T) {
 	lark := standardLark(msgJSON("om_new", 11, "2026-11-12 09:30", "ou_peer", "王伟", "在吗"), 11)
-	watch, rec := newTestWatchWithRelay(t, lark, func(string, map[string]string) (int, string) {
-		t.Error("/chat must not be called when the bridge is present")
-		return http.StatusOK, ""
-	}, func(map[string]string) (int, string) {
+	watch, rec := newTestWatchWithRelay(t, lark, nil, func(map[string]string) (int, string) {
 		return http.StatusConflict, `{"code":"not_admitted","error":"relay task was not admitted"}`
 	})
 	if err := watch.init(context.Background()); err != nil {
@@ -580,8 +401,8 @@ func TestRelayRejectedKeepsPositionForRetry(t *testing.T) {
 	if got := watch.state.Position(testPeerChat); got != 10 {
 		t.Errorf("position must stay for retry, got %d", got)
 	}
-	if got := len(rec.byPath("chat")); got != 0 {
-		t.Errorf("no /chat fallback expected, got %d", got)
+	if got := len(rec.byPath("relay")); got != 1 {
+		t.Errorf("expected exactly one bridge request, got %d", got)
 	}
 }
 
@@ -596,7 +417,7 @@ func TestConfiguredGroupBaselineAndNewMessages(t *testing.T) {
 		}
 		return original(args)
 	}
-	watch, rec := newTestWatch(t, lark, func(string, map[string]string) (int, string) { return http.StatusOK, "ok" })
+	watch, rec := newTestWatch(t, lark)
 	watch.cfg.GroupChats = map[string]bool{group: true}
 	if err := watch.init(context.Background()); err != nil {
 		t.Fatal(err)
@@ -604,21 +425,21 @@ func TestConfiguredGroupBaselineAndNewMessages(t *testing.T) {
 	if err := watch.Poll(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(rec.byPath("chat")) != 0 {
+	if len(rec.byPath("relay")) != 0 {
 		t.Fatal("baseline triggered a wake")
 	}
 	latest = msgJSON("new", 11, "2026-11-12 09:31", "ou_peer", "群成员", "新消息")
 	if err := watch.Poll(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	posts := rec.byPath("chat")
+	posts := rec.byPath("relay")
 	if len(posts) != 1 || !strings.Contains(posts[0].body["prompt"], "新消息") || !strings.Contains(posts[0].body["prompt"], group) {
 		t.Fatalf("unexpected posts: %+v", posts)
 	}
 	if err := watch.Poll(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(rec.byPath("chat")) != 1 {
+	if len(rec.byPath("relay")) != 1 {
 		t.Fatal("message processed twice")
 	}
 }
@@ -646,10 +467,7 @@ func TestReviewBaselineRetryWithRejectedPeer(t *testing.T) {
 		return original(args)
 	}
 	rejected := true
-	watch, rec := newTestWatchWithRelay(t, lark, func(string, map[string]string) (int, string) {
-		t.Error("/chat must not be called when the bridge is present")
-		return http.StatusOK, ""
-	}, func(map[string]string) (int, string) {
+	watch, rec := newTestWatchWithRelay(t, lark, nil, func(map[string]string) (int, string) {
 		if rejected {
 			return http.StatusConflict, `{"code":"not_admitted"}`
 		}
@@ -715,7 +533,7 @@ func TestReviewBaselineRetryWithRejectedPeer(t *testing.T) {
 	if err := watch.Poll(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if len(rec.byPath("relay")) != 4 || len(rec.byPath("chat")) != 0 {
+	if len(rec.byPath("relay")) != 4 {
 		t.Fatal("accepted messages must not be delivered twice or via /chat")
 	}
 }
@@ -734,7 +552,7 @@ func TestGroupBaselineReadFailureDoesNotReplayHistory(t *testing.T) {
 		}
 		return original(args)
 	}
-	watch, rec := newTestWatch(t, lark, func(string, map[string]string) (int, string) { return http.StatusOK, "ok" })
+	watch, rec := newTestWatch(t, lark)
 	watch.cfg.GroupChats = map[string]bool{group: true}
 	if err := watch.init(context.Background()); err != nil {
 		t.Fatal(err)
@@ -743,7 +561,336 @@ func TestGroupBaselineReadFailureDoesNotReplayHistory(t *testing.T) {
 	if err := watch.Poll(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(rec.byPath("chat")) != 0 || watch.state.Position(group) != 10 {
+	if len(rec.byPath("relay")) != 0 || watch.state.Position(group) != 10 {
 		t.Fatal("failed baseline should retry without waking")
+	}
+}
+
+func newPendingTestLark() *fakeLark {
+	return standardLark(msgJSON("om_private", 11, "09:30", "ou_peer", "peer", "private-canary"), 11)
+}
+
+func TestRelayFailureAndRecoveryProtocol(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		code     int
+		response string
+		reason   deliveryError
+	}{
+		{"offline", 503, `{"code":"bridge_unavailable","error":"upstream-canary"}`, ErrRelayUnavailable},
+		{"no route", 503, `{"code":"bridge_unavailable","error":"private route missing"}`, ErrRelayUnavailable},
+		{"old core", 404, "upstream-canary", errUnsupportedCore},
+		{"old method", 405, "upstream-canary", errUnsupportedCore},
+		{"rejected", 409, `{"code":"not_admitted","error":"upstream-canary"}`, errNotAdmitted},
+		{"untrusted error", 500, `{"code":"upstream-canary","error":"private-canary"}`, errRelayFailed},
+		{"untrusted status", 200, `{"status":"upstream-canary"}`, errRelayFailed},
+		{"invalid success", 200, `<!doctype html>`, errRelayFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ok := false
+			lark := newPendingTestLark()
+			w, rec := newTestWatchWithRelay(t, lark, nil, func(map[string]string) (int, string) {
+				if ok {
+					return 200, `{"status":"steered"}`
+				}
+				return tc.code, tc.response
+			})
+			var logs strings.Builder
+			w.log = slog.New(slog.NewTextHandler(&logs, nil))
+			var reasons []string
+			w.DeliveryStatus = func(s string) { reasons = append(reasons, s) }
+			ctx := context.Background()
+			if err := w.init(ctx); err != nil {
+				t.Fatal(err)
+			}
+			rewind(w, testPeerChat, 10)
+			if err := w.Poll(ctx); err != tc.reason {
+				t.Fatalf("got %v, want %v", err, tc.reason)
+			}
+			if w.state.Pending == nil || w.state.Position(testPeerChat) != 10 {
+				t.Fatal("rejection lost the batch")
+			}
+			ok = true
+			if err := w.Poll(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.Poll(ctx); err != nil {
+				t.Fatal(err)
+			}
+			posts := rec.byPath("relay")
+			if len(posts) != 2 || !reflect.DeepEqual(posts[0], posts[1]) || w.state.Pending != nil || w.state.Position(testPeerChat) != 11 {
+				t.Fatal("retry or checkpoint contract violated")
+			}
+			if !reflect.DeepEqual(reasons, []string{string(tc.reason), "clear"}) || !strings.Contains(logs.String(), "watch relay pending") || !strings.Contains(logs.String(), "reason="+string(tc.reason)) {
+				t.Fatalf("unexpected delivery signals: %v", reasons)
+			}
+			for _, secret := range []string{"private-canary", "upstream-canary", "private route missing", testSession, "ou_owner", "test-key"} {
+				if strings.Contains(logs.String(), secret) {
+					t.Fatal("private material logged")
+				}
+			}
+		})
+	}
+}
+
+func TestPendingSurvivesRestartAndRollingWindow(t *testing.T) {
+	t.Setenv("EA_LARKWATCH_LOCAL_CORE_ID", t.TempDir())
+	ctx := context.Background()
+	source := newPendingTestLark()
+	w, failed := newTestWatchWithRelay(t, source, nil, func(map[string]string) (int, string) { return 503, `{"code":"bridge_unavailable"}` })
+	path := filepath.Join(t.TempDir(), "state.json")
+	w.statePath = path
+	if err := w.init(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rewind(w, testPeerChat, 10)
+	if err := w.Poll(ctx); err != ErrRelayUnavailable {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm() != 0600 {
+		t.Fatalf("state mode %v", fi.Mode())
+	}
+	saved, err := LoadState(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Position(testPeerChat) != 10 || saved.Pending == nil || saved.Pending.Request.SessionID != testSession || saved.Pending.Request.RequestID == "" {
+		t.Fatal("missing durable batch")
+	}
+	// Different loopback port, same desktop core. No attempt to rebuild the missing
+	// original prompt from the latest six messages before or during its recovery.
+	later := standardLark(msgJSON("om_later", 40, "10:31", "ou_peer", "peer", "after rollover"), 40)
+	fresh, accepted := newTestWatch(t, later)
+	fresh.statePath = path
+	if err := fresh.init(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// The restored relay request is sufficient for delivery; recovery must not
+	// reconstruct private observation input or even query the observation setting.
+	if err := fresh.poll(ctx, ctx); err != nil {
+		t.Fatal(err)
+	}
+	fresh.waitObservation() // the mock core rejects every non-relay request
+	if len(accepted.byPath("relay")) != 1 || !reflect.DeepEqual(failed.byPath("relay")[0], accepted.byPath("relay")[0]) {
+		t.Fatal("restart changed frozen request")
+	}
+	if err := fresh.Poll(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got := accepted.byPath("relay")
+	if len(got) != 2 || !strings.Contains(got[1].body["prompt"], "after rollover") {
+		t.Fatal("did not resume discovery")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "private-canary") || strings.Contains(string(raw), "pending") {
+		t.Fatal("private payload survived acknowledgement")
+	}
+}
+
+func TestChangedPendingTargetNeverReceivesRequest(t *testing.T) {
+	for _, change := range []string{"core", "desktop-home", "session", "lark-user"} {
+		t.Run(change, func(t *testing.T) {
+			home := ""
+			if change != "core" {
+				home = t.TempDir()
+			}
+			t.Setenv("EA_LARKWATCH_LOCAL_CORE_ID", home)
+			ctx := context.Background()
+			source := newPendingTestLark()
+			w, _ := newTestWatchWithRelay(t, source, nil, func(map[string]string) (int, string) { return 404, "old core" })
+			path := filepath.Join(t.TempDir(), "state")
+			w.statePath = path
+			if err := w.init(ctx); err != nil {
+				t.Fatal(err)
+			}
+			rewind(w, testPeerChat, 10)
+			if err := w.Poll(ctx); err != errUnsupportedCore {
+				t.Fatal(err)
+			}
+			before, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if change == "desktop-home" {
+				t.Setenv("EA_LARKWATCH_LOCAL_CORE_ID", t.TempDir())
+			}
+			if change == "lark-user" {
+				source.handler = func(args []string) (string, error) {
+					if args[0] != "contact" {
+						t.Fatal("scanned inbox before retry")
+					}
+					return `{"ok":true,"data":{"user":{"open_id":"ou_other"}}}`, nil
+				}
+			}
+			fresh, rec := newTestWatch(t, source)
+			fresh.statePath = path
+			if change == "session" {
+				fresh.cfg.SessionID = "other"
+			}
+			if err := fresh.init(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := fresh.Poll(ctx); err != errTargetChanged {
+				t.Fatalf("wrong target: %v", err)
+			}
+			after, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !os.SameFile(before, after) || fresh.state.Pending == nil || len(rec.byPath("relay")) != 0 {
+				t.Fatal("wrong target sent, discarded or rewrote batch")
+			}
+		})
+	}
+}
+
+func TestLocalCoreIdentityNotSharedWithRemoteOrProxy(t *testing.T) {
+	t.Setenv("EA_LARKWATCH_LOCAL_CORE_ID", t.TempDir())
+	id := func(base string) string { return (&Watch{inject: &Injector{BaseURL: base}}).coreID() }
+	for _, base := range []string{"https://localhost", "http://not-local.invalid", "http://localhost:81/proxy", "http://user@localhost", "http://localhost?proxy=1"} {
+		if id(base) == id("http://127.0.0.1:80") {
+			t.Errorf("endpoint treated as same desktop: %s", base)
+		}
+	}
+	if id("http://remote.invalid:81") == id("http://remote.invalid:82") {
+		t.Fatal("remote port was ignored")
+	}
+}
+
+func TestRelayWillNotFollowRedirect(t *testing.T) {
+	dst := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("private relay reached redirect target") }))
+	defer dst.Close()
+	for _, code := range []int{307, 308} {
+		src := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, dst.URL, code) }))
+		shared := src.Client()
+		i := Injector{BaseURL: src.URL, HTTP: shared}
+		_, err := i.Relay(context.Background(), RelayRequest{Prompt: "private-canary"})
+		src.Close()
+		if err != errRelayFailed || shared.CheckRedirect != nil {
+			t.Fatalf("redirect policy: %v", err)
+		}
+	}
+}
+
+// A state write can fail either before admission, or during the acknowledgement
+// checkpoint. Neither case should create a second admission within the process.
+func TestStateWriteFaultsDoNotRepeatAdmission(t *testing.T) {
+	ctx := context.Background()
+	dir := filepath.Join(t.TempDir(), "slot")
+	path := filepath.Join(dir, "state.json")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	// Replace the state parent temporarily, without modifying the saved bytes.
+	block := func() error {
+		if err := os.Rename(dir, dir+".saved"); err != nil {
+			return err
+		}
+		return os.WriteFile(dir, nil, 0600)
+	}
+	unblock := func() {
+		t.Helper()
+		if err := os.Remove(dir); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(dir+".saved", dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var settingsCalls, observations atomic.Int32
+	observer := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/settings/model-services":
+			settingsCalls.Add(1)
+			fmt.Fprint(rw, `{"jev_observe_triage":true}`)
+		case "/triage":
+			observations.Add(1)
+			fmt.Fprint(rw, `{"needs_owner":0.5,"confidence":0.8,"category":"work"}`)
+		default:
+			t.Error("unexpected observer request")
+		}
+	}))
+	defer observer.Close()
+	var attempts atomic.Int32
+	w, rec := newTestWatchWithRelay(t, newPendingTestLark(), nil, func(map[string]string) (int, string) {
+		persisted, err := LoadState(path)
+		if err != nil || persisted.Pending == nil {
+			t.Error("relay before outbox persisted")
+		}
+		if attempts.Add(1) == 1 {
+			return 503, `{"code":"bridge_unavailable"}`
+		}
+		if err := block(); err != nil {
+			t.Error(err)
+		}
+		return 200, `{"status":"accepted"}`
+	})
+	w.statePath, w.cfg.CoreURL = path, observer.URL
+	poll := func() error {
+		err := w.poll(ctx, ctx)
+		w.waitObservation()
+		return err
+	}
+	var notices []string
+	w.DeliveryStatus = func(reason string) { notices = append(notices, reason) }
+	if err := w.init(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rewind(w, testPeerChat, 10)
+	if err := block(); err != nil {
+		t.Fatal(err)
+	}
+	if err := poll(); err != errState || len(rec.byPath("relay")) != 0 || w.state.Pending == nil || settingsCalls.Load() != 0 {
+		t.Fatalf("failed pre-admission write: %v", err)
+	}
+	unblock()
+	if err := poll(); err != ErrRelayUnavailable || settingsCalls.Load() != 0 {
+		t.Fatalf("unavailable bridge: %v", err)
+	}
+	if err := poll(); err != errState || w.state.Position(testPeerChat) != 10 || settingsCalls.Load() != 0 {
+		t.Fatalf("failed acknowledgement write: %v", err)
+	}
+	unblock()
+	if err := poll(); err != nil {
+		t.Fatal(err)
+	}
+	if err := poll(); err != nil { // No new messages after recovery.
+		t.Fatal(err)
+	}
+	posts := rec.byPath("relay")
+	if len(posts) != 2 || !reflect.DeepEqual(posts[0], posts[1]) || settingsCalls.Load() != 1 || observations.Load() != 1 || w.pendingObservation != nil {
+		t.Fatal("duplicate admission/observation or stale observation input")
+	}
+	if !reflect.DeepEqual(notices, []string{"state_error", "bridge_unavailable", "state_error", "clear"}) {
+		t.Fatalf("bad status transitions: %v", notices)
+	}
+	persisted, err := LoadState(path)
+	if err != nil || persisted.Pending != nil || persisted.Position(testPeerChat) != 11 {
+		t.Fatal("checkpoint not recovered")
+	}
+}
+
+func TestUnreadableStateDoesNotDiscardOrAdvertisePending(t *testing.T) {
+	bad := []byte(`{"pending":{"request":{"prompt":"private-canary"}}}`)
+	path := filepath.Join(t.TempDir(), "state.json")
+	if err := os.WriteFile(path, bad, 0600); err != nil {
+		t.Fatal(err)
+	}
+	w, _ := newTestWatch(t, newPendingTestLark())
+	w.statePath = path
+	w.DeliveryStatus = func(string) { t.Fatal("unknown state reported as a pending batch") }
+	if err := w.init(context.Background()); err == nil || strings.Contains(err.Error(), "private-canary") {
+		t.Fatalf("invalid state error: %v", err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil || string(raw) != string(bad) {
+		t.Fatal("invalid state was overwritten")
 	}
 }

@@ -26,25 +26,28 @@ type chatRead struct {
 	err  error
 }
 
-// maxRelayRunes 是转达给主人的最终文本长度上限，超出截断。
-const maxRelayRunes = 3000
-
-// Watch 是飞书看门狗：用 lark-cli 用户身份廉价巡查主人单聊的新消息，
-// 发现新消息才唤醒管家会话（核心 /chat，忙时转 steer），并把处理结果
-// 以机器人身份转达给主人。模型只在有事时醒来，没事不叫醒。
+// Watch 用 lark-cli 用户身份只读巡查；所有唤醒与发件均由绑定桥接负责。
 type Watch struct {
+	// DeliveryStatus 是可选桌面状态通知，只报告固定原因或 clear。
+	DeliveryStatus func(reason string)
+
+	pendingSaved   bool
+	acceptedStatus string // 如果确认位点落盘失败，只重试写盘，不重复请求
+
 	cfg        Config
 	lark       *Lark
 	inject     *Injector
 	state      *State
 	statePath  string
 	selfID     string
-	relayChat  string
 	log        *slog.Logger
 	groupReady map[string]bool
 
-	observeMu   sync.Mutex
-	observeDone chan struct{}
+	// Only retain the current batch's sightings in memory. Recovery replays the
+	// durable relay request, never a second persisted copy for observation.
+	pendingObservation []sighting
+	observeMu          sync.Mutex
+	observeDone        chan struct{}
 }
 
 // New 构造看门狗。runner 通常为 ExecRunner；injector 指向核心服务。
@@ -94,52 +97,51 @@ func (w *Watch) targets(chats []P2PChat) []P2PChat {
 	return out
 }
 
-// init 启动准备：识别主人与机器人转达会话，并把现有消息记为基线（不触发）。
+// init 首次巡查只建基线。若上次有待发批次，则恢复发现时的快照，
+// 先投递再巡查，不让启动基线覆盖未确认的位点。
 func (w *Watch) init(ctx context.Context) error {
-	self, err := w.lark.SelfOpenID(ctx)
-	if err != nil {
-		return fmt.Errorf("resolve self open_id: %w", err)
-	}
-	w.selfID = self
-
-	botID := w.lark.BotOpenID(ctx)
-	chats, err := w.lark.P2PChats(ctx)
-	if err != nil {
-		return fmt.Errorf("list p2p chats: %w", err)
-	}
-	if botID != "" {
-		for _, c := range chats {
-			if c.IsBotChat && c.TargetID == botID {
-				w.relayChat = c.ChatID
-				break
+	if w.statePath != "" {
+		st, err := LoadState(w.statePath)
+		if err != nil {
+			return errors.New("cannot read watch state")
+		}
+		if st.Pending != nil {
+			w.state = st
+			w.pendingSaved = true
+			for id := range w.cfg.GroupChats {
+				_, w.groupReady[id] = st.Chats[id]
 			}
+			return nil
 		}
 	}
-	if w.relayChat == "" {
-		w.log.Warn("no relay chat found; agent replies will not be forwarded to Feishu")
+	self, err := w.lark.SelfOpenID(ctx)
+	if err != nil {
+		return errors.New("cannot identify lark user")
+	}
+	w.selfID = self
+	chats, err := w.lark.P2PChats(ctx)
+	if err != nil {
+		return errors.New("cannot list lark chats")
 	}
 
 	baselineTargets := w.targets(chats)
 	baseline := w.readChats(ctx, baselineTargets)
 	for _, r := range baseline {
 		if r.err != nil {
-			w.log.Warn("baseline read failed", "chat", r.chat.ChatID, "error", r.err)
+			w.log.Warn("baseline read failed")
 			continue
 		}
 		if w.cfg.GroupChats[r.chat.ChatID] {
-			w.groupReady[r.chat.ChatID] = true
+			w.markGroupReady(r.chat.ChatID)
 		}
 		if len(r.msgs) > 0 {
 			w.state.Advance(r.chat.ChatID, r.msgs[0].Position)
 		}
 	}
-	if err := w.saveState(); err != nil {
-		return err
+	if err := w.saveState(w.state); err != nil {
+		return errors.New("cannot save watch state")
 	}
 	w.log.Info("lark watch initialized",
-		"session", w.cfg.SessionID,
-		"self", w.selfID,
-		"relay_chat", w.relayChat,
 		"interval", w.cfg.Interval.String(),
 		"watched_chats", len(w.state.Chats))
 	return nil
@@ -169,7 +171,7 @@ func (w *Watch) Run(ctx context.Context) error {
 			return nil
 		case <-ticker.C:
 			pollCtx, cancel := context.WithTimeout(ctx, w.cfg.RunTimeout)
-			if err := w.poll(pollCtx, observeCtx); err != nil {
+			if err := w.poll(pollCtx, observeCtx); err != nil && !isDeliveryError(err) {
 				w.log.Error("poll failed", "error", err)
 			}
 			cancel()
@@ -209,9 +211,19 @@ func (w *Watch) Poll(ctx context.Context) error {
 }
 
 func (w *Watch) poll(ctx, observeCtx context.Context) error {
+	if w.state.Pending != nil {
+		return w.deliverPending(ctx, observeCtx)
+	}
+	self, err := w.lark.SelfOpenID(ctx)
+	if err != nil {
+		return errors.New("cannot identify lark user")
+	}
+	if self != w.selfID {
+		return errors.New("lark user changed; restart watch")
+	}
 	chats, err := w.lark.P2PChats(ctx)
 	if err != nil {
-		return fmt.Errorf("list p2p chats: %w", err)
+		return errors.New("cannot list lark chats")
 	}
 
 	watchables := w.targets(chats)
@@ -222,7 +234,7 @@ func (w *Watch) poll(ctx, observeCtx context.Context) error {
 	total := 0
 	for _, r := range results {
 		if r.err != nil {
-			w.log.Warn("read messages failed", "chat", r.chat.ChatID, "error", r.err)
+			w.log.Warn("read messages failed")
 			continue
 		}
 		msgs := r.msgs
@@ -232,7 +244,7 @@ func (w *Watch) poll(ctx, observeCtx context.Context) error {
 			if len(msgs) > 0 {
 				w.state.Advance(r.chat.ChatID, msgs[0].Position)
 			}
-			w.groupReady[r.chat.ChatID] = true
+			w.markGroupReady(r.chat.ChatID)
 			continue
 		}
 		if len(msgs) == 0 {
@@ -263,7 +275,12 @@ func (w *Watch) poll(ctx, observeCtx context.Context) error {
 	}
 
 	if total == 0 {
-		w.advanceAndSave(maxPos)
+		for id, pos := range maxPos {
+			w.state.Advance(id, pos)
+		}
+		if err := w.saveState(w.state); err != nil {
+			return errors.New("cannot save watch state")
+		}
 		return nil
 	}
 
@@ -273,69 +290,25 @@ func (w *Watch) poll(ctx, observeCtx context.Context) error {
 		prompt = fmt.Sprintf("（另有 %d 条较早消息未列出）\n\n%s", total-shown, prompt)
 	}
 
-	// 优先托付给核心进程内的飞书桥接：扫码绑定的机器人在主人平时的对话里
-	// 发流式卡片（含审批卡片与按钮回调），主人可直接回复接着聊。
-	status, err := w.inject.Relay(ctx, RelayRequest{
-		SessionID: w.cfg.SessionID,
-		Prompt:    prompt,
-		RequestID: requestID(selected),
-		Title:     relayTitle(total),
-		Preview:   relayPreview(selected, total-shown),
-	})
-	if err == nil {
-		w.log.Info("relayed to feishu bridge", "status", status)
-		w.advanceAndSave(maxPos)
-		w.scheduleObservation(observeCtx, selected)
-		return nil
+	if observeCtx != nil && w.cfg.APIKey != "" {
+		w.pendingObservation = selected
 	}
-	if !errors.Is(err, ErrRelayUnavailable) {
-		return fmt.Errorf("relay to feishu bridge: %w", err) // 位点不动，下轮重试
+	w.state.Pending = &pendingBatch{
+		CoreID: w.coreID(), SelfID: w.selfID, Positions: maxPos,
+		Request: RelayRequest{
+			SessionID: w.cfg.SessionID, Prompt: prompt, RequestID: requestID(selected),
+			Title: relayTitle(total), Preview: relayPreview(selected, total-shown),
+		},
 	}
-	w.log.Debug("feishu bridge relay unavailable; falling back to text relay")
-
-	text, err := w.inject.Inject(ctx, w.cfg.SessionID, prompt, requestID(selected))
-	if errors.Is(err, ErrBusy) {
-		w.log.Info("session busy; steering interjection instead")
-		text = ""
-		err = w.inject.Steer(ctx, w.cfg.SessionID, prompt)
-	}
-	if err != nil && !errors.Is(err, ErrDuplicate) {
-		return fmt.Errorf("wake session: %w", err) // 位点不动，下轮重试
-	}
-	duplicate := errors.Is(err, ErrDuplicate)
-	if duplicate {
-		w.log.Info("duplicate request id; skipping relay")
-		text = ""
-	}
-
-	w.advanceAndSave(maxPos)
-
-	if text != "" && w.relayChat != "" {
-		if rerr := w.lark.SendToChat(ctx, w.relayChat, truncateRunes(text, maxRelayRunes), "bot"); rerr != nil {
-			w.log.Warn("relay reply failed", "error", rerr)
-		}
-	}
-	if !duplicate {
-		w.scheduleObservation(observeCtx, selected)
-	}
-	return nil
+	return w.deliverPending(ctx, observeCtx)
 }
 
-// advanceAndSave 推进本轮看到的全部位点并落盘；落盘失败只记日志（位点在内存中仍生效）。
-func (w *Watch) advanceAndSave(maxPos map[string]int64) {
-	for id, pos := range maxPos {
-		w.state.Advance(id, pos)
+func (w *Watch) markGroupReady(id string) {
+	w.groupReady[id] = true
+	// Even an empty group has a baseline. Preserve that fact on pending recovery.
+	if _, ok := w.state.Chats[id]; !ok {
+		w.state.Chats[id] = ChatState{}
 	}
-	if err := w.saveState(); err != nil {
-		w.log.Warn("save watch state failed", "error", err)
-	}
-}
-
-func (w *Watch) saveState() error {
-	if w.statePath == "" {
-		return nil
-	}
-	return w.state.Save(w.statePath)
 }
 
 // capSightings 把全部新消息铺平后按时间新→旧保留最新 maxN 条，再按会话重新分组（组内恢复正序）。

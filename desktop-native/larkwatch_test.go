@@ -55,7 +55,7 @@ func TestLarkWatchStatusAndStop(t *testing.T) {
 		t.Fatal("want not running without process")
 	}
 	stderr := newRingBuffer(512)
-	cmd := exec.Command("sh", "-c", "echo watch failed >&2; sleep 30")
+	cmd := exec.Command("sh", "-c", "printf 'private watch stderr\\n' >&2; exec sleep 30")
 	cmd.Stderr = stderr
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -69,12 +69,11 @@ func TestLarkWatchStatusAndStop(t *testing.T) {
 	if _, running, _ := m.LarkWatchStatus(); !running {
 		t.Fatal("want running with live process")
 	}
-	// 进程自行退出（如授权缺失）：watchCmd 未清理，状态展示 stderr 尾部。
-	time.Sleep(100 * time.Millisecond) // 等 stderr 写入 ring buffer
+	// 即使 watchCmd 尚未清理，也只显示固定退出提示。
 	_ = cmd.Process.Kill()
 	<-done
-	if _, running, detail := m.LarkWatchStatus(); running || detail == "" {
-		t.Fatalf("want exited with stderr tail, got running=%v detail=%q", running, detail)
+	if _, running, detail := m.LarkWatchStatus(); running || detail != "看门狗已退出，请检查本机配置。" {
+		t.Fatal("expected sanitized exit notice")
 	}
 	// 手动停止：清理字段，状态干净无尾部。
 	m.stopLarkWatch()
