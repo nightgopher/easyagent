@@ -607,6 +607,7 @@ func (a *preview) receive(e envelope) {
 			l.Error = e.Message
 		}
 		wasRunning, previousRun := s.Running, s.runID()
+		s.deliverySource = deliverySource{epoch: l.epoch, sessionID: e.SessionID}
 		s.reduce(e)
 		if phoneClient && a.Settings.Preferences.SpeechAuto && a.current() == s {
 			if text := completedSpeechText(s, wasRunning, previousRun); text != "" {
@@ -944,6 +945,26 @@ func (a *preview) submitLive() {
 	if !l.Connected {
 		l.Error = "尚未连接，草稿已保留"
 		return
+	}
+	// 导出针对当前会话，不应因草稿或选中专家而创建另一条会话。
+	if !phoneClient {
+		if fields := strings.Fields(text); fields[0] == "/export" {
+			a.SlashMenu = false
+			switch {
+			case len(fields) != 1:
+				l.Error = "桌面导出使用 /export，不带参数；保存格式为 Markdown"
+			case s.RemoteID == "":
+				l.Error = "当前草稿还没有可导出的会话记录"
+			case s.Running || s.Pending:
+				l.Error = "请等待当前任务结束后再导出会话"
+			case l.Loading["export/"+s.RemoteID]:
+				l.Error = "会话导出正在进行，请等待完成"
+			default:
+				a.exportNativeSession(s)
+				s.Draft = ""
+			}
+			return
+		}
 	}
 	if s.SelectedExpertID != "" {
 		if len(s.Attachments) > 0 || len(s.FileReferences) > 0 {

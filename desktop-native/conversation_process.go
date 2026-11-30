@@ -78,7 +78,7 @@ func (a *preview) processMessages(c *ui.Context, s *session, p processRange, sel
 				}
 				// Search can reveal an older match without rendering every step
 				// between it and the recent window.
-				if selected >= p.Start && selected < first {
+				if selected >= p.Start && selected < first && s.Messages[selected].Kind != "file" {
 					m := s.Messages[selected]
 					if m.Kind == "thought" || m.Kind == "tool" {
 						m.Expanded = true
@@ -88,6 +88,10 @@ func (a *preview) processMessages(c *ui.Context, s *session, p processRange, sel
 				}
 				for i := first; i < end; i++ {
 					m := s.Messages[i]
+					// Deliverables stay visible below the collapsible steps.
+					if m.Kind == "file" {
+						continue
+					}
 					if i == selected && (m.Kind == "thought" || m.Kind == "tool") {
 						m.Expanded = true
 					}
@@ -97,7 +101,9 @@ func (a *preview) processMessages(c *ui.Context, s *session, p processRange, sel
 		})
 	}
 	for i := p.Start; i < end; i++ {
-		if s.Messages[i].Kind == "tool" && s.Messages[i].Tool == "create_workflow" {
+		if s.Messages[i].Kind == "file" {
+			a.conversationRow(c.Key(i), s, i, selected)
+		} else if s.Messages[i].Kind == "tool" && s.Messages[i].Tool == "create_workflow" {
 			a.conversationWorkflow(c.Key(fmt.Sprintf("workflow/%d", i)), s, s.Messages[i])
 		}
 	}

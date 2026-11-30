@@ -716,9 +716,29 @@ func (a *preview) conversationMessage(key *ui.Context, s *session, i int, m *mes
 						ui.Text(key, meta).FontSize(11).TextColor(c.Theme().TextMuted).MaxLines(2)
 					})
 				})
+				// Keep the existing workspace viewer on mobile.
+				if phoneClient {
+					return
+				}
+				ui.Text(key, "文件在运行主机的工作区中").FontSize(11).TextColor(c.Theme().TextMuted)
+				ui.Row(key).Gap(8).Children(func() {
+					if previewableDelivery(path) {
+						label := "预览文本"
+						if m.Expanded {
+							label = "收起预览"
+						}
+						a.action(key, label).Disabled(a.Live == nil || a.Live.Loading["delivery-preview"]).OnClick(func() { a.previewDeliveredFile(s, m) })
+					}
+					a.action(key, "另存到本机…").Disabled(a.Live == nil || a.Live.Loading["delivery-save"]).OnClick(func() { a.saveDeliveredFile(s, m, mygo.Dialog.Save) })
+				})
+				if m.Expanded && a.Live != nil && m.deliverySource.epoch == a.Live.epoch {
+					ui.Scroll(key).MaxHeight(180).Children(func() { ui.Text(key, m.Text).FontSize(12).Selectable() })
+				}
 			})
 			messageActions(key, reveal, func() {
-				iconButton(key, "plus", "打开文件").OnClick(func() { a.openResource("files"); a.openNativeFile(path) })
+				if phoneClient {
+					iconButton(key, "plus", "打开文件").OnClick(func() { a.openResource("files"); a.openNativeFile(path) })
+				}
 				iconButton(key, "copy", "复制路径").OnClick(func() { c.WriteClipboard(path); c.Toast("已复制路径") })
 			})
 		})
