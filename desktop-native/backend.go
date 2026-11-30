@@ -111,6 +111,14 @@ func (b *backendClient) execute(req *http.Request, out any) error {
 		}
 		return fmt.Errorf("%s（HTTP %d）", msg, res.StatusCode)
 	}
+	if raw, ok := out.(*[]byte); ok {
+		// Do not save a login page or a partial response as the document.
+		if res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "application/octet-stream" {
+			return errors.New("服务未返回完整的文件下载响应")
+		}
+		*raw = data
+		return nil
+	}
 	if out == nil || len(data) == 0 {
 		return nil
 	}

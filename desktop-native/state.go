@@ -9,6 +9,7 @@ import (
 )
 
 type message struct {
+	deliverySource                               deliverySource
 	WaitingSince                                 time.Time
 	Args                                         any
 	ExpansionTouched                             bool
@@ -27,6 +28,7 @@ type message struct {
 }
 type nativePlanEntry struct{ Content, Status string }
 type session struct {
+	deliverySource                               deliverySource
 	composerHistory                              []string
 	composerHistoryIndex                         int
 	composerHistoryActive                        bool
