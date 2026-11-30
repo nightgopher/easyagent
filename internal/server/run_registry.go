@@ -438,6 +438,9 @@ func (s *Server) cancelRun(sessionID, runID string) error {
 }
 
 func (s *Server) runSnapshot(sessionID string, afterSeq uint64, runID string, ws *wsConn) (wsServerMessage, error) {
+	if err := s.checkPrivateSession(s.ctx, sessionID); err != nil {
+		return wsServerMessage{}, err
+	}
 	queue, queueErr := s.readQueue(sessionID)
 	if queueErr != nil {
 		return wsServerMessage{}, queueErr

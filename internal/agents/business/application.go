@@ -3,6 +3,7 @@ package business
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -28,7 +29,8 @@ type Application struct {
 	// Dispatch lets the steward spawn independent task sessions. Nil for
 	// regular business agents and for runs without a server (CLI/TUI); the
 	// tool whitelist still gates the steward's use of it.
-	Dispatch stewardtools.Dispatcher
+	Dispatch  stewardtools.Dispatcher
+	Authorize func(context.Context) error
 }
 
 // Keep the host tool settings captured when the session was created, while
@@ -52,10 +54,23 @@ func (a Application) FilterSkills(all []skill.Skill) []skill.Skill {
 }
 
 func (a Application) BuildTools(o runtime.ToolBuildOptions) []agent.Tool {
+	var writePolicy tools.WritePolicy
+	if a.Config.FilePolicy != nil {
+		writePolicy = tools.WritePolicy{Allow: a.Config.FilePolicy.WriteAllow, Deny: a.Config.FilePolicy.WriteDeny}
+	}
 	list := []agent.Tool{
 		tools.NewReadTool(tools.WithReadWorkspace(o.Workspace), tools.WithReadMaxOutputLen(o.MaxOutputLen), tools.WithReadOperations(o.FileOps)),
-		tools.NewWriteTool(tools.WithWriteWorkspace(o.Workspace), tools.WithWriteOperations(o.FileOps)),
+		tools.NewWriteTool(tools.WithWriteWorkspace(o.Workspace), tools.WithWriteOperations(o.FileOps), tools.WithWritePathPolicy(tools.PathPolicy{WritePolicy: writePolicy})),
 		tools.NewAskUserTool(), tools.NewLocalTimeTool(),
+	}
+	if a.Definition.PrivateTemplateID != "" {
+		pathPolicy := tools.PathPolicy{WritePolicy: writePolicy}
+		list = append(list,
+			tools.NewEditTool(tools.WithEditWorkspace(o.Workspace), tools.WithEditOperations(o.FileOps), tools.WithEditPathPolicy(pathPolicy)),
+			tools.NewGrepTool(tools.WithGrepWorkspace(o.Workspace), tools.WithGrepOperations(o.FileOps), tools.WithGrepMaxOutputLen(o.MaxOutputLen)),
+			tools.NewFindTool(tools.WithFindWorkspace(o.Workspace), tools.WithFindOperations(o.FileOps)),
+			tools.NewLsTool(tools.WithLsWorkspace(o.Workspace), tools.WithLsOperations(o.FileOps), tools.WithLsMaxOutputLen(o.MaxOutputLen)),
+		)
 	}
 	if a.Config.EnableWeb {
 		list = append(list, tools.NewWebFetchTool(tools.WithWebFetchMaxOutputLen(o.MaxOutputLen)))
@@ -106,7 +121,51 @@ func (a Application) BuildTools(o runtime.ToolBuildOptions) []agent.Tool {
 			seen[name] = true
 		}
 	}
+	if a.Authorize != nil {
+		for i, tool := range filtered {
+			wrapped := authorizedTool{Tool: tool, authorize: a.Authorize}
+			if tool.Name() == "submit_task" {
+				filtered[i] = privateSubmitTool{authorizedTool: wrapped}
+			} else {
+				filtered[i] = wrapped
+			}
+		}
+	}
 	return filtered
+}
+
+// A model instruction alone cannot enforce a user's "do not submit" request.
+// Private submissions require an explicit interactive confirmation even in
+// full-access mode; the underlying submit tool still performs its full gate.
+type privateSubmitTool struct{ authorizedTool }
+
+func (t privateSubmitTool) Description() string {
+	return "Run the configured quality gate and create a local task-branch commit. Requires interactive confirmation. Does not push or publish."
+}
+
+func (t privateSubmitTool) RequiresConfirmation(json.RawMessage) (string, bool) {
+	return "运行质量检查并创建本地任务提交？不会推送或发布。", true
+}
+
+func (t privateSubmitTool) RequiresInteractiveConfirmation() bool { return true }
+
+type authorizedTool struct {
+	agent.Tool
+	authorize func(context.Context) error
+}
+
+func (t authorizedTool) Execute(ctx context.Context, params json.RawMessage, update func(agent.PartialResult)) (agent.ToolResult, error) {
+	if err := t.authorize(ctx); err != nil {
+		return agent.ToolResult{IsError: true}, err
+	}
+	return t.Tool.Execute(ctx, params, update)
+}
+
+func (t authorizedTool) RequiresConfirmation(params json.RawMessage) (string, bool) {
+	if guarded, ok := t.Tool.(agent.ToolWithConfirmation); ok {
+		return guarded.RequiresConfirmation(params)
+	}
+	return "", false
 }
 
 func (a Application) BuildPrompt(o runtime.PromptBuildOptions, _, _ string) string {
@@ -121,6 +180,15 @@ func (a Application) BuildPrompt(o runtime.PromptBuildOptions, _, _ string) stri
 	for _, s := range o.Skills {
 		if !s.DisableModelInvocation {
 			fmt.Fprintf(&b, "- %s: %s\n", s.Name, s.Description)
+		}
+	}
+	if a.Config.Skills != nil {
+		for _, name := range a.Config.Skills.AlwaysInline {
+			for _, s := range o.Skills {
+				if s.Name == name && !s.DisableModelInvocation {
+					fmt.Fprintf(&b, "\n## Mandatory skill: %s\n\n%s\n", s.Name, s.Content)
+				}
+			}
 		}
 	}
 	if len(a.Definition.Knowledge) > 0 {

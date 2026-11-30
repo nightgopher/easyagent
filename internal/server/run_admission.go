@@ -39,6 +39,11 @@ func (s *Server) startRun(sessionID, prompt, requestID string, values ...promptI
 }
 
 func (s *Server) startChannelRun(sessionID, prompt, requestID, channel string, values ...promptInputs) (run *sessionRun, duplicate bool, err error) {
+	if sessionID != "" {
+		if err := s.checkPrivateSession(s.ctx, sessionID); err != nil {
+			return nil, false, err
+		}
+	}
 	if s.app.DynamicWorkflows().ActiveActorSession(sessionID) {
 		return nil, false, &runAdmissionError{code: "conflict", message: "Actor 正由工作流管理"}
 	}

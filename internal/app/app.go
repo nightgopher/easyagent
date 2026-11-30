@@ -212,6 +212,18 @@ func (a *App) NewSession(ctx context.Context) (*runtime.AgentSession, error) {
 // LoadSession loads an existing AgentSession by ID.
 // If already loaded in the registry, returns the cached instance.
 func (a *App) LoadSession(ctx context.Context, sessionID string) (*runtime.AgentSession, error) {
+	// Cached sessions must not outlive an authorization revocation.
+	if agentID, err := a.sessionMgr.AgentID(sessionID); err != nil {
+		return nil, err
+	} else if agentID != "" {
+		definition, err := a.Agents().GetAgent(ctx, agentID)
+		if err != nil {
+			return nil, err
+		}
+		if err := a.authorizePrivateExpert(ctx, definition.PrivateTemplateID); err != nil {
+			return nil, err
+		}
+	}
 	if a.Config().ContextScope == "project" {
 		workspace, application := a.sessionMgr.Metadata(sessionID)
 		agentID, err := a.sessionMgr.AgentID(sessionID)

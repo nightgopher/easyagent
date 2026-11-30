@@ -37,6 +37,32 @@ func (s *Server) searchSessions(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "cannot search session history")
 		return
 	}
+	visible := s.sessionVisibility(r.Context())
+	sessions, err := s.app.SessionManager().List(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "cannot search session history")
+		return
+	}
+	visibility := make(map[string]bool, len(sessions))
+	hasHidden := false
+	for _, info := range sessions {
+		allowed := visible(info.AgentID)
+		visibility[info.ID] = allowed
+		if !allowed {
+			hasHidden = true
+		}
+	}
+	if hasHidden {
+		hits := make([]sessionmgr.SearchHit, 0, len(results.Hits))
+		for _, hit := range results.Hits {
+			if visibility[hit.SessionID] {
+				hits = append(hits, hit)
+			}
+		}
+		results.Hits = hits
+		// Do not leak the number of matching hidden sessions in the total.
+		results.Total = len(hits)
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(results)
@@ -46,6 +72,10 @@ func (s *Server) searchSessionHistory(w http.ResponseWriter, r *http.Request) {
 	entryID := r.URL.Query().Get("entry_id")
 	if entryID == "" || len(entryID) > 256 {
 		writeError(w, http.StatusBadRequest, "entry_id is required")
+		return
+	}
+	if err := s.checkPrivateSession(r.Context(), r.PathValue("id")); err != nil {
+		writeError(w, http.StatusNotFound, "history message not found")
 		return
 	}
 	messages, err := s.app.SessionManager().SearchHistory(r.Context(), r.PathValue("id"), entryID)

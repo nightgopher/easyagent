@@ -5,12 +5,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 
 	"github.com/nightgopher/easyagent/internal/agentdata"
 	"github.com/nightgopher/easyagent/internal/agents/business"
 	"github.com/nightgopher/easyagent/internal/hosttools"
 	"github.com/nightgopher/easyagent/internal/stewardtools"
+	"github.com/nightgopher/easyagent/internal/submit"
 	"github.com/nightgopher/easyagent/sdk/agent"
 	"github.com/nightgopher/easyagent/sdk/config"
 	"github.com/nightgopher/easyagent/sdk/operations"
@@ -85,6 +87,35 @@ func (a *App) SessionSetup(ctx context.Context, application, agentID string, cfg
 	if definition.Disabled {
 		return cfg, deps, agentdata.ErrDisabled
 	}
+	if err := a.authorizePrivateExpert(ctx, definition.PrivateTemplateID); err != nil {
+		return cfg, deps, err
+	}
+	if definition.PrivateTemplateID != "" {
+		profile, err := a.PrivateExpertProfile(definition.PrivateTemplateID)
+		if err != nil {
+			return cfg, deps, err
+		}
+		configured, err := filepath.EvalSymlinks(profile.Workspace)
+		if err != nil {
+			return cfg, deps, err
+		}
+		selected, err := filepath.EvalSymlinks(store.Workspace(definition))
+		if err != nil || selected != configured {
+			return cfg, deps, fmt.Errorf("private expert workspace does not match its profile")
+		}
+		cfg.FilePolicy = profile.FilePolicy
+		cfg.Skills = profile.Skills
+		cfg.EnableWeb = cfg.EnableWeb && profile.EnableWeb
+		cfg.EnableWebSearch = cfg.EnableWebSearch && profile.EnableWebSearch
+		cfg.ContextScope = "project"
+		cfg.AllowOutsideWorkspace = false
+		cfg.EnableBash = false
+		cfg.AllowedTools = []string{"read", "write", "edit", "grep", "find", "ls", "local_time", "web_search", "web_fetch", "read_skill", "ask_user_question"}
+		cfg.Submit = profile.Submit
+		if cfg.Submit != nil {
+			cfg.AllowedTools = append(cfg.AllowedTools, "submit_task")
+		}
+	}
 	workspace, err := filepath.Abs(store.Workspace(definition))
 	if err != nil {
 		return cfg, deps, err
@@ -101,6 +132,40 @@ func (a *App) SessionSetup(ctx context.Context, application, agentID string, cfg
 		}
 	}
 	deps.BuildOperations = func(config.Config, string) *operations.Operations { return operations.NewLocalOperations() }
+	if definition.PrivateTemplateID != "" {
+		deps.AdditionalTools = func(workspace string) []agent.Tool {
+			if cfg.Submit == nil {
+				return nil
+			}
+			return []agent.Tool{submit.NewTool(*cfg.Submit, cfg.Submit.Include, workspace, operations.NewLocalOperations().Bash)}
+		}
+		deps.PrepareTools, deps.AcquireTools = nil, nil
+	}
+	var checkPrivate func(context.Context) error
+	if definition.PrivateTemplateID != "" {
+		checkPrivate = func(ctx context.Context) error {
+			current, err := loadDefinition(ctx)
+			if err != nil {
+				return err
+			}
+			if current.Disabled || current.PrivateTemplateID != definition.PrivateTemplateID {
+				return fmt.Errorf("private expert identity changed")
+			}
+			if err := a.authorizePrivateExpert(ctx, current.PrivateTemplateID); err != nil {
+				return err
+			}
+			profile, err := a.PrivateExpertProfile(current.PrivateTemplateID)
+			if err != nil {
+				return err
+			}
+			configured, err := filepath.EvalSymlinks(profile.Workspace)
+			selected, workspaceErr := filepath.EvalSymlinks(workspace)
+			if err != nil || workspaceErr != nil || configured != selected || !reflect.DeepEqual(profile.FilePolicy, cfg.FilePolicy) || !reflect.DeepEqual(profile.Submit, cfg.Submit) || !reflect.DeepEqual(profile.Skills, cfg.Skills) || (!profile.EnableWeb && cfg.EnableWeb) || (!profile.EnableWebSearch && cfg.EnableWebSearch) {
+				return fmt.Errorf("private expert policy changed; start a new session")
+			}
+			return nil
+		}
+	}
 	deps.RefreshApplication = func(ctx context.Context) (runtime.Application, error) {
 		current, err := loadDefinition(ctx)
 		if err != nil {
@@ -109,13 +174,21 @@ func (a *App) SessionSetup(ctx context.Context, application, agentID string, cfg
 		if current.Disabled {
 			return nil, agentdata.ErrDisabled
 		}
+		if current.PrivateTemplateID != definition.PrivateTemplateID {
+			return nil, fmt.Errorf("private expert identity changed; start a new session")
+		}
+		if checkPrivate != nil {
+			if err := checkPrivate(ctx); err != nil {
+				return nil, err
+			}
+		}
 		currentWorkspace, err := filepath.Abs(store.Workspace(current))
 		if err != nil || currentWorkspace != workspace {
 			return nil, fmt.Errorf("agent workspace changed; start a new session")
 		}
-		return business.Application{Definition: current, Config: a.Config(), Store: store, Sessions: a.sessionMgr, WorkReader: a.readWork, Dispatch: a.stewardDispatcher()}, nil
+		return business.Application{Definition: current, Config: a.Config(), Store: store, Sessions: a.sessionMgr, WorkReader: a.readWork, Dispatch: a.stewardDispatcher(), Authorize: checkPrivate}, nil
 	}
-	deps.Application = business.Application{Definition: definition, Config: cfg, Store: store, Sessions: a.sessionMgr, WorkReader: a.readWork, Dispatch: a.stewardDispatcher()}
+	deps.Application = business.Application{Definition: definition, Config: cfg, Store: store, Sessions: a.sessionMgr, WorkReader: a.readWork, Dispatch: a.stewardDispatcher(), Authorize: checkPrivate}
 	deps.ToolDiscoveryPolicy = func() (agent.ToolSearchMode, uint64) {
 		mode, revision := a.toolDiscoveryPolicy()
 		current, err := store.GetAgent(context.Background(), agentID)

@@ -30,6 +30,14 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	visible := s.sessionVisibility(r.Context())
+	filtered := make([]sessionmgr.SessionInfo, 0, len(sessions))
+	for _, info := range sessions {
+		if visible(info.AgentID) {
+			filtered = append(filtered, info)
+		}
+	}
+	sessions = filtered
 
 	// Live run state lets clients mark sessions that are working or waiting for
 	// approval without opening each one. Fields are omitted for idle sessions.

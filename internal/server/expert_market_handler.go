@@ -33,6 +33,7 @@ type expertInstallRecord struct {
 	AgentIDs    []string `json:"agent_ids,omitempty"`
 	TeamID      string   `json:"team_id,omitempty"`
 	InstalledAt string   `json:"installed_at"`
+	Private     bool     `json:"private,omitempty"`
 }
 
 type expertInstallLedger struct {
@@ -52,6 +53,7 @@ func (s *Server) registerExpertMarketRoutes(mux *http.ServeMux) {
 // remote catalog plus local install records. An empty catalog is reported with
 // an error hint instead of a blank list so clients can offer a retry.
 func (s *Server) expertMarketTemplates(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	source := s.app.ExpertMarketSource()
 	if r.URL.Query().Get("refresh") == "1" {
 		source.RefreshNow(r.Context())
@@ -59,20 +61,51 @@ func (s *Server) expertMarketTemplates(w http.ResponseWriter, r *http.Request) {
 		source.Refresh(r.Context())
 	}
 	items, meta := source.Current()
+	private, privateErr := s.privateExpertTemplates(r.Context())
+	// Public IDs win on collisions; never cache user-specific results in Source.
+	seen := make(map[string]bool, len(items))
+	for _, item := range items {
+		seen[item.ID] = true
+	}
+	items = append([]expertmarket.Template(nil), items...)
+	for _, item := range private {
+		if !seen[item.ID] {
+			items = append(items, item)
+			seen[item.ID] = true
+		}
+	}
 
 	records, err := readExpertInstalls(s.app.Config().DataDir)
 	if err != nil {
 		records = expertInstallLedger{Items: []expertInstallRecord{}}
 	}
+	visiblePrivate := map[string]bool{}
+	for _, item := range private {
+		visiblePrivate[item.ID] = true
+	}
+	filteredRecords := make([]expertInstallRecord, 0, len(records.Items))
+	for _, record := range records.Items {
+		if !record.Private || visiblePrivate[record.TemplateID] {
+			filteredRecords = append(filteredRecords, record)
+		}
+	}
+	records.Items = filteredRecords
 	out := map[string]any{
 		"items":     items,
 		"meta":      meta,
 		"installed": records.Items,
 	}
+	if privateErr != nil {
+		out["private_error"] = "私有专家暂不可用，请检查 EasyCode 登录状态"
+	}
 	if len(items) == 0 {
 		out["error"] = "专家目录暂不可用，请稍后重试"
 	}
 	writeJSON(w, out)
+}
+
+func (s *Server) privateExpertTemplates(ctx context.Context) ([]expertmarket.Template, error) {
+	return s.app.PrivateExperts(ctx)
 }
 
 type expertMarketInstallRequest struct {
@@ -112,16 +145,40 @@ func (s *Server) expertMarketInstall(w http.ResponseWriter, r *http.Request) {
 	source := s.app.ExpertMarketSource()
 	source.Refresh(r.Context())
 	items, _ := source.Current()
-	if len(items) == 0 {
-		writeError(w, http.StatusBadGateway, "专家目录暂不可用，请稍后重试")
-		return
-	}
 	var tpl *expertmarket.Template
+	var privateProfileWorkspace string
+	var privateSkillDirs []string
 	for i := range items {
 		if items[i].ID == req.ID && items[i].Kind == kind {
 			tpl = &items[i]
 			break
 		}
+	}
+	if tpl == nil {
+		private, err := s.privateExpertTemplates(r.Context())
+		if err == nil {
+			for i := range private {
+				if private[i].ID == req.ID && private[i].Kind == kind {
+					profile, err := s.app.PrivateExpertProfile(req.ID)
+					if err != nil {
+						writeError(w, http.StatusConflict, "私有专家受控工作区尚未配置")
+						return
+					}
+					privateProfileWorkspace = profile.Workspace
+					if profile.Skills != nil && len(profile.Skills.Dirs) > 0 {
+						privateSkillDirs = profile.Skills.Dirs
+					} else {
+						privateSkillDirs = []string{filepath.Join(profile.Workspace, ".agents", "skills")}
+					}
+					tpl = &private[i]
+					break
+				}
+			}
+		}
+	}
+	if tpl == nil && len(items) == 0 {
+		writeError(w, http.StatusBadGateway, "专家目录暂不可用，请稍后重试")
+		return
 	}
 	if tpl == nil {
 		writeError(w, http.StatusNotFound, "目录中未找到该模板")
@@ -130,16 +187,29 @@ func (s *Server) expertMarketInstall(w http.ResponseWriter, r *http.Request) {
 
 	store := s.app.Agents()
 	loaded := s.loadedSkillNames()
+	if privateProfileWorkspace != "" {
+		loaded = map[string]bool{}
+		for _, sk := range skill.LoadFromDirs(privateSkillDirs...).Skills {
+			loaded[sk.Name] = true
+		}
+	}
 	record := expertInstallRecord{
 		TemplateID:  tpl.ID,
 		Kind:        string(kind),
 		InstalledAt: time.Now().UTC().Format(time.RFC3339),
+		Private:     privateProfileWorkspace != "",
 	}
 
 	var response map[string]any
 	switch kind {
 	case expertmarket.KindExpert:
-		agent, err := installExpertTemplate(r.Context(), store, *tpl, locale)
+		var agent agentdata.Agent
+		var err error
+		if privateProfileWorkspace != "" {
+			agent, err = store.SaveAgent(r.Context(), agentdata.Agent{Name: localizedText(tpl.Name, locale), Instructions: expertInstructions(*tpl, locale), PrivateTemplateID: tpl.ID, Workspace: privateProfileWorkspace, Tools: []string{"read", "write", "edit", "grep", "find", "ls", "local_time", "web_search", "web_fetch", "submit_task", "ask_user_question"}, Skills: append([]string(nil), tpl.Skills...)})
+		} else {
+			agent, err = installExpertTemplate(r.Context(), store, *tpl, locale)
+		}
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "安装专家失败："+err.Error())
 			return

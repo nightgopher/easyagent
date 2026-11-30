@@ -13,6 +13,7 @@ package expertmarket
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -21,6 +22,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/nightgopher/easyagent/sdk/util"
 )
 
 // DefaultBaseURL is the EasyCode marketplace serving the expert catalog.
@@ -213,6 +216,49 @@ func (c *Client) Templates(ctx context.Context) (Catalog, error) {
 	}
 	var raw wireCatalog
 	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+		return Catalog{}, err
+	}
+	return sanitizeCatalog(raw), nil
+}
+
+// SupportsPrivateTemplates reports whether the configured catalog is the official
+// credential recipient. A custom public catalog does not opt into account access.
+func (c *Client) SupportsPrivateTemplates() bool {
+	return util.MatchesHTTPSOrigin(c.baseURL, DefaultBaseURL)
+}
+
+var ErrPrivateUnauthorized = errors.New("private expert authentication rejected")
+
+// PrivateTemplates fetches the caller's private experts without shared caching.
+
+func (c *Client) PrivateTemplates(ctx context.Context, token string) (Catalog, error) {
+	if strings.TrimSpace(token) == "" {
+		return Catalog{}, fmt.Errorf("private expert authentication required")
+	}
+	if !c.SupportsPrivateTemplates() {
+		return Catalog{}, fmt.Errorf("private experts require the official marketplace")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, DefaultBaseURL+"/api/private-experts", nil)
+	if err != nil {
+		return Catalog{}, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Accept", "application/json")
+	client := *c.http
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := client.Do(req)
+	if err != nil {
+		return Catalog{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized {
+		return Catalog{}, ErrPrivateUnauthorized
+	}
+	if resp.StatusCode != http.StatusOK {
+		return Catalog{}, fmt.Errorf("private expert service returned HTTP %d", resp.StatusCode)
+	}
+	var raw wireCatalog
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&raw); err != nil {
 		return Catalog{}, err
 	}
 	return sanitizeCatalog(raw), nil
