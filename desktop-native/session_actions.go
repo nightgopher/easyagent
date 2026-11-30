@@ -55,7 +55,7 @@ func (a *preview) exportNativeSession(s *session) {
 	if s.RemoteID == "" {
 		return
 	}
-	a.background(func(ctx context.Context, b *backendClient) (any, error) {
+	a.run("export/"+s.RemoteID, func(ctx context.Context, b *backendClient) (any, error) {
 		req, err := http.NewRequestWithContext(ctx, "GET", b.URL+sessionPath(s.RemoteID)+"/export?format=md", nil)
 		if err != nil {
 			return nil, err
