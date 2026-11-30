@@ -58,6 +58,8 @@ type nativeWorkbench struct {
 	Files                                                                            map[string]*nativeFile
 	Tabs                                                                             []string
 	Diff                                                                             *editor.DiffState
+	ReviewLayout                                                                     editor.DiffLayout
+	ReviewLayoutSet                                                                  bool
 	// Terminals are the open shells; TerminalOpen shows the panel.
 	Terminals                      []*terminalTab
 	ActiveTerminal, NextTerminalID int
@@ -84,6 +86,9 @@ func (a *preview) workspacePath(resource, path, sid string) string {
 	return "/workspace/" + resource + query(map[string]string{"path": path, "session_id": sid})
 }
 func (a *preview) openResource(tab string) {
+	if !a.Workbench || a.Live.Workbench.Tab != tab {
+		a.Live.Workbench.ReviewLayoutSet = false
+	}
 	a.closeWork()
 	a.Workbench = true
 	a.Live.Workbench.Tab = tab
@@ -206,7 +211,7 @@ func (a *preview) liveWorkbench(c *ui.Context) {
 			case "files":
 				a.filesWorkbench(c)
 			case "review":
-				a.reviewWorkbench(c)
+				a.reviewWorkbench(c, paneWidth-45) // content excludes the tab rail and border
 			case "tasks", "plan":
 				a.tasksWorkbench(c)
 			case "background":
