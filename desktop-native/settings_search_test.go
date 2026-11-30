@@ -29,7 +29,7 @@ func TestSettingsSidebarSearch(t *testing.T) {
 		{"api key", "models"}, {"codex", "models"},
 		{"工具服务", "mcp"}, {"屏幕", "experiments"},
 		{"中继", "remote-access"}, {"机器人", "feishu"},
-		{"token", "usage"}, {"审批", "permissions"},
+		{"token", "usage"}, {"审批", "permissions"}, {"钩子", "hooks"}, {"触发器", "hooks"},
 		{"知识库", "memory-knowledge"}, {"专家市场", "agents"}, {"专家团", "agents"}, {"团队", "agents"},
 	}
 	for _, c := range cases {
