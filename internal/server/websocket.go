@@ -251,6 +251,8 @@ func (s *Server) handleWSSwitchModel(ws *wsConn, msg wsClientMessage) {
 		return
 	}
 
+	unlock := s.runs.lockModel(sess.SessionID())
+	defer unlock()
 	if err := sess.SwitchModel(ctx, msg.Model, msg.Provider); err != nil {
 		_ = ws.writeJSON(wsServerMessage{
 			Type:      "error",

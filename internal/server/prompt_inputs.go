@@ -148,9 +148,16 @@ func (s *Server) uploadAttachment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) buildPromptMessage(sess *runtime.AgentSession, prompt string, inputs promptInputs) (ai.UserMessage, error) {
+	return s.buildChannelPromptMessage(sess, prompt, inputs, false)
+}
+
+func (s *Server) buildChannelPromptMessage(sess *runtime.AgentSession, prompt string, inputs promptInputs, watchImages bool) (ai.UserMessage, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	message := ai.NewTextUserMessage(prompt)
+	if watchImages && (len(inputs.Files) != 0 || inputs.Skill != "" || inputs.ContinueRunID != "") {
+		return message, fmt.Errorf("watch images require session attachment IDs only")
+	}
 	if inputs.Skill != "" {
 		selected := skill.FindByName(sess.LoadedSkills(), inputs.Skill)
 		if selected == nil {
@@ -179,7 +186,13 @@ func (s *Server) buildPromptMessage(sess *runtime.AgentSession, prompt string, i
 		if err != nil || !fi.Mode().IsRegular() {
 			return fmt.Errorf("reference is not a readable regular file: %s", label)
 		}
-		file, err := os.Open(safe)
+		var file *os.File
+		if watchImages {
+			// root is the verified per-upload directory, not the whole workspace.
+			file, err = os.OpenInRoot(root, label)
+		} else {
+			file, err = os.Open(safe)
+		}
 		if err != nil {
 			return err
 		}
@@ -190,6 +203,9 @@ func (s *Server) buildPromptMessage(sess *runtime.AgentSession, prompt string, i
 			count, _ := file.ReadAt(header, 0)
 			// Sniff the type from the bytes; a declared MIME type is not trusted.
 			mime = http.DetectContentType(header[:count])
+		}
+		if watchImages && mime != "image/png" && mime != "image/jpeg" && mime != "image/gif" {
+			return fmt.Errorf("unsupported watch image")
 		}
 		limit := int64(64 * 1024)
 		vision := mime == "image/png" || mime == "image/jpeg" || mime == "image/gif" || mime == "image/webp"
@@ -213,7 +229,10 @@ func (s *Server) buildPromptMessage(sess *runtime.AgentSession, prompt string, i
 					return fmt.Errorf("invalid or oversized image: %s", label)
 				}
 			}
-			message.Content = append(message.Content, ai.ContentBlock{Type: "text", Text: context}, ai.ContentBlock{Type: "image", Image: &ai.ImageBlock{MediaType: mime, Data: data}})
+			if !watchImages {
+				message.Content = append(message.Content, ai.ContentBlock{Type: "text", Text: context})
+			}
+			message.Content = append(message.Content, ai.ContentBlock{Type: "image", Image: &ai.ImageBlock{MediaType: mime, Data: data}})
 		} else {
 			if len(data) > int(limit) {
 				data = data[:limit]
@@ -228,7 +247,12 @@ func (s *Server) buildPromptMessage(sess *runtime.AgentSession, prompt string, i
 		}
 		return nil
 	}
+	seen := map[string]bool{}
 	for _, id := range inputs.Attachments {
+		if watchImages && seen[id] {
+			return message, fmt.Errorf("duplicate watch image")
+		}
+		seen[id] = true
 		metaPath, err := s.attachmentMetaPath(sess.SessionID(), id)
 		if err != nil {
 			return message, err
@@ -241,7 +265,25 @@ func (s *Server) buildPromptMessage(sess *runtime.AgentSession, prompt string, i
 		if json.Unmarshal(data, &attachment) != nil || attachment.ID != id || attachment.Workspace != sess.Workspace() {
 			return message, fmt.Errorf("attachment workspace mismatch")
 		}
-		if err := appendFile(sess.Workspace(), attachment.Path, attachment.Name); err != nil {
+		root := sess.Workspace()
+		if watchImages {
+			// Resolve only the server-generated upload location. Never treat metadata,
+			// a URL or a model-supplied path as permission to read another file.
+			if attachment.Name == "" || attachment.Name == "." || !filepath.IsLocal(attachment.Name) || strings.ContainsAny(attachment.Name, `/\`) {
+				return message, fmt.Errorf("invalid watch attachment name")
+			}
+			realRoot, err := filepath.EvalSymlinks(root)
+			if err != nil {
+				return message, fmt.Errorf("invalid watch workspace")
+			}
+			root = filepath.Join(realRoot, ".easyagent", "attachments", sess.SessionID(), id)
+			expected := filepath.Join(root, attachment.Name)
+			actual, err := filepath.EvalSymlinks(expected)
+			if err != nil || actual != expected || attachment.Path != expected {
+				return message, fmt.Errorf("invalid watch attachment location")
+			}
+		}
+		if err := appendFile(root, attachment.Path, attachment.Name); err != nil {
 			return message, err
 		}
 	}

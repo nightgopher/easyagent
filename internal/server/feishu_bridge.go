@@ -26,8 +26,9 @@ type feishuBridge struct {
 	startedAt time.Time
 	lastError string
 	// relay 是当前一代桥接的看门狗转交入口；桥接未运行或该代已结束时为 nil。
-	relay    func(waitCtx context.Context, req feishu.RelayRequest) (feishu.RelayResult, error)
-	relayCtx context.Context
+	relay      func(waitCtx context.Context, req feishu.RelayRequest) (feishu.RelayResult, error)
+	relayCtx   context.Context
+	imageRoute func(string) bool
 }
 
 // attach 由桥接 runner 在 handler 就绪后调用，登记转交入口。ctx 是该代的
@@ -42,6 +43,7 @@ func (b *feishuBridge) attach(ctx context.Context, handler *feishu.Handler) {
 		return handler.StartRelay(ctx, waitCtx, req)
 	}
 	b.relayCtx = ctx
+	b.imageRoute = handler.CanRelayImages
 }
 
 // relayer 返回当前可用的转交入口；桥接未运行时返回 nil。
@@ -52,6 +54,12 @@ func (b *feishuBridge) relayer() func(context.Context, feishu.RelayRequest) (fei
 		return nil
 	}
 	return b.relay
+}
+
+func (b *feishuBridge) canRelayImages(id string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.relayCtx != nil && b.relayCtx.Err() == nil && b.imageRoute != nil && b.imageRoute(id)
 }
 
 func (b *feishuBridge) status() map[string]any {
