@@ -108,6 +108,9 @@ func TestPrivateExpertAccessChangesWithAccount(t *testing.T) {
 	profileDir := filepath.Join(home, "private-expert-profiles")
 	require.NoError(t, os.MkdirAll(profileDir, 0700))
 	workspace := t.TempDir()
+	skillDir := filepath.Join(workspace, ".agents", "skills", "web-dev")
+	require.NoError(t, os.MkdirAll(skillDir, 0700))
+	require.NoError(t, os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte("---\nname: web-dev\ndescription: Website work\n---\nWebsite instructions\n"), 0600))
 	profile := fmt.Sprintf("strict_config: true\ncontext_scope: project\nworkspace: %q\nenable_bash: false\nfile_policy:\n  write_allow: ['src/content/**']\n", workspace)
 	require.NoError(t, os.WriteFile(filepath.Join(profileDir, "fullstack.yaml"), []byte(profile), 0600))
 	w = businessRequest(t, s, "POST", "/experts/market/install", map[string]any{"id": "fullstack", "kind": "expert"}, 200)
@@ -115,9 +118,11 @@ func TestPrivateExpertAccessChangesWithAccount(t *testing.T) {
 		Agents []struct {
 			ID string `json:"id"`
 		} `json:"agents"`
+		MissingSkills []string `json:"missing_skills"`
 	}
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &installed))
 	require.Len(t, installed.Agents, 1)
+	require.Empty(t, installed.MissingSkills)
 	privateID := installed.Agents[0].ID
 	businessRequest(t, s, "GET", "/agents/"+privateID, nil, 200)
 	businessRequest(t, s, "PUT", "/agents/"+privateID, map[string]any{"name": "tampered", "instructions": "tampered"}, 403)

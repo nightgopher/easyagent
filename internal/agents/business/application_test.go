@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/nightgopher/easyagent/internal/agentdata"
@@ -43,6 +45,28 @@ func TestSelectedCapabilitiesAndProgressiveSkills(t *testing.T) {
 	require.Equal(t, "PROCEDURE", result.Content)
 	require.Empty(t, a.BuildTools(runtime.ToolBuildOptions{AllowedTools: []string{"local_time"}, Skills: selected}))
 	require.Empty(t, a.BuildTools(runtime.ToolBuildOptions{BlockedTools: []string{"read", "read_skill"}, Skills: selected}))
+}
+
+func TestPrivateEditHonorsFilePolicy(t *testing.T) {
+	workspace := t.TempDir()
+	path := filepath.Join(workspace, "protected.txt")
+	require.NoError(t, os.WriteFile(path, []byte("before"), 0600))
+	a := Application{Definition: agentdata.Agent{PrivateTemplateID: "private", Tools: []string{"edit"}}, Config: config.Config{FilePolicy: &config.FilePolicy{WriteAllow: []string{"src/content/**"}}}}
+	list := a.BuildTools(runtime.ToolBuildOptions{Workspace: workspace})
+	require.Len(t, list, 1)
+	input, _ := json.Marshal(map[string]string{"path": path, "old_string": "before", "new_string": "after"})
+	result, err := list[0].Execute(context.Background(), input, nil)
+	require.True(t, err != nil || result.IsError)
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, "before", string(data))
+}
+
+func TestPrivateMandatorySkillIsInlined(t *testing.T) {
+	a := Application{Definition: agentdata.Agent{Name: "Private"}, Config: config.Config{Skills: &config.SkillsConfig{AlwaysInline: []string{"brand"}}}}
+	text := a.BuildPrompt(runtime.PromptBuildOptions{Skills: []skill.Skill{{Name: "brand", Content: "BRAND REQUIRED"}, {Name: "other", Content: "OTHER"}}}, "", "")
+	require.Contains(t, text, "BRAND REQUIRED")
+	require.NotContains(t, text, "OTHER")
 }
 
 func TestPrivateSubmissionRequiresInteractiveConfirmation(t *testing.T) {

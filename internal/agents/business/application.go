@@ -63,6 +63,15 @@ func (a Application) BuildTools(o runtime.ToolBuildOptions) []agent.Tool {
 		tools.NewWriteTool(tools.WithWriteWorkspace(o.Workspace), tools.WithWriteOperations(o.FileOps), tools.WithWritePathPolicy(tools.PathPolicy{WritePolicy: writePolicy})),
 		tools.NewAskUserTool(), tools.NewLocalTimeTool(),
 	}
+	if a.Definition.PrivateTemplateID != "" {
+		pathPolicy := tools.PathPolicy{WritePolicy: writePolicy}
+		list = append(list,
+			tools.NewEditTool(tools.WithEditWorkspace(o.Workspace), tools.WithEditOperations(o.FileOps), tools.WithEditPathPolicy(pathPolicy)),
+			tools.NewGrepTool(tools.WithGrepWorkspace(o.Workspace), tools.WithGrepOperations(o.FileOps), tools.WithGrepMaxOutputLen(o.MaxOutputLen)),
+			tools.NewFindTool(tools.WithFindWorkspace(o.Workspace), tools.WithFindOperations(o.FileOps)),
+			tools.NewLsTool(tools.WithLsWorkspace(o.Workspace), tools.WithLsOperations(o.FileOps), tools.WithLsMaxOutputLen(o.MaxOutputLen)),
+		)
+	}
 	if a.Config.EnableWeb {
 		list = append(list, tools.NewWebFetchTool(tools.WithWebFetchMaxOutputLen(o.MaxOutputLen)))
 	}
@@ -171,6 +180,15 @@ func (a Application) BuildPrompt(o runtime.PromptBuildOptions, _, _ string) stri
 	for _, s := range o.Skills {
 		if !s.DisableModelInvocation {
 			fmt.Fprintf(&b, "- %s: %s\n", s.Name, s.Description)
+		}
+	}
+	if a.Config.Skills != nil {
+		for _, name := range a.Config.Skills.AlwaysInline {
+			for _, s := range o.Skills {
+				if s.Name == name && !s.DisableModelInvocation {
+					fmt.Fprintf(&b, "\n## Mandatory skill: %s\n\n%s\n", s.Name, s.Content)
+				}
+			}
 		}
 	}
 	if len(a.Definition.Knowledge) > 0 {

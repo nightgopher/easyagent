@@ -104,10 +104,13 @@ func (a *App) SessionSetup(ctx context.Context, application, agentID string, cfg
 			return cfg, deps, fmt.Errorf("private expert workspace does not match its profile")
 		}
 		cfg.FilePolicy = profile.FilePolicy
+		cfg.Skills = profile.Skills
+		cfg.EnableWeb = cfg.EnableWeb && profile.EnableWeb
+		cfg.EnableWebSearch = cfg.EnableWebSearch && profile.EnableWebSearch
 		cfg.ContextScope = "project"
 		cfg.AllowOutsideWorkspace = false
 		cfg.EnableBash = false
-		cfg.AllowedTools = []string{"read", "write", "local_time", "web_search", "web_fetch", "read_skill", "ask_user_question"}
+		cfg.AllowedTools = []string{"read", "write", "edit", "grep", "find", "ls", "local_time", "web_search", "web_fetch", "read_skill", "ask_user_question"}
 		cfg.Submit = profile.Submit
 		if cfg.Submit != nil {
 			cfg.AllowedTools = append(cfg.AllowedTools, "submit_task")
@@ -157,7 +160,7 @@ func (a *App) SessionSetup(ctx context.Context, application, agentID string, cfg
 			}
 			configured, err := filepath.EvalSymlinks(profile.Workspace)
 			selected, workspaceErr := filepath.EvalSymlinks(workspace)
-			if err != nil || workspaceErr != nil || configured != selected || !reflect.DeepEqual(profile.FilePolicy, cfg.FilePolicy) || !reflect.DeepEqual(profile.Submit, cfg.Submit) {
+			if err != nil || workspaceErr != nil || configured != selected || !reflect.DeepEqual(profile.FilePolicy, cfg.FilePolicy) || !reflect.DeepEqual(profile.Submit, cfg.Submit) || !reflect.DeepEqual(profile.Skills, cfg.Skills) || (!profile.EnableWeb && cfg.EnableWeb) || (!profile.EnableWebSearch && cfg.EnableWebSearch) {
 				return fmt.Errorf("private expert policy changed; start a new session")
 			}
 			return nil

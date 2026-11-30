@@ -147,6 +147,7 @@ func (s *Server) expertMarketInstall(w http.ResponseWriter, r *http.Request) {
 	items, _ := source.Current()
 	var tpl *expertmarket.Template
 	var privateProfileWorkspace string
+	var privateSkillDirs []string
 	for i := range items {
 		if items[i].ID == req.ID && items[i].Kind == kind {
 			tpl = &items[i]
@@ -164,6 +165,11 @@ func (s *Server) expertMarketInstall(w http.ResponseWriter, r *http.Request) {
 						return
 					}
 					privateProfileWorkspace = profile.Workspace
+					if profile.Skills != nil && len(profile.Skills.Dirs) > 0 {
+						privateSkillDirs = profile.Skills.Dirs
+					} else {
+						privateSkillDirs = []string{filepath.Join(profile.Workspace, ".agents", "skills")}
+					}
 					tpl = &private[i]
 					break
 				}
@@ -181,6 +187,12 @@ func (s *Server) expertMarketInstall(w http.ResponseWriter, r *http.Request) {
 
 	store := s.app.Agents()
 	loaded := s.loadedSkillNames()
+	if privateProfileWorkspace != "" {
+		loaded = map[string]bool{}
+		for _, sk := range skill.LoadFromDirs(privateSkillDirs...).Skills {
+			loaded[sk.Name] = true
+		}
+	}
 	record := expertInstallRecord{
 		TemplateID:  tpl.ID,
 		Kind:        string(kind),
@@ -194,7 +206,7 @@ func (s *Server) expertMarketInstall(w http.ResponseWriter, r *http.Request) {
 		var agent agentdata.Agent
 		var err error
 		if privateProfileWorkspace != "" {
-			agent, err = store.SaveAgent(r.Context(), agentdata.Agent{Name: localizedText(tpl.Name, locale), Instructions: expertInstructions(*tpl, locale), PrivateTemplateID: tpl.ID, Workspace: privateProfileWorkspace, Tools: []string{"read", "write", "local_time", "web_search", "web_fetch", "submit_task", "ask_user_question"}, Skills: append([]string(nil), tpl.Skills...)})
+			agent, err = store.SaveAgent(r.Context(), agentdata.Agent{Name: localizedText(tpl.Name, locale), Instructions: expertInstructions(*tpl, locale), PrivateTemplateID: tpl.ID, Workspace: privateProfileWorkspace, Tools: []string{"read", "write", "edit", "grep", "find", "ls", "local_time", "web_search", "web_fetch", "submit_task", "ask_user_question"}, Skills: append([]string(nil), tpl.Skills...)})
 		} else {
 			agent, err = installExpertTemplate(r.Context(), store, *tpl, locale)
 		}
