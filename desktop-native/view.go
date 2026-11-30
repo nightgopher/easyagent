@@ -108,6 +108,9 @@ func (a *preview) View(c *ui.Context) {
 	landscapeChat := phoneClient && width > height && !a.Settings.Open && !a.Sidebar && a.Live != nil && !a.Live.Work.Open
 	keyboardCompact := landscapeChat && bottomInset > 80
 	a.dispatchNativeShortcuts(c)
+	if a.Live != nil && !a.Workbench {
+		a.Live.Workbench.ReviewLayoutSet = false
+	}
 	ui.Box(c).Fill().Background(c.Theme().Background).Children(func() {
 		a.wallpaperLayer(c)
 		// MyGo paints absolute siblings last, in declaration order. Keep both

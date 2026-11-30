@@ -44,6 +44,13 @@ func (a *preview) selectReviewFile(file map[string]any) {
 }
 func (a *preview) reviewWorkbench(c *ui.Context, contentWidth float32) {
 	l, w, s := a.Live, &a.Live.Workbench, a.current()
+	if !w.ReviewLayoutSet {
+		w.ReviewLayout = editor.DiffUnified
+		if contentWidth >= 721 {
+			w.ReviewLayout = editor.DiffSplit
+		}
+		w.ReviewLayoutSet = true
+	}
 	if a.resourceFeedback(c, "review") {
 		return
 	}
@@ -158,12 +165,15 @@ func (a *preview) reviewWorkbench(c *ui.Context, contentWidth float32) {
 		}
 	}
 	if w.Diff != nil {
-		// Only split when each revision gets at least 360 logical pixels.
-		w.Diff.Layout = editor.DiffUnified
-		if contentWidth >= 2*360+1 {
-			w.Diff.Layout = editor.DiffSplit
+		w.Diff.Layout = w.ReviewLayout
+		if w.ReviewLayout == editor.DiffSplit {
+			// Keep both sides readable if the pane becomes narrower after opening.
+			ui.ScrollHorizontal(c).Label("审查差异横向滚动").Grow(1).MinHeight(0).FillWidth().Children(func() {
+				editor.DiffView(c, w.Diff).Width(max(contentWidth, 721)).Shrink(0).FillHeight()
+			})
+		} else {
+			editor.DiffView(c, w.Diff).Grow(1).FillWidth()
 		}
-		editor.DiffView(c, w.Diff).Grow(1).FillWidth()
 	} else {
 		ui.Text(c, fmt.Sprintf("%d 个文件", len(files))).Padding(14)
 	}
