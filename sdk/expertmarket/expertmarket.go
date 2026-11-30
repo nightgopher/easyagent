@@ -22,6 +22,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/nightgopher/easyagent/sdk/util"
 )
 
 // DefaultBaseURL is the EasyCode marketplace serving the expert catalog.
@@ -219,19 +221,24 @@ func (c *Client) Templates(ctx context.Context) (Catalog, error) {
 	return sanitizeCatalog(raw), nil
 }
 
-// PrivateTemplates fetches the caller's private experts without shared caching.
-// The caller supplies an account token, not an untrusted user identifier.
+// SupportsPrivateTemplates reports whether the configured catalog is the official
+// credential recipient. A custom public catalog does not opt into account access.
+func (c *Client) SupportsPrivateTemplates() bool {
+	return util.MatchesHTTPSOrigin(c.baseURL, DefaultBaseURL)
+}
+
 var ErrPrivateUnauthorized = errors.New("private expert authentication rejected")
+
+// PrivateTemplates fetches the caller's private experts without shared caching.
 
 func (c *Client) PrivateTemplates(ctx context.Context, token string) (Catalog, error) {
 	if strings.TrimSpace(token) == "" {
 		return Catalog{}, fmt.Errorf("private expert authentication required")
 	}
-	u, err := url.Parse(c.baseURL)
-	if err != nil || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost" || u.Hostname() == "::1"))) {
-		return Catalog{}, fmt.Errorf("private expert endpoint requires HTTPS")
+	if !c.SupportsPrivateTemplates() {
+		return Catalog{}, fmt.Errorf("private experts require the official marketplace")
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/api/private-experts", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, DefaultBaseURL+"/api/private-experts", nil)
 	if err != nil {
 		return Catalog{}, err
 	}

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nightgopher/easyagent/sdk/expertmarket/markettest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -273,28 +274,42 @@ func TestSourceRetryAfterFailureAndExplicitRefresh(t *testing.T) {
 }
 
 func TestPrivateTemplatesAuthenticationAndRedirect(t *testing.T) {
-	var received string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		received = r.Header.Get("Authorization")
-		if r.URL.Path != "/api/private-experts" {
-			t.Errorf("unexpected path: %s", r.URL.Path)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"items":[{"id":"private-one","kind":"expert","category":"office","icon":"edit","name":{"zh":"私有","en":"Private"},"description":{"zh":"说明","en":"Description"},"instructions":{"zh":"指令","en":"Instructions"}}]}`))
-	}))
-	defer server.Close()
-	client := NewClient(WithBaseURL(server.URL))
+	status := http.StatusOK
+	hits := 0
+	h := markettest.Client(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		require.Equal(t, DefaultBaseURL+"/api/private-experts", r.URL.String())
+		require.Equal(t, "Bearer fake-test-token", r.Header.Get("Authorization"))
+		w.Header().Set("Location", "https://redirect.invalid/elsewhere")
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(catalogJSON))
+	})
+	client := NewClient(WithBaseURL("https://SKILLS.deepvlab.ai:443/"), WithHTTPClient(h))
 	catalog, err := client.PrivateTemplates(context.Background(), "fake-test-token")
 	require.NoError(t, err)
-	require.Equal(t, "Bearer fake-test-token", received)
-	require.Len(t, catalog.Items, 1)
+	require.Len(t, catalog.Items, 3)
+	status = http.StatusUnauthorized
+	_, err = client.PrivateTemplates(context.Background(), "fake-test-token")
+	require.ErrorIs(t, err, ErrPrivateUnauthorized)
+	status = http.StatusFound
+	_, err = client.PrivateTemplates(context.Background(), "fake-test-token")
+	require.ErrorContains(t, err, "302")
+	require.Equal(t, 3, hits)
+}
 
-	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, server.URL, http.StatusFound)
-	}))
-	defer redirect.Close()
-	_, err = NewClient(WithBaseURL(redirect.URL)).PrivateTemplates(context.Background(), "fake-test-token")
-	require.Error(t, err)
-	_, err = NewClient(WithBaseURL("http://example.com")).PrivateTemplates(context.Background(), "fake-test-token")
-	require.ErrorContains(t, err, "HTTPS")
+func TestCustomMarketsNeverReceivePrivateRequests(t *testing.T) {
+	for _, base := range []string{
+		"https://custom.invalid", "http://localhost:8443", "http://127.0.0.1", "https://[::1]",
+		"http://skills.deepvlab.ai", DefaultBaseURL + ":8443", DefaultBaseURL + ".invalid",
+		"https://user@skills.deepvlab.ai", DefaultBaseURL + "@custom.invalid", "https://sKills.deepvlab.ai",
+		DefaultBaseURL + "/mirror", DefaultBaseURL + "?mirror", DefaultBaseURL + "#mirror",
+	} {
+		t.Run(base, func(t *testing.T) {
+			hits := 0
+			h := markettest.Client(func(w http.ResponseWriter, r *http.Request) { hits++ })
+			_, err := NewClient(WithBaseURL(base), WithHTTPClient(h)).PrivateTemplates(context.Background(), "fake-test-token")
+			require.Error(t, err)
+			require.Zero(t, hits)
+		})
+	}
 }

@@ -1,6 +1,8 @@
 # 私有专家市场
 
-公共专家目录沿用原接口。EasyAgent 使用当前 EasyCode 登录的 access token 请求 `/api/private-experts`，每次重新获取私有列表，不将私有结果写入全局目录缓存。请求仅允许 HTTPS 或本机 HTTP，禁止重定向；登录缺失或服务不可用时公共专家仍可使用。
+公共专家目录沿用匿名接口。`EA_EXPERT_MARKET_BASE_URL`（YAML：`expert_market_base_url`）可指定公共镜像，但不会授予它 EasyCode 登录凭据；自定义市场（包括 HTTPS 和本机回环地址）只支持公共模板的浏览与安装，不读取或刷新账号。
+
+仅当市场为官方 `https://skills.deepvlab.ai`，且登录服务为默认的 `https://api-code.deepvlab.ai` 时，EasyAgent 才使用当前账号请求 `https://skills.deepvlab.ai/api/private-experts`。私有请求不跟随重定向；401 时只向官方登录服务刷新并重试一次。每次重新获取私有列表，不写入公共目录缓存；未登录或服务不可用不影响公共专家。联调使用注入的 HTTP 测试客户端和虚构 token，不通过更换市场地址转发现有登录。
 
 ## 受控安装
 

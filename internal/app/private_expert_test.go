@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -14,7 +13,8 @@ import (
 
 	"github.com/nightgopher/easyagent/internal/agentdata"
 	"github.com/nightgopher/easyagent/internal/agents/business"
-	"github.com/nightgopher/easyagent/sdk/config"
+	"github.com/nightgopher/easyagent/sdk/expertmarket"
+	"github.com/nightgopher/easyagent/sdk/expertmarket/markettest"
 	"github.com/nightgopher/easyagent/sdk/runtime"
 	"github.com/stretchr/testify/require"
 )
@@ -26,7 +26,8 @@ func TestPrivateExpertRevocationBlocksCachedSessionAndTurn(t *testing.T) {
 	t.Setenv("EA_SHARED_ACCOUNT_HOME", "")
 	var allowed atomic.Bool
 	allowed.Store(true)
-	market := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	t.Setenv("EA_EASYCODE_BASE_URL", "")
+	market := markettest.Client(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/private-experts" {
 			http.NotFound(w, r)
 			return
@@ -37,8 +38,7 @@ func TestPrivateExpertRevocationBlocksCachedSessionAndTurn(t *testing.T) {
 			return
 		}
 		_, _ = w.Write([]byte(`{"items":[]}`))
-	}))
-	defer market.Close()
+	})
 	dir := filepath.Join(home, "easycode")
 	require.NoError(t, os.MkdirAll(dir, 0700))
 	setToken := func(token string) {
@@ -52,7 +52,8 @@ func TestPrivateExpertRevocationBlocksCachedSessionAndTurn(t *testing.T) {
 	require.NoError(t, os.MkdirAll(profileDir, 0700))
 	profile := fmt.Sprintf("strict_config: true\ncontext_scope: project\nworkspace: %q\nenable_bash: false\nfile_policy:\n  write_allow: ['src/content/**']\n", workspace)
 	require.NoError(t, os.WriteFile(filepath.Join(profileDir, "private-site.yaml"), []byte(profile), 0600))
-	a := guardProfileApp(t, func(cfg *config.Config) { cfg.ExpertMarketBaseURL = market.URL })
+	a := guardProfileApp(t, nil)
+	expertmarket.WithHTTPClient(market)(a.ExpertMarket())
 	ctx := context.Background()
 	definition, err := a.Agents().SaveAgent(ctx, agentdata.Agent{Name: "Private", Instructions: "test", PrivateTemplateID: "private-site", Workspace: workspace, Tools: []string{"read", "write"}})
 	require.NoError(t, err)
@@ -93,6 +94,25 @@ func TestPrivateExpertRevocationBlocksCachedSessionAndTurn(t *testing.T) {
 	_, err = a.LoadSession(ctx, sess.SessionID())
 	require.ErrorContains(t, err, "access denied")
 	require.ErrorContains(t, sess.RefreshTools(ctx), "access denied")
+}
+
+func TestPrivateExpertsSkipCustomLoginService(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("EA_HOME", home)
+	t.Setenv("EA_DESKTOP_ACCOUNT_HOME", "")
+	t.Setenv("EA_SHARED_ACCOUNT_HOME", "")
+	t.Setenv("EA_EASYCODE_BASE_URL", "https://custom-login.invalid")
+	a := guardProfileApp(t, nil)
+	dir := filepath.Join(home, "easycode")
+	require.NoError(t, os.MkdirAll(dir, 0700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "credentials.json"), []byte(`{"accessToken":"fake-other-account","expiresAt":4102444800000}`), 0600))
+	expertmarket.WithHTTPClient(markettest.Client(func(http.ResponseWriter, *http.Request) {
+		t.Fatal("custom login account must not be used for the official market")
+	}))(a.ExpertMarket())
+	items, err := a.PrivateExperts(context.Background())
+	require.NoError(t, err)
+	require.Empty(t, items)
+	require.NoFileExists(t, filepath.Join(dir, ".lock"))
 }
 
 func TestPrivateExpertProfileRejectsUnsafeSubmit(t *testing.T) {

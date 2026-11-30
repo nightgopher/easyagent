@@ -12,6 +12,7 @@ import (
 	"github.com/nightgopher/easyagent/internal/easycode"
 	"github.com/nightgopher/easyagent/sdk/config"
 	"github.com/nightgopher/easyagent/sdk/expertmarket"
+	"github.com/nightgopher/easyagent/sdk/util"
 	"gopkg.in/yaml.v3"
 )
 
@@ -68,10 +69,18 @@ func (a *App) PrivateExpertProfile(id string) (config.Config, error) {
 // PrivateExperts always consults the current account; no user-specific catalog
 // is stored in the process-wide public catalog cache.
 func (a *App) PrivateExperts(ctx context.Context) ([]expertmarket.Template, error) {
-	if a.ExpertMarket() == nil {
+	market := a.ExpertMarket()
+	if market == nil {
 		return nil, fmt.Errorf("private expert service unavailable")
 	}
-	manager, err := easycode.NewManager(config.HomeDir(), os.Getenv("EA_EASYCODE_BASE_URL"))
+	// Public mirrors must not even open the account store or trigger a refresh.
+	if !market.SupportsPrivateTemplates() {
+		return nil, nil
+	}
+	if base := os.Getenv("EA_EASYCODE_BASE_URL"); base != "" && !util.MatchesHTTPSOrigin(base, easycode.DefaultBaseURL) {
+		return nil, nil // A custom login service is not the official market's issuer.
+	}
+	manager, err := easycode.NewManager(config.HomeDir(), easycode.DefaultBaseURL)
 	if err != nil {
 		return nil, err
 	}
@@ -79,13 +88,13 @@ func (a *App) PrivateExperts(ctx context.Context) ([]expertmarket.Template, erro
 	if err != nil {
 		return nil, err
 	}
-	catalog, err := a.ExpertMarket().PrivateTemplates(ctx, token)
+	catalog, err := market.PrivateTemplates(ctx, token)
 	if errors.Is(err, expertmarket.ErrPrivateUnauthorized) {
 		token, err = manager.RefreshAfterRejection(ctx, token)
 		if err != nil {
 			return nil, err
 		}
-		catalog, err = a.ExpertMarket().PrivateTemplates(ctx, token)
+		catalog, err = market.PrivateTemplates(ctx, token)
 	}
 	if err != nil {
 		return nil, err

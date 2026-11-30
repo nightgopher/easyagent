@@ -13,6 +13,8 @@ import (
 
 	"github.com/nightgopher/easyagent/internal/app"
 	"github.com/nightgopher/easyagent/sdk/config"
+	"github.com/nightgopher/easyagent/sdk/expertmarket"
+	"github.com/nightgopher/easyagent/sdk/expertmarket/markettest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -51,7 +53,10 @@ func newExpertMarketTestServer(t *testing.T, body string, status int) (*Server, 
 	t.Helper()
 	t.Setenv("EA_HOME", t.TempDir())
 	var hits atomic.Int32
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/expert-templates" || r.Header.Get("Authorization") != "" {
+			t.Error("custom market must receive public catalog requests without Authorization")
+		}
 		hits.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
@@ -74,7 +79,8 @@ func TestPrivateExpertAccessChangesWithAccount(t *testing.T) {
 	t.Setenv("EA_HOME", home)
 	t.Setenv("EA_DESKTOP_ACCOUNT_HOME", "")
 	t.Setenv("EA_SHARED_ACCOUNT_HOME", "")
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	t.Setenv("EA_EASYCODE_BASE_URL", "")
+	upstream := markettest.Client(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path == "/api/private-experts" {
 			if r.Header.Get("Authorization") == "Bearer test-authorized" {
@@ -84,16 +90,17 @@ func TestPrivateExpertAccessChangesWithAccount(t *testing.T) {
 			_, _ = w.Write([]byte(`{"items":[]}`))
 			return
 		}
+		require.Equal(t, "/api/expert-templates", r.URL.Path)
+		require.Empty(t, r.Header.Get("Authorization"))
 		_, _ = w.Write([]byte(`{"items":[]}`))
-	}))
-	defer upstream.Close()
+	})
 	cfg := config.Default()
 	cfg.DataDir, cfg.Workspace = t.TempDir(), t.TempDir()
 	cfg.Provider, cfg.OpenAIAPIKey, cfg.OpenAIBaseURL = "openai", "test-key", "http://127.0.0.1:1"
-	cfg.ExpertMarketBaseURL = upstream.URL
 	application, err := app.New(app.AppOptions{Config: cfg})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = application.Close() })
+	expertmarket.WithHTTPClient(upstream)(application.ExpertMarket())
 	s := New(application, nil)
 	accountDir := filepath.Join(home, "easycode")
 	require.NoError(t, os.MkdirAll(accountDir, 0700))
@@ -150,6 +157,12 @@ func TestPrivateExpertAccessChangesWithAccount(t *testing.T) {
 
 func TestExpertMarketTemplates(t *testing.T) {
 	s, hits, _ := newExpertMarketTestServer(t, expertMarketCatalog, http.StatusOK)
+	t.Setenv("EA_EASYCODE_BASE_URL", "")
+	t.Setenv("EA_DESKTOP_ACCOUNT_HOME", "")
+	t.Setenv("EA_SHARED_ACCOUNT_HOME", "")
+	dir := filepath.Join(config.HomeDir(), "easycode")
+	require.NoError(t, os.MkdirAll(dir, 0700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "credentials.json"), []byte(`{"accessToken":"fake-unused-token","expiresAt":4102444800000}`), 0600))
 
 	w := businessRequest(t, s, "GET", "/experts/market/templates", nil, 200)
 	var out struct {
@@ -173,6 +186,7 @@ func TestExpertMarketTemplates(t *testing.T) {
 	// Second fetch within the refresh interval is served from cache.
 	businessRequest(t, s, "GET", "/experts/market/templates", nil, 200)
 	require.EqualValues(t, 1, hits.Load())
+	require.NoFileExists(t, filepath.Join(dir, ".lock")) // No token lookup or refresh for public mirrors.
 }
 
 func TestExpertMarketInstallExpert(t *testing.T) {
