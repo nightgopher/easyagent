@@ -42,7 +42,7 @@ func (a *preview) selectReviewFile(file map[string]any) {
 	w.SelectedChange = str(file["path"])
 	w.Diff = &editor.DiffState{Old: editor.NewBuffer(str(file["before"])), New: editor.NewBuffer(str(file["after"])), Wrap: true}
 }
-func (a *preview) reviewWorkbench(c *ui.Context) {
+func (a *preview) reviewWorkbench(c *ui.Context, contentWidth float32) {
 	l, w, s := a.Live, &a.Live.Workbench, a.current()
 	if a.resourceFeedback(c, "review") {
 		return
@@ -66,9 +66,11 @@ func (a *preview) reviewWorkbench(c *ui.Context) {
 	if byID[w.SelectedRun] == nil {
 		a.selectReviewRun(choices[len(choices)-1])
 	}
-	ui.Column(c).Padding(10, 12).Gap(8).Children(func() {
-		ui.Text(c, "任务快照").FontSize(11).TextColor(c.Theme().TextMuted)
-		control := a.selectControl(c, "选择任务快照", &w.SelectedRun, choices)
+	ui.Row(c).Padding(8, 12).Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, "任务快照").FontSize(11).TextColor(c.Theme().TextMuted).Shrink(0)
+		control := a.selectControlWithText(c, "选择任务快照", &w.SelectedRun, choices, func(c *ui.Context, id string) ui.Element {
+			return ui.Text(c, id).TruncateMiddle().Tooltip(id)
+		}).Grow(1).MinWidth(0)
 		if control.Changed() {
 			a.selectReviewRun(w.SelectedRun)
 		}
@@ -156,6 +158,11 @@ func (a *preview) reviewWorkbench(c *ui.Context) {
 		}
 	}
 	if w.Diff != nil {
+		// Only split when each revision gets at least 360 logical pixels.
+		w.Diff.Layout = editor.DiffUnified
+		if contentWidth >= 2*360+1 {
+			w.Diff.Layout = editor.DiffSplit
+		}
 		editor.DiffView(c, w.Diff).Grow(1).FillWidth()
 	} else {
 		ui.Text(c, fmt.Sprintf("%d 个文件", len(files))).Padding(14)

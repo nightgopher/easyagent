@@ -206,7 +206,7 @@ func (a *preview) liveWorkbench(c *ui.Context) {
 			case "files":
 				a.filesWorkbench(c)
 			case "review":
-				a.reviewWorkbench(c)
+				a.reviewWorkbench(c, paneWidth-45) // content excludes the tab rail and border
 			case "tasks", "plan":
 				a.tasksWorkbench(c)
 			case "background":

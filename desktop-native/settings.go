@@ -89,9 +89,12 @@ func (a *preview) dropdown(c *ui.Context, label string, value *string, choices [
 	return e
 }
 func (a *preview) selectControl(c *ui.Context, label string, value *string, choices []string) ui.Element {
+	return a.selectControlWithText(c, label, value, choices, a.text)
+}
+func (a *preview) selectControlWithText(c *ui.Context, label string, value *string, choices []string, text func(*ui.Context, string) ui.Element) ui.Element {
 	sel := ui.SelectBase(c, value)
 	sel.Trigger.Label(a.tr(label)).Gap(8).Padding(6, 8).Radius(6).Background(c.Theme().Surface).Border(1, c.Theme().Border).FontSize(12).TextColor(c.Theme().Text).Children(func() {
-		a.text(c, *value).Grow(1).MinWidth(0).SingleLine()
+		text(c, *value).Grow(1).MinWidth(0).SingleLine()
 		icon(c, "chevron-down")
 	})
 	sel.Popup(func(panel ui.Element) {
@@ -105,7 +108,7 @@ func (a *preview) selectControl(c *ui.Context, label string, value *string, choi
 					option.Background(c.Theme().Accent.Alpha(.12)).TextColor(c.Theme().Accent)
 				}
 				option.Children(func() {
-					a.text(c, choice).Grow(1).MinWidth(0).SingleLine()
+					text(c, choice).Grow(1).MinWidth(0).SingleLine()
 					if choice == *value {
 						icon(c, "check")
 					}
