@@ -323,7 +323,7 @@ func (s *Server) Handler() http.Handler {
 	// OpenAI 兼容接口（如 xiaozhi-server 语音后端）
 	s.registerOpenAIRoutes(restMux)
 
-	var restHandler = s.admissionMiddleware(restMux)
+	var restHandler = s.privateSessionsMiddleware(s.admissionMiddleware(restMux))
 	restHandler = s.authMiddleware(restHandler)
 	restHandler = corsMiddleware(s)(restHandler)
 	restHandler = recoveryMiddleware(restHandler)

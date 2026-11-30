@@ -92,6 +92,18 @@ func (a *App) teamDeps(ctx context.Context, snapshot business.TeamSnapshot, cfg 
 	if leader.Disabled {
 		return cfg, runtime.Dependencies{}, agentdata.ErrDisabled
 	}
+	if leader.PrivateTemplateID != "" {
+		return cfg, runtime.Dependencies{}, fmt.Errorf("private experts are not supported in teams")
+	}
+	for _, member := range snapshot.Members {
+		definition, err := store.GetAgent(ctx, member.AgentID)
+		if err != nil {
+			return cfg, runtime.Dependencies{}, err
+		}
+		if definition.PrivateTemplateID != "" {
+			return cfg, runtime.Dependencies{}, fmt.Errorf("private experts are not supported in teams")
+		}
+	}
 	workspace, err := filepath.Abs(store.Workspace(leader))
 	if err != nil {
 		return cfg, runtime.Dependencies{}, err

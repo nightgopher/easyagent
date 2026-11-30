@@ -13,6 +13,7 @@ package expertmarket
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -213,6 +214,44 @@ func (c *Client) Templates(ctx context.Context) (Catalog, error) {
 	}
 	var raw wireCatalog
 	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+		return Catalog{}, err
+	}
+	return sanitizeCatalog(raw), nil
+}
+
+// PrivateTemplates fetches the caller's private experts without shared caching.
+// The caller supplies an account token, not an untrusted user identifier.
+var ErrPrivateUnauthorized = errors.New("private expert authentication rejected")
+
+func (c *Client) PrivateTemplates(ctx context.Context, token string) (Catalog, error) {
+	if strings.TrimSpace(token) == "" {
+		return Catalog{}, fmt.Errorf("private expert authentication required")
+	}
+	u, err := url.Parse(c.baseURL)
+	if err != nil || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost" || u.Hostname() == "::1"))) {
+		return Catalog{}, fmt.Errorf("private expert endpoint requires HTTPS")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/api/private-experts", nil)
+	if err != nil {
+		return Catalog{}, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Accept", "application/json")
+	client := *c.http
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := client.Do(req)
+	if err != nil {
+		return Catalog{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized {
+		return Catalog{}, ErrPrivateUnauthorized
+	}
+	if resp.StatusCode != http.StatusOK {
+		return Catalog{}, fmt.Errorf("private expert service returned HTTP %d", resp.StatusCode)
+	}
+	var raw wireCatalog
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&raw); err != nil {
 		return Catalog{}, err
 	}
 	return sanitizeCatalog(raw), nil

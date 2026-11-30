@@ -42,6 +42,25 @@ func (s *Server) businessAgents(w http.ResponseWriter, r *http.Request) {
 				agentDataError(w, err)
 				return
 			}
+			permitted := map[string]bool{}
+			for _, item := range items {
+				if item.PrivateTemplateID != "" {
+					private, err := s.privateExpertTemplates(r.Context())
+					if err == nil {
+						for _, template := range private {
+							permitted[template.ID] = true
+						}
+					}
+					break
+				}
+			}
+			filtered := make([]agentdata.Agent, 0, len(items))
+			for _, item := range items {
+				if item.PrivateTemplateID == "" || permitted[item.PrivateTemplateID] {
+					filtered = append(filtered, item)
+				}
+			}
+			items = filtered
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]any{"agents": items, "default_tools": agentdata.DefaultTools()})
 		} else {
@@ -49,6 +68,22 @@ func (s *Server) businessAgents(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				agentDataError(w, err)
 				return
+			}
+			if item.PrivateTemplateID != "" {
+				private, err := s.privateExpertTemplates(r.Context())
+				permitted := false
+				if err == nil {
+					for _, template := range private {
+						if template.ID == item.PrivateTemplateID {
+							permitted = true
+							break
+						}
+					}
+				}
+				if !permitted {
+					writeError(w, http.StatusNotFound, "agent not found")
+					return
+				}
 			}
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(item)
@@ -58,6 +93,18 @@ func (s *Server) businessAgents(w http.ResponseWriter, r *http.Request) {
 	var item agentdata.Agent
 	if !decodeAgentJSON(w, r, &item) {
 		return
+	}
+	// Private identity is managed by the installer, never by client JSON.
+	if item.PrivateTemplateID != "" {
+		writeError(w, http.StatusForbidden, "私有专家配置由受控安装管理")
+		return
+	}
+	if id != "" {
+		existing, err := store.GetAgent(r.Context(), id)
+		if err == nil && existing.PrivateTemplateID != "" {
+			writeError(w, http.StatusForbidden, "私有专家配置由受控安装管理")
+			return
+		}
 	}
 	if item.ID != "" && item.ID != id {
 		writeError(w, 400, "agent id does not match request path")

@@ -7,6 +7,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 )
 
 // catalogJSON is a mixed catalog: two valid experts, one valid team, and a
@@ -268,4 +270,31 @@ func TestSourceRetryAfterFailureAndExplicitRefresh(t *testing.T) {
 	if got := hits.Load(); got != 4 {
 		t.Fatalf("explicit refresh must bypass fresh cache, got %d requests", got)
 	}
+}
+
+func TestPrivateTemplatesAuthenticationAndRedirect(t *testing.T) {
+	var received string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		received = r.Header.Get("Authorization")
+		if r.URL.Path != "/api/private-experts" {
+			t.Errorf("unexpected path: %s", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"items":[{"id":"private-one","kind":"expert","category":"office","icon":"edit","name":{"zh":"私有","en":"Private"},"description":{"zh":"说明","en":"Description"},"instructions":{"zh":"指令","en":"Instructions"}}]}`))
+	}))
+	defer server.Close()
+	client := NewClient(WithBaseURL(server.URL))
+	catalog, err := client.PrivateTemplates(context.Background(), "fake-test-token")
+	require.NoError(t, err)
+	require.Equal(t, "Bearer fake-test-token", received)
+	require.Len(t, catalog.Items, 1)
+
+	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, server.URL, http.StatusFound)
+	}))
+	defer redirect.Close()
+	_, err = NewClient(WithBaseURL(redirect.URL)).PrivateTemplates(context.Background(), "fake-test-token")
+	require.Error(t, err)
+	_, err = NewClient(WithBaseURL("http://example.com")).PrivateTemplates(context.Background(), "fake-test-token")
+	require.ErrorContains(t, err, "HTTPS")
 }

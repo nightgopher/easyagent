@@ -3,10 +3,14 @@ package business
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/nightgopher/easyagent/internal/agentdata"
+	"github.com/nightgopher/easyagent/internal/submit"
 	"github.com/nightgopher/easyagent/sdk/agent"
+	"github.com/nightgopher/easyagent/sdk/config"
+	"github.com/nightgopher/easyagent/sdk/operations"
 	"github.com/nightgopher/easyagent/sdk/prompt"
 	"github.com/nightgopher/easyagent/sdk/runtime"
 	"github.com/nightgopher/easyagent/sdk/skill"
@@ -39,6 +43,52 @@ func TestSelectedCapabilitiesAndProgressiveSkills(t *testing.T) {
 	require.Equal(t, "PROCEDURE", result.Content)
 	require.Empty(t, a.BuildTools(runtime.ToolBuildOptions{AllowedTools: []string{"local_time"}, Skills: selected}))
 	require.Empty(t, a.BuildTools(runtime.ToolBuildOptions{BlockedTools: []string{"read", "read_skill"}, Skills: selected}))
+}
+
+func TestPrivateSubmissionRequiresInteractiveConfirmation(t *testing.T) {
+	workspace := t.TempDir()
+	task := submit.NewTool(config.SubmitConfig{}, []string{"src/content/**"}, workspace, operations.NewLocalOperations().Bash)
+	a := Application{Definition: agentdata.Agent{Tools: []string{"submit_task"}}, Authorize: func(context.Context) error { return nil }}
+	list := a.BuildTools(runtime.ToolBuildOptions{Workspace: workspace, ExtensionTools: []agent.Tool{task}})
+	require.Len(t, list, 1)
+	confirmation, ok := list[0].(agent.ToolWithMandatoryConfirmation)
+	require.True(t, ok)
+	require.True(t, confirmation.RequiresInteractiveConfirmation())
+	request, ok := list[0].(agent.ToolWithConfirmation)
+	require.True(t, ok)
+	_, needed := request.RequiresConfirmation(nil)
+	require.True(t, needed)
+}
+
+func TestPrivateToolReauthorizesAtExecution(t *testing.T) {
+	allowed := true
+	workspace := t.TempDir()
+	a := Application{Definition: agentdata.Agent{Tools: []string{"write"}}, Authorize: func(context.Context) error {
+		if !allowed {
+			return errors.New("revoked")
+		}
+		return nil
+	}}
+	list := a.BuildTools(runtime.ToolBuildOptions{Workspace: workspace})
+	require.Len(t, list, 1)
+	allowed = false
+	input, _ := json.Marshal(map[string]string{"path": "test.md", "content": "test"})
+	_, err := list[0].Execute(context.Background(), input, nil)
+	require.ErrorContains(t, err, "revoked")
+}
+
+func TestBusinessWriteHonorsFilePolicy(t *testing.T) {
+	workspace := t.TempDir()
+	a := Application{Definition: agentdata.Agent{Tools: []string{"write"}}, Config: config.Config{FilePolicy: &config.FilePolicy{WriteAllow: []string{"src/content/**"}}}}
+	list := a.BuildTools(runtime.ToolBuildOptions{Workspace: workspace})
+	require.Len(t, list, 1)
+	allowed, _ := json.Marshal(map[string]string{"path": "src/content/test.md", "content": "test"})
+	result, err := list[0].Execute(context.Background(), allowed, nil)
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+	denied, _ := json.Marshal(map[string]string{"path": "src/components/test.tsx", "content": "test"})
+	result, err = list[0].Execute(context.Background(), denied, nil)
+	require.True(t, err != nil || result.IsError)
 }
 
 func TestBusinessFilesStayInWorkspace(t *testing.T) {

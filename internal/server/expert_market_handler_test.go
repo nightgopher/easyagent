@@ -2,10 +2,14 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/nightgopher/easyagent/internal/app"
 	"github.com/nightgopher/easyagent/sdk/config"
@@ -45,6 +49,7 @@ const expertMarketCatalog = `{
 // stub upstream, returning the server and the upstream hit counter.
 func newExpertMarketTestServer(t *testing.T, body string, status int) (*Server, *atomic.Int32, *httptest.Server) {
 	t.Helper()
+	t.Setenv("EA_HOME", t.TempDir())
 	var hits atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		hits.Add(1)
@@ -62,6 +67,80 @@ func newExpertMarketTestServer(t *testing.T, body string, status int) (*Server, 
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = application.Close() })
 	return New(application, nil), &hits, upstream
+}
+
+func TestPrivateExpertAccessChangesWithAccount(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("EA_HOME", home)
+	t.Setenv("EA_DESKTOP_ACCOUNT_HOME", "")
+	t.Setenv("EA_SHARED_ACCOUNT_HOME", "")
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/api/private-experts" {
+			if r.Header.Get("Authorization") == "Bearer test-authorized" {
+				_, _ = w.Write([]byte(expertMarketCatalog))
+				return
+			}
+			_, _ = w.Write([]byte(`{"items":[]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"items":[]}`))
+	}))
+	defer upstream.Close()
+	cfg := config.Default()
+	cfg.DataDir, cfg.Workspace = t.TempDir(), t.TempDir()
+	cfg.Provider, cfg.OpenAIAPIKey, cfg.OpenAIBaseURL = "openai", "test-key", "http://127.0.0.1:1"
+	cfg.ExpertMarketBaseURL = upstream.URL
+	application, err := app.New(app.AppOptions{Config: cfg})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = application.Close() })
+	s := New(application, nil)
+	accountDir := filepath.Join(home, "easycode")
+	require.NoError(t, os.MkdirAll(accountDir, 0700))
+	setToken := func(token string) {
+		data, _ := json.Marshal(map[string]any{"accessToken": token, "expiresAt": time.Now().Add(time.Hour).UnixMilli()})
+		require.NoError(t, os.WriteFile(filepath.Join(accountDir, "credentials.json"), data, 0600))
+	}
+	setToken("test-authorized")
+	w := businessRequest(t, s, "GET", "/experts/market/templates", nil, 200)
+	require.Contains(t, w.Body.String(), "fullstack")
+	businessRequest(t, s, "POST", "/experts/market/install", map[string]any{"id": "fullstack", "kind": "expert"}, 409)
+	profileDir := filepath.Join(home, "private-expert-profiles")
+	require.NoError(t, os.MkdirAll(profileDir, 0700))
+	workspace := t.TempDir()
+	profile := fmt.Sprintf("strict_config: true\ncontext_scope: project\nworkspace: %q\nenable_bash: false\nfile_policy:\n  write_allow: ['src/content/**']\n", workspace)
+	require.NoError(t, os.WriteFile(filepath.Join(profileDir, "fullstack.yaml"), []byte(profile), 0600))
+	w = businessRequest(t, s, "POST", "/experts/market/install", map[string]any{"id": "fullstack", "kind": "expert"}, 200)
+	var installed struct {
+		Agents []struct {
+			ID string `json:"id"`
+		} `json:"agents"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &installed))
+	require.Len(t, installed.Agents, 1)
+	privateID := installed.Agents[0].ID
+	businessRequest(t, s, "GET", "/agents/"+privateID, nil, 200)
+	businessRequest(t, s, "PUT", "/agents/"+privateID, map[string]any{"name": "tampered", "instructions": "tampered"}, 403)
+	w = businessRequest(t, s, "POST", "/sessions", map[string]any{"agent_id": privateID}, 200)
+	var session struct {
+		ID string `json:"id"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &session))
+	businessRequest(t, s, "PUT", "/sessions/"+session.ID+"/file?path=src/components/blocked.tsx", map[string]any{"content": "blocked"}, 403)
+	businessRequest(t, s, "PUT", "/workspace/write-file?session_id="+session.ID+"&path=src/components/blocked.tsx", map[string]any{"content": "blocked"}, 403)
+	businessRequest(t, s, "PUT", "/sessions/"+session.ID+"/file?path=src/content/allowed.md", map[string]any{"content": "allowed"}, 200)
+	businessRequest(t, s, "POST", "/sessions/"+session.ID+"/fork", map[string]any{"application": "coding"}, 403)
+	setToken("test-other")
+	w = businessRequest(t, s, "GET", "/experts/market/templates", nil, 200)
+	require.NotContains(t, w.Body.String(), "fullstack")
+	businessRequest(t, s, "GET", "/agents/"+privateID, nil, 404)
+	w = businessRequest(t, s, "GET", "/agents", nil, 200)
+	require.NotContains(t, w.Body.String(), privateID)
+	w = businessRequest(t, s, "GET", "/sessions", nil, 200)
+	require.NotContains(t, w.Body.String(), session.ID)
+	businessRequest(t, s, "GET", "/sessions/"+session.ID+"/history?entry_id=test", nil, 404)
+	businessRequest(t, s, "GET", "/sessions/"+session.ID+"/run", nil, 404)
+	businessRequest(t, s, "POST", "/experts/market/install", map[string]any{"id": "fullstack", "kind": "expert"}, 502)
 }
 
 func TestExpertMarketTemplates(t *testing.T) {

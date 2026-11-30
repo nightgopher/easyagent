@@ -58,8 +58,30 @@ func (s *Server) forkSession(w http.ResponseWriter, r *http.Request) {
 	}
 	source, err := s.app.LoadSession(r.Context(), sourceID)
 	if err != nil {
+		var syntax *json.SyntaxError
+		if errors.As(err, &syntax) {
+			writeError(w, 400, "invalid session metadata")
+			return
+		}
 		writeError(w, 404, "session not found")
 		return
+	}
+	// A fork can select a different application and strip its agent identity.
+	// Until private fork lineage is enforced, disallow it rather than create an
+	// unrestricted session with access to the private workspace/history.
+	if agentID, err := s.app.SessionManager().AgentID(sourceID); err != nil {
+		writeError(w, 400, "invalid session metadata")
+		return
+	} else if agentID != "" {
+		definition, err := s.app.Agents().GetAgent(r.Context(), agentID)
+		if err != nil {
+			writeError(w, 404, "session not found")
+			return
+		}
+		if definition.PrivateTemplateID != "" {
+			writeError(w, 403, "private expert sessions cannot be forked")
+			return
+		}
 	}
 	result, err := source.ForkWithOptions(r.Context(), runtime.ForkOptions{
 		EntryID: req.EntryID, BeforeMessageIndex: req.BeforeMessageIndex, Application: req.Application,
