@@ -24,15 +24,13 @@ func (v gpuTerminalView) render(c *ui.Context) ui.Element {
 	return terminal.View(c, v.term).Grow(1).FillWidth()
 }
 
-// newTerminal opens another shell in the current session's workspace.
+// newTerminal opens another shell in the current session's workspace. A draft
+// session has no id yet: it dials its workspace directly, or nothing at all to
+// use the host default — matching how the session would later be created.
 func (a *preview) newTerminal() *terminalTab {
 	l := a.Live
 	w := &l.Workbench
 	s := a.current()
-	if s.RemoteID == "" {
-		l.Error = "请先创建会话，再打开终端"
-		return nil
-	}
 	if l.Client == nil {
 		l.Error = "请先连接运行主机"
 		return nil
@@ -46,9 +44,15 @@ func (a *preview) newTerminal() *terminalTab {
 	w.Terminals = append(w.Terminals, tab)
 	w.ActiveTerminal = tab.ID
 	w.TerminalOpen = true
-	epoch, ctx, b, sid := l.epoch, l.hostCtx, l.Client, s.RemoteID
+	epoch, ctx, b := l.epoch, l.hostCtx, l.Client
+	params := map[string]string{"cols": "80", "rows": "24"}
+	if s.RemoteID != "" {
+		params["session_id"] = s.RemoteID
+	} else if s.Workspace != "" {
+		params["workspace"] = s.Workspace
+	}
 	go func() {
-		u, _ := url.Parse(b.URL + "/terminal" + query(map[string]string{"session_id": sid, "cols": "80", "rows": "24"}))
+		u, _ := url.Parse(b.URL + "/terminal" + query(params))
 		if u.Scheme == "https" {
 			u.Scheme = "wss"
 		} else {

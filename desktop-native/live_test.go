@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -588,6 +589,41 @@ func TestNativeTerminalLateFailureDoesNotCloseReplacement(t *testing.T) {
 	}
 	secondOnce.Do(func() { close(secondRelease) })
 	waitNative(t, a, func() bool { return !tab.Starting })
+}
+
+// A draft session has no id yet: the terminal dials its workspace directly
+// instead of refusing, and never sends a session_id.
+func TestNativeTerminalOpensInDraftSession(t *testing.T) {
+	var mu sync.Mutex
+	var got url.Values
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		got = r.URL.Query()
+		mu.Unlock()
+		http.Error(w, "fixture denied", http.StatusForbidden)
+	}))
+	defer srv.Close()
+	a := newConnectedPreview(t.TempDir())
+	defer a.closeLive()
+	a.Live.Client, _ = newBackendClient(srv.URL, "")
+	draft := a.current()
+	draft.Workspace = filepath.Join(t.TempDir(), "project")
+	tab := a.newTerminal()
+	if tab == nil {
+		t.Fatal("draft terminal refused")
+	}
+	waitNative(t, a, func() bool { return !tab.Starting })
+	if tab.Error == "" {
+		t.Fatal("fixture denial not applied")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if got.Get("session_id") != "" {
+		t.Fatalf("draft dialed a session id: %v", got)
+	}
+	if got.Get("workspace") != draft.Workspace {
+		t.Fatalf("workspace param mismatch: %q vs %q", got.Get("workspace"), draft.Workspace)
+	}
 }
 
 func TestNativeEditedEndpointGetsSeparateIdentity(t *testing.T) {
