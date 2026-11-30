@@ -19,7 +19,8 @@ import (
 
 // fakeLark rejects bot identity and any send, even if the caller ignores errors.
 type fakeLark struct {
-	handler func(args []string) (string, error)
+	handler  func(args []string) (string, error)
+	download func(context.Context, string, []string) ([]byte, error)
 }
 
 func (f *fakeLark) Output(_ context.Context, args ...string) ([]byte, error) {
@@ -34,6 +35,13 @@ func (f *fakeLark) Output(_ context.Context, args ...string) ([]byte, error) {
 		return nil, err
 	}
 	return []byte(out), nil
+}
+
+func (f *fakeLark) OutputInDir(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	if f.download == nil {
+		panic("unexpected download")
+	}
+	return f.download(ctx, dir, args)
 }
 
 const (
@@ -341,7 +349,7 @@ func TestBuildPromptCarriesRichTextContentAndChatName(t *testing.T) {
 	if strings.Contains(out, "[非文本消息]") {
 		t.Fatalf("legacy placeholder leaked:\n%s", out)
 	}
-	if !strings.Contains(out, "[image 消息，无文字内容]") {
+	if !strings.Contains(out, "[图片 1]") {
 		t.Fatalf("type label missing:\n%s", out)
 	}
 	if !strings.Contains(out, "来自会话「韦贺文」") {

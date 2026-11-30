@@ -174,7 +174,19 @@ func (s *Server) startChannelRun(sessionID, prompt, requestID, channel string, v
 	if err != nil {
 		return nil, false, err
 	}
-	message, err := s.buildPromptMessage(sess, prompt, inputs)
+	watchImages := channel == "larkwatch" && len(inputs.Attachments) > 0
+	if watchImages {
+		unlock := g.lockModel(sess.SessionID())
+		defer unlock() // PromptMessageStream takes over model exclusion once running.
+		ok, err := sessionImageInputs(ctx, sess)
+		if err != nil {
+			return nil, false, err
+		}
+		if !ok {
+			return nil, false, &runAdmissionError{"image_inputs_unavailable", "收到图片，未能查看内容"}
+		}
+	}
+	message, err := s.buildChannelPromptMessage(sess, prompt, inputs, watchImages)
 	if err != nil {
 		return nil, false, &runAdmissionError{"invalid_context", err.Error()}
 	}

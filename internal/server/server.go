@@ -305,6 +305,8 @@ func (s *Server) Handler() http.Handler {
 
 	s.registerFeishuSettings(restMux)
 	restMux.HandleFunc("POST /feishu/relay", s.feishuRelay)
+	restMux.HandleFunc("POST /feishu/relay/images", s.feishuRelay)
+	restMux.HandleFunc("GET /feishu/relay/capabilities", s.feishuRelayCapabilities)
 	restMux.HandleFunc("POST /triage", s.handleTriage)
 	s.registerMCPRoutes(restMux)
 
@@ -385,6 +387,8 @@ func (s *Server) Handler() http.Handler {
 	topMux.Handle("/profile", restHandler)
 	topMux.Handle("/settings/", restHandler)
 	topMux.Handle("/feishu/relay", restHandler)
+	topMux.Handle("/feishu/relay/images", restHandler)
+	topMux.Handle("/feishu/relay/capabilities", restHandler)
 	topMux.Handle("/triage", restHandler)
 	topMux.Handle("/asr/", restHandler)
 	topMux.Handle("/v1/", restHandler)

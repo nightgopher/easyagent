@@ -232,6 +232,7 @@ func (w *Watch) poll(ctx, observeCtx context.Context) error {
 	maxPos := map[string]int64{}
 	var sightings []sighting
 	total := 0
+	overflow := false
 	for _, r := range results {
 		if r.err != nil {
 			w.log.Warn("read messages failed")
@@ -264,6 +265,7 @@ func (w *Watch) poll(ctx, observeCtx context.Context) error {
 		}
 		maxPos[r.chat.ChatID] = top
 		if len(msgs) == pollDepth && msgs[pollDepth-1].Position > last {
+			overflow = true
 			w.log.Warn("message window overflow; older messages skipped", "chat", r.chat.ChatID, "last_seen", last)
 		}
 		if len(fresh) > 0 {
@@ -291,12 +293,15 @@ func (w *Watch) poll(ctx, observeCtx context.Context) error {
 	}
 
 	if observeCtx != nil && w.cfg.APIKey != "" {
-		w.pendingObservation = selected
+		w.pendingObservation = withoutImages(selected)
 	}
+	images, imageCount := selectedImages(selected)
 	w.state.Pending = &pendingBatch{
+		Images: images,
 		CoreID: w.coreID(), SelfID: w.selfID, Positions: maxPos,
 		Request: RelayRequest{
 			SessionID: w.cfg.SessionID, Prompt: prompt, RequestID: requestID(selected),
+			ImageCount: imageCount, ImageOnly: imageCount == total && !overflow,
 			Title: relayTitle(total), Preview: relayPreview(selected, total-shown),
 		},
 	}
@@ -353,6 +358,7 @@ func capSightings(sightings []sighting, maxN int) ([]sighting, int) {
 
 func buildPrompt(items []sighting, total int) string {
 	var b strings.Builder
+	imageNo := 0
 	fmt.Fprintf(&b, "【飞书看门狗】发现 %d 条新消息：\n", total)
 	for _, s := range items {
 		chatLabel := s.chat.Name
@@ -363,7 +369,10 @@ func buildPrompt(items []sighting, total int) string {
 			// 富文本（post）等类型经 lark-cli 已解析出可读文字，直接携带；
 			// 仅当确实没有文字内容（图片/文件等）时标注消息类型。
 			content := strings.TrimSpace(m.Content)
-			if content == "" {
+			if m.MsgType == "image" {
+				imageNo++
+				content = fmt.Sprintf("[图片 %d]", imageNo)
+			} else if content == "" {
 				kind := m.MsgType
 				if kind == "" {
 					kind = "unknown"
@@ -395,7 +404,9 @@ func relayPreview(items []sighting, hidden int) string {
 		}
 		for _, m := range s.msgs {
 			content := strings.Join(strings.Fields(m.Content), " ")
-			if content == "" {
+			if m.MsgType == "image" {
+				content = "[图片]"
+			} else if content == "" {
 				kind := m.MsgType
 				if kind == "" {
 					kind = "unknown"

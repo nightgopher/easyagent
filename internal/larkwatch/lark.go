@@ -14,6 +14,7 @@ import (
 type Runner interface {
 	// Output 执行一条 lark-cli 命令并返回 stdout。
 	Output(ctx context.Context, args ...string) ([]byte, error)
+	OutputInDir(ctx context.Context, dir string, args ...string) ([]byte, error)
 }
 
 // ExecRunner 用真实 lark-cli 二进制执行命令。
@@ -30,11 +31,16 @@ var larkEnv = append(os.Environ(),
 
 // Output 实现 Runner。
 func (e ExecRunner) Output(ctx context.Context, args ...string) ([]byte, error) {
+	return e.OutputInDir(ctx, "", args...)
+}
+
+func (e ExecRunner) OutputInDir(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	bin := e.Bin
 	if bin == "" {
 		bin = "lark-cli"
 	}
 	cmd := exec.CommandContext(ctx, bin, args...) //nolint:gosec // Bin 来自本机显式配置（EA_LARKWATCH_LARK_CLI），参数为固定 CLI 序列
+	cmd.Dir = dir
 	cmd.Env = larkEnv
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
@@ -92,6 +98,7 @@ type Message struct {
 	MsgType  string // text/post/image/file/...
 	IsText   bool
 	Content  string
+	ImageKey string // only extracted from a typed image message; never rendered as text
 	Deleted  bool
 }
 
@@ -170,12 +177,12 @@ func (l *Lark) LatestMessages(ctx context.Context, chatID string, limit int) ([]
 	}
 	var payload struct {
 		Messages []struct {
-			MessageID  string `json:"message_id"`
-			Position   string `json:"message_position"`
-			CreateTime string `json:"create_time"`
-			MsgType    string `json:"msg_type"`
-			Content    string `json:"content"`
-			Deleted    bool   `json:"deleted"`
+			MessageID  string          `json:"message_id"`
+			Position   string          `json:"message_position"`
+			CreateTime string          `json:"create_time"`
+			MsgType    string          `json:"msg_type"`
+			Content    json.RawMessage `json:"content"`
+			Deleted    bool            `json:"deleted"`
 			Sender     struct {
 				ID   string `json:"id"`
 				Name string `json:"name"`
@@ -187,6 +194,12 @@ func (l *Lark) LatestMessages(ctx context.Context, chatID string, limit int) ([]
 	}
 	msgs := make([]Message, 0, len(payload.Messages))
 	for _, m := range payload.Messages {
+		var content, key string
+		_ = json.Unmarshal(m.Content, &content)
+		if m.MsgType == "image" {
+			key = parseImageKey(m.Content, content)
+			content = ""
+		}
 		pos, _ := strconv.ParseInt(m.Position, 10, 64)
 		msgs = append(msgs, Message{
 			ID:       m.MessageID,
@@ -196,7 +209,8 @@ func (l *Lark) LatestMessages(ctx context.Context, chatID string, limit int) ([]
 			Sender:   m.Sender.Name,
 			MsgType:  m.MsgType,
 			IsText:   m.MsgType == "text",
-			Content:  strings.TrimSpace(m.Content),
+			Content:  strings.TrimSpace(content),
+			ImageKey: key,
 			Deleted:  m.Deleted,
 		})
 	}

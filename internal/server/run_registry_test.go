@@ -37,11 +37,16 @@ func newRunTestServer(t *testing.T) (*Server, *httptest.Server, *runTestGateway)
 
 func newFileRunTestServer(t *testing.T, toolFile string, dataInside ...bool) (*Server, *httptest.Server, *runTestGateway) {
 	t.Helper()
+	return newCatalogRunTestServer(t, toolFile, `{"data":[]}`, dataInside...)
+}
+
+func newCatalogRunTestServer(t *testing.T, toolFile, catalog string, dataInside ...bool) (*Server, *httptest.Server, *runTestGateway) {
+	t.Helper()
 	gateway := &runTestGateway{finish: make(chan struct{}), requests: make(chan map[string]any, 32)}
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
 			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprint(w, `{"data":[]}`)
+			fmt.Fprint(w, catalog)
 			return
 		}
 		gateway.calls.Add(1)

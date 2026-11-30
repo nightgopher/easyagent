@@ -127,9 +127,10 @@ func (a *App) teamDeps(ctx context.Context, snapshot business.TeamSnapshot, cfg 
 		Sessions:   a.sessionMgr,
 		WorkReader: a.readWork,
 	}
+	resolveModel := a.sessionModelResolver(cfg)
 	teamApp := func(current agentdata.Agent) business.TeamApplication {
 		return business.TeamApplication{
-			Application: business.Application{Definition: current, Config: a.Config(), Store: store, Sessions: a.sessionMgr, WorkReader: a.readWork},
+			Application: business.Application{Definition: current, Config: a.Config(), Store: store, Sessions: a.sessionMgr, WorkReader: a.readWork, ModelResolver: resolveModel},
 			Team:        snapshot,
 			Members:     assembler,
 		}
