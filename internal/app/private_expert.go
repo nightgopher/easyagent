@@ -28,7 +28,7 @@ func (a *App) PrivateExpertProfile(id string) (config.Config, error) {
 	if !config.StrictConfigFile(path) {
 		return profile, fmt.Errorf("private expert profile must use strict configuration")
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- id is restricted to a single validated filename under the operator's profile directory.
 	if err != nil {
 		return profile, err
 	}
