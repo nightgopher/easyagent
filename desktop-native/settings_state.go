@@ -52,7 +52,7 @@ var settingsPages = []settingsPage{
 	{"usage", "用量统计", "activity", "查看近 30 天 Token 消耗与各会话用量排行。", "", 0},
 	{"connections", "运行主机", "laptop", "选择任务运行的位置，管理远程 Agent 连接。", "", 1},
 	{"remote-access", "手机远程访问", "globe", "扫码配对手机，通过加密中继访问这台电脑。", "立即生效", 1},
-	{"models", "模型连接", "cpu", "配置当前主机的模型服务与默认模型。", "需重启核心", 1},
+	{"models", "模型连接", "cpu", "管理对话、判断、ASR、TTS 和向量模型。", "", 1},
 	{"permissions", "工具权限", "shield", "管理内置工具和默认审批权限。", "新会话生效", 1},
 	{"hooks", "Hooks", "wrench", "配置任务和工具事件触发的主机命令。", "下次事件生效", 1},
 	{"mcp", "MCP 工具", "link", "为当前主机接入工具服务，管理信任与授权。", "立即生效", 1},
@@ -118,6 +118,12 @@ type modelForm struct {
 	Checked, HasKey                                              bool
 }
 
+type modelServicesForm struct {
+	JevModel, JevBaseURL, JevAPIKey string
+	ASRModel, ASRBaseURL, ASRAPIKey string
+	JevKeySet, ASRKeySet, Observe   bool
+}
+
 // remoteModelForm holds the 远程主机「模型连接（远程）」card's input state.
 type remoteModelForm struct {
 	RemoteProvider string
@@ -144,6 +150,9 @@ type feishuForm struct {
 }
 type settingsState struct {
 	ModelShowChatGPT                                        bool
+	ModelTab                                                string
+	ModelServices, SavedModelServices                       modelServicesForm
+	ModelServicesLoaded                                     bool
 	SpeechAPIKey                                            string
 	HookDraft, HookSaved, HookRevision                      string
 	HookEvent, HookTool, HookCommand, HookArgs, HookTimeout string
@@ -202,7 +211,7 @@ func newSettings() settingsState {
 	}
 }
 func (a *preview) openSettings(tab string) {
-	if a.Live != nil && a.Live.Loading["business-save"] {
+	if a.Live != nil && (a.Live.Loading["business-save"] || a.Live.Loading["model-services-save"]) {
 		return
 	}
 	requestedTab := tab
@@ -268,11 +277,18 @@ func (a *preview) closeSettings() {
 	if phoneClient {
 		a.closePairCamera()
 	}
-	if a.Live != nil && a.Live.Loading["business-save"] {
+	if a.Live != nil && (a.Live.Loading["business-save"] || a.Live.Loading["model-services-save"]) {
 		return
 	}
 	if a.Live != nil && a.Settings.Business.dirty() {
 		a.businessNavigate(a.closeSettings)
+		return
+	}
+	if a.Live != nil && a.Settings.ModelServicesLoaded && a.Settings.ModelServices != a.Settings.SavedModelServices {
+		a.requestConfirmation("放弃未保存的修改？", "当前模型服务设置尚未保存，关闭将丢弃这些修改。", func() {
+			a.Settings.ModelServices = a.Settings.SavedModelServices
+			a.closeSettings()
+		})
 		return
 	}
 	if a.Live != nil && a.Settings.Teams.dirty() {
@@ -354,7 +370,7 @@ func settingsPageMatches(p settingsPage, search string) bool {
 	}
 	return strings.Contains(text, search)
 }
-func (s *settingsState) host() demoHost       { return s.Hosts[min(s.Host, len(s.Hosts)-1)] }
+func (s *settingsState) host() demoHost { return s.Hosts[min(s.Host, len(s.Hosts)-1)] }
 
 // applyRemoteProviderSettings copies a GET/PUT /settings/provider response
 // into the 远程「模型连接」card's input state. The API key is never echoed:

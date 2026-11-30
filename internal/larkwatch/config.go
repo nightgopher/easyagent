@@ -19,6 +19,8 @@ type Config struct {
 	Interval time.Duration
 	// RunTimeout 是单轮巡查（含注入的一整个 agent 任务）的超时。
 	RunTimeout time.Duration
+	// TriageTimeout 限制读取设置及观察请求的总时长；零值默认 25 秒。
+	TriageTimeout time.Duration
 	// StateFile 保存每个会话的已处理消息位点；为空表示不落盘。
 	StateFile string
 	// ExcludeChats 是不巡查的 chat_id 集合（机器人会话恒排除，无需配置）。

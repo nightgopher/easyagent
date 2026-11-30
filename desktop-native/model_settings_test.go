@@ -65,6 +65,105 @@ func TestReplacementModelKeyRepairsUnreadableLegacyCredential(t *testing.T) {
 	}
 }
 
+func TestUnifiedModelSettingsNavigation(t *testing.T) {
+	a := alignmentPreview(t)
+	a.Settings.Open = true
+	a.Settings.Tab = "models"
+	a.Settings.Business.setEmbedding(nativeEmbeddingSettings{Endpoint: "https://example.test/embeddings", Model: "fixture"})
+	a.Settings.ModelServicesLoaded = true
+	tt := ui.NewTester(a.View, 1240, 820)
+	for _, label := range []string{"对话", "判断", "ASR 语音识别", "TTS 语音朗读", "Embedding 向量"} {
+		if _, ok := tt.Find(label); !ok {
+			t.Fatalf("missing model category %q", label)
+		}
+	}
+	click(t, tt, "判断")
+	if _, ok := tt.Find("允许观察选中会话的新消息"); !ok || a.Settings.ModelServices.Observe {
+		t.Fatal("observation must require explicit opt-in")
+	}
+	if !tt.HasText("开启观察后，选中会话的新消息内容将发送到所选判断模型服务（含其上游），用于分类；观察模式只记录判断，不会静默消息，也不会代替审批。关闭后不再发送。") {
+		t.Fatal("observation disclosure missing")
+	}
+	click(t, tt, "ASR 语音识别")
+	if _, ok := tt.Find("识别模型"); !ok {
+		t.Fatal("ASR settings missing")
+	}
+	click(t, tt, "TTS 语音朗读")
+	if !tt.HasText("当前设备暂不支持朗读。") {
+		t.Fatal("unsupported desktop TTS must be explicit")
+	}
+	click(t, tt, "Embedding 向量")
+	if _, ok := tt.Find("保存向量模型"); !ok {
+		t.Fatal("existing embedding form not shown")
+	}
+	a.Settings.Business.Embedding.APIKey = "unsaved"
+	click(t, tt, "对话")
+	if a.Live.Confirm == nil || a.Settings.ModelTab != "embedding" {
+		t.Fatal("switch must guard unsaved embedding settings")
+	}
+	a.Live.Confirm.Action()
+	a.Live.Confirm = nil
+	if a.Settings.ModelTab != "chat" || a.Settings.Business.Embedding.APIKey != "" {
+		t.Fatal("confirmed switch must discard embedding secret")
+	}
+}
+
+func TestModelServicesLoadSaveAndUnavailable(t *testing.T) {
+	requests := make(chan map[string]any, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/settings/model-services" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Method == http.MethodPut {
+			var payload map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+				t.Error(err)
+				return
+			}
+			requests <- payload
+		}
+		fmt.Fprint(w, `{"jev_model":"decision-fixture","jev_base_url":"https://example.test","jev_api_key_set":true,"asr_model":"asr-fixture","asr_api_key_set":true,"jev_observe_triage":false}`)
+	}))
+	defer srv.Close()
+	a := alignmentPreview(t)
+	client, err := newBackendClient(srv.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Live.Client = client
+	a.Settings.Open, a.Settings.Tab, a.Settings.ModelTab = true, "models", "decision"
+	a.loadModelServices()
+	waitNative(t, a, func() bool { return a.Settings.ModelServicesLoaded })
+	if a.Settings.ModelServices.JevModel != "decision-fixture" || !a.Settings.ModelServices.JevKeySet || a.Settings.ModelServices.Observe {
+		t.Fatal("incorrect loaded settings")
+	}
+	tt := ui.NewTester(a.View, 1240, 820)
+	click(t, tt, "允许观察选中会话的新消息")
+	tt.Frame()
+	click(t, tt, "保存模型服务")
+	waitNative(t, a, func() bool { return !a.Live.Loading["model-services-save"] && a.Settings.ModelServicesLoaded })
+	payload := <-requests
+	if payload["jev_observe_triage"] != true || payload["jev_api_key"] != "" || payload["asr_model"] != nil {
+		t.Fatalf("incorrect partial save: %#v", payload)
+	}
+	if a.Settings.ModelServices.JevAPIKey != "" {
+		t.Fatal("secret should not remain after save")
+	}
+
+	a.Settings.ModelServicesLoaded = false
+	a.Live.Client.URL = srv.URL + "/old"
+	a.loadModelServices()
+	waitNative(t, a, func() bool { return !a.Live.Loading["model-services-load"] })
+	tt.Frame()
+	if a.Settings.ModelServicesLoaded || a.Live.ResourceErrors["model-services-load"] == "" {
+		t.Fatal("unavailable API must not show editable configuration")
+	}
+	if _, ok := tt.Find("重新读取模型服务"); !ok {
+		t.Fatal("missing retry for unavailable API")
+	}
+}
+
 func TestGlobalModelSettingsLayoutAndEditing(t *testing.T) {
 	for _, width := range []int{900, 1240} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {

@@ -5,6 +5,19 @@ import (
 	"testing"
 )
 
+func TestEmbeddingConfigLoopbackHTTP(t *testing.T) {
+	ctx := context.Background()
+	s := New(t.TempDir())
+	config := EmbeddingConfig{Enabled: true, Endpoint: "http://127.0.0.1:4001/v1/embeddings", Model: "test", APIKey: "key"}
+	if err := s.SaveEmbeddingConfig(ctx, config); err != nil {
+		t.Fatal(err)
+	}
+	config.Endpoint = "http://example.com/v1/embeddings"
+	if err := s.SaveEmbeddingConfig(ctx, config); err == nil {
+		t.Fatal("remote HTTP endpoint accepted")
+	}
+}
+
 func TestEmbeddingConfigCredentialIsolation(t *testing.T) {
 	ctx := context.Background()
 	s := New(t.TempDir())

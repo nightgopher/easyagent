@@ -147,7 +147,70 @@ func TestASRPreservesFileConfiguration(t *testing.T) {
 	c.ASRBaseURL = "https://file.test/v1"
 	c.ASRModel = "file-model"
 	c.LoadFromEnv()
-	assert.Equal(t, "file-key", c.ASRAPIKey)
-	assert.Equal(t, "https://file.test/v1", c.ASRBaseURL)
-	assert.Equal(t, "file-model", c.ASRModel)
+	assert.Equal(t, "file-key", c.ModelServices.ASRAPIKey)
+	assert.Equal(t, "https://file.test/v1", c.ModelServices.ASRBaseURL)
+	assert.Equal(t, "file-model", c.ModelServices.ASRModel)
+}
+
+func TestModelServicesFollowAndPersistence(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	require.NoError(t, os.WriteFile(path, []byte(`{"unknown":{"keep":true},"model_services":{"future":"keep","asr_api_key":"old"}}`), 0600))
+	original := ModelServices{JevModel: "judge", JevObserveTriage: true}
+	require.NoError(t, SaveRuntimeOverrideModelServices(dir, original))
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), `"future": "keep"`)
+	assert.Contains(t, string(data), `"unknown"`)
+	assert.NotContains(t, string(data), `"old"`)
+	c := Config{OpenAIBaseURL: "https://one.test", OpenAIAPIKey: "one"}
+	c.LoadRuntimeOverrides(dir)
+	assert.Equal(t, original, c.ModelServices)
+	assert.Equal(t, "one", c.ResolvedModelServices().ASRAPIKey)
+	assert.Equal(t, "https://one.test", c.ResolvedModelServices().JevBaseURL)
+	c.OpenAIBaseURL, c.OpenAIAPIKey = "https://two.test", "two"
+	assert.Equal(t, "two", c.ResolvedModelServices().ASRAPIKey)
+	assert.Equal(t, "https://two.test", c.ResolvedModelServices().JevBaseURL)
+	assert.Equal(t, original, c.ModelServices)
+	c.SetModelServices(ModelServices{ASRAPIKey: "private", JevBaseURL: "https://other.test"})
+	assert.Empty(t, c.ResolvedModelServices().ASRBaseURL)
+	assert.Empty(t, c.ResolvedModelServices().JevAPIKey)
+}
+
+func TestRuntimeModelServicesPartialPairDoesNotBorrowEnvironment(t *testing.T) {
+	for _, field := range []string{`"asr_base_url":"https://saved.test"`, `"asr_api_key":"saved-key"`} {
+		t.Run(field, func(t *testing.T) {
+			dir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"model_services":{`+field+`}}`), 0600))
+			t.Setenv("ASR_API_KEY", "env-key")
+			t.Setenv("ASR_BASE_URL", "https://env.test")
+			t.Setenv("SILICONFLOW_API_KEY", "")
+			c := Default()
+			c.LoadFromEnv()
+			c.LoadRuntimeOverrides(dir)
+			if field == `"asr_base_url":"https://saved.test"` {
+				require.Equal(t, "https://saved.test", c.ModelServices.ASRBaseURL)
+				require.Empty(t, c.ModelServices.ASRAPIKey)
+			} else {
+				require.Empty(t, c.ModelServices.ASRBaseURL)
+				require.Equal(t, "saved-key", c.ModelServices.ASRAPIKey)
+			}
+		})
+	}
+}
+
+func TestASRYAMLAndEnvDoNotMixPairs(t *testing.T) {
+	for _, name := range []string{"ASR_API_KEY", "ASR_BASE_URL", "ASR_MODEL", "SILICONFLOW_API_KEY"} {
+		t.Setenv(name, "")
+	}
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("asr_api_key: yaml-key\nasr_base_url: https://yaml.test\nasr_model: yaml-model\n"), 0600))
+	c := Default()
+	require.NoError(t, c.LoadFromYAML(path))
+	assert.Equal(t, "yaml-key", c.ASRAPIKey)
+	t.Setenv("ASR_BASE_URL", "https://env.test")
+	c.LoadFromEnv()
+	assert.Empty(t, c.ASRAPIKey)
+	assert.Equal(t, "https://env.test", c.ASRBaseURL)
+	assert.Equal(t, "yaml-model", c.ASRModel)
 }

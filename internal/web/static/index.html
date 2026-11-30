@@ -156,6 +156,32 @@
           </div>
           <p id="provider-status" class="settings-notice" role="status" aria-live="polite"></p>
         </form>
+        <form id="model-services-form" class="settings-section" aria-labelledby="model-services-title">
+          <h2 id="model-services-title">语音识别与 Jev</h2>
+          <p class="settings-hint">密钥保存在服务端，不会回显；留空保留已保存密钥。更换接口地址会清除该服务的旧密钥，请在需要时同时输入新密钥。地址须使用 HTTPS，本机回环地址可使用 HTTP；不能包含用户名、密码、查询参数或片段。</p>
+          <fieldset id="model-services-fields" disabled>
+            <h3>语音识别（ASR）</h3>
+            <div class="mcp-editor-options">
+              <label for="asr-model">模型</label><input id="asr-model" class="settings-input" autocomplete="off" placeholder="使用默认模型">
+              <label for="asr-base-url">接口地址</label><input id="asr-base-url" class="settings-input" autocomplete="off" placeholder="使用默认地址">
+              <label for="asr-api-key">API 密钥</label><input id="asr-api-key" class="settings-input" type="password" autocomplete="new-password">
+              <label><input id="asr-clear-key" type="checkbox"> 清除已保存密钥</label>
+            </div>
+            <h3>Jev</h3>
+            <div class="mcp-editor-options">
+              <label for="jev-model">模型</label><input id="jev-model" class="settings-input" autocomplete="off" placeholder="使用默认模型">
+              <label for="jev-base-url">接口地址</label><input id="jev-base-url" class="settings-input" autocomplete="off" placeholder="使用默认地址">
+              <label for="jev-api-key">API 密钥</label><input id="jev-api-key" class="settings-input" type="password" autocomplete="new-password">
+              <label><input id="jev-clear-key" type="checkbox"> 清除已保存密钥</label>
+            </div>
+            <p class="settings-hint">观察分流默认关闭。开启后，观察到的消息内容会发送至配置的 Jev 上游服务进行判断；请确认该服务及其隐私政策适合处理这些内容。</p>
+            <label><input id="jev-observe-triage" type="checkbox"> 允许 Jev 观察消息并分流</label>
+            <div class="settings-actions"><button id="model-services-save" class="btn" type="submit">保存</button></div>
+          </fieldset>
+          <button id="model-services-refresh" type="button" class="btn btn-ghost">刷新模型服务</button>
+          <p id="model-services-status" class="settings-notice" role="status" aria-live="polite"></p>
+          <p class="settings-hint">向量模型请在桌面客户端的「记忆与知识 → 语义检索」设置；TTS（语音合成）在客户端设置。</p>
+        </form>
         <form id="tool-discovery-form" class="settings-section" aria-labelledby="tool-discovery-title">
           <div class="settings-heading settings-subheading"><div><h2 id="tool-discovery-title">工具加载</h2><p>保留基础工具，其他工具在需要时搜索并加载。保存到当前运行主机，下一次任务生效。</p></div></div>
           <div class="mcp-editor-options"><label for="tool-discovery-mode">加载方式</label><select id="tool-discovery-mode" class="settings-input" style="width:180px;max-width:100%" disabled><option value="">尚未读取</option><option value="off">完整加载</option><option value="local">按需加载</option></select><button id="tool-discovery-save" class="btn" disabled>保存</button><button id="tool-discovery-refresh" type="button" class="btn btn-ghost">刷新</button></div>

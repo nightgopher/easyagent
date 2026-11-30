@@ -454,6 +454,18 @@ func (a *preview) liveFeishuSettings(c *ui.Context) {
 		} else {
 			a.action(c, "关闭看门狗").OnClick(func() { a.toggleLarkWatch(false) })
 		}
+		a.heading(c, "判断观察记录（本机）")
+		a.note(c, "仅显示本机桌面托管看门狗的脱敏判断结果，不改变消息转发；记录仅在当前进程内存中滚动保留，不持久化到磁盘，停止或重启看门狗后清空。无记录不代表没有消息。")
+		a.action(c, "刷新观察记录").OnClick(func() { s.Notice = "已刷新本机观察记录。" })
+		observations := l.Core.LarkWatchObservations()
+		if len(observations) == 0 {
+			a.note(c, "暂无可显示的观察记录。")
+		}
+		for _, line := range observations {
+			a.note(c, line)
+		}
+	} else {
+		a.note(c, "判断观察记录仅可在托管看门狗的本机桌面查看，手机及远程主机不可在此查看。")
 	}
 	a.heading(c, "自建应用凭据"+a.dirtySuffix())
 	if managed && str(m["app_id"]) != "" {
@@ -656,6 +668,9 @@ func (a *preview) settingsFormDirty() bool {
 	if a.Settings.Teams.dirty() {
 		return true
 	}
+	if a.Settings.ModelServicesLoaded && a.Settings.ModelServices != a.Settings.SavedModelServices {
+		return true
+	}
 	s, l := &a.Settings, a.Live
 	switch s.Tab {
 	case "hooks":
@@ -704,6 +719,9 @@ func (a *preview) discardSettingsForms() {
 	s, l := &a.Settings, a.Live
 	s.Business.closeEditors()
 	s.Teams.closeEditors()
+	s.ModelServices = modelServicesForm{}
+	s.SavedModelServices = modelServicesForm{}
+	s.ModelServicesLoaded = false
 	if s.Tab == "hooks" {
 		s.HookDraft = s.HookSaved
 		s.HookFormOpen = false

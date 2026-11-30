@@ -115,6 +115,12 @@ func (a *preview) loadSettingsPage() {
 		a.refreshTeams()
 	case "models":
 		a.refreshModels()
+		if !phoneClient && s.ModelTab == "embedding" && !s.Business.EmbeddingLoaded {
+			a.operation("embedding-load", "GET", "/knowledge/embeddings", nil, func(v any) { s.Business.setEmbedding(v) })
+		}
+		if !phoneClient && (s.ModelTab == "decision" || s.ModelTab == "asr") && !s.ModelServicesLoaded {
+			a.loadModelServices()
+		}
 	case "usage":
 		a.resource("usage", "/usage/summary")
 	case "experiments":
@@ -222,14 +228,18 @@ func (a *preview) liveSettingsPage(c *ui.Context) {
 		a.toolDiscoverySettings(c)
 	case "general":
 		a.generalSettings(c)
-		a.note(c, "会话、草稿、主机和模型配置会保存到此原生应用的数据目录。模型 API Key 与主机密钥保存在 macOS 钥匙串；EasyCode 登录凭据保存在仅当前用户可访问的目录。")
+		a.note(c, "会话、草稿、主机和桌面对话模型配置保存在此原生应用的数据目录。桌面对话模型 API Key 与主机密钥保存在 macOS 钥匙串；判断和识别服务配置由运行主机保存。EasyCode 登录凭据保存在仅当前用户可访问的目录。")
 		a.action(c, "打开应用数据目录").AlignSelf(ui.Start).OnClick(func() { go mygo.Shell.OpenPath(l.Dir) })
 	case "appearance":
 		a.appearanceSettings(c)
 	case "speech":
 		a.speechSettings(c)
 	case "models":
-		a.liveModelSettings(c)
+		if phoneClient {
+			a.liveModelSettings(c)
+		} else {
+			a.unifiedModelSettings(c)
+		}
 	case "connections":
 		a.liveConnectionSettings(c)
 	case "usage":
@@ -247,6 +257,137 @@ func (a *preview) liveSettingsPage(c *ui.Context) {
 		a.liveFeishuSettings(c)
 	}
 }
+func (a *preview) unifiedModelSettings(c *ui.Context) {
+	s := &a.Settings
+	ui.Row(c).Gap(4).Wrap().Children(func() {
+		for _, tab := range []businessChoice{{"chat", "对话"}, {"decision", "判断"}, {"asr", "ASR 语音识别"}, {"tts", "TTS 语音朗读"}, {"embedding", "Embedding 向量"}} {
+			btn := a.action(c, tab.Label)
+			if s.ModelTab == tab.ID || s.ModelTab == "" && tab.ID == "chat" {
+				btn.Background(c.Theme().Accent.Alpha(.12)).TextColor(c.Theme().Accent)
+			}
+			btn.OnClick(func() {
+				if s.ModelTab == tab.ID || s.ModelTab == "" && tab.ID == "chat" {
+					return
+				}
+				if a.Live.Loading["model-services-save"] {
+					return
+				}
+				next := func() {
+					s.ModelTab = tab.ID
+					s.Notice, s.Error = "", ""
+					if tab.ID == "embedding" && !s.Business.EmbeddingLoaded {
+						a.operation("embedding-load", "GET", "/knowledge/embeddings", nil, func(v any) { s.Business.setEmbedding(v) })
+					}
+					if (tab.ID == "decision" || tab.ID == "asr") && !s.ModelServicesLoaded {
+						a.loadModelServices()
+					}
+				}
+				if s.ModelServicesLoaded && s.ModelServices != s.SavedModelServices {
+					a.requestConfirmation("放弃未保存的修改？", "当前模型服务设置尚未保存，切换将丢弃这些修改。", func() {
+						s.ModelServices = s.SavedModelServices
+						a.businessNavigate(next)
+					})
+				} else {
+					a.businessNavigate(next)
+				}
+			})
+		}
+	})
+	switch s.ModelTab {
+	case "decision", "asr":
+		a.modelServicesSettings(c, s.ModelTab)
+	case "tts":
+		a.note(c, "朗读由当前设备提供，不使用运行主机的模型配置。")
+		a.speechSettings(c)
+	case "embedding":
+		a.embeddingSettings(c)
+	default:
+		a.liveModelSettings(c)
+	}
+}
+
+func (a *preview) loadModelServices() {
+	a.operation("model-services-load", "GET", "/settings/model-services", nil, func(v any) {
+		m := object(v)
+		s := &a.Settings
+		s.ModelServices = modelServicesForm{
+			JevModel: str(m["jev_model"]), JevBaseURL: str(m["jev_base_url"]), JevKeySet: boolean(m["jev_api_key_set"]),
+			ASRModel: str(m["asr_model"]), ASRBaseURL: str(m["asr_base_url"]), ASRKeySet: boolean(m["asr_api_key_set"]),
+			Observe: boolean(m["jev_observe_triage"]),
+		}
+		s.SavedModelServices = s.ModelServices
+		s.ModelServicesLoaded = true
+	})
+}
+
+func (a *preview) modelServicesSettings(c *ui.Context, tab string) {
+	s, l := &a.Settings, a.Live
+	if tab == "decision" {
+		a.heading(c, "判断模型")
+		a.note(c, "开启观察后，选中会话的新消息内容将发送到所选判断模型服务（含其上游），用于分类；观察模式只记录判断，不会静默消息，也不会代替审批。关闭后不再发送。")
+	} else {
+		a.heading(c, "ASR 语音识别")
+		a.note(c, "语音输入由当前运行主机发送至所配置的识别服务。")
+	}
+	if !s.ModelServicesLoaded {
+		if errText := l.ResourceErrors["model-services-load"]; errText != "" {
+			a.note(c, "读取模型服务配置失败："+errText+"。请确认主机支持模型服务设置接口。")
+		} else if l.Loading["model-services-load"] {
+			a.note(c, "正在读取配置…")
+		} else {
+			a.note(c, "尚未读取模型服务配置。")
+		}
+		a.action(c, "重新读取模型服务").Disabled(l.Loading["model-services-load"]).OnClick(a.loadModelServices)
+		return
+	}
+	v := &s.ModelServices
+	busy := l.Loading["model-services-save"]
+	payload := map[string]any{}
+	if tab == "decision" {
+		a.input(c, "判断模型", &v.JevModel, "留空使用主机默认值", false).Disabled(busy)
+		a.input(c, "判断服务地址", &v.JevBaseURL, "留空使用主机默认值", false).Disabled(busy)
+		a.input(c, "判断服务密钥", &v.JevAPIKey, "留空保留已保存的密钥", true).Disabled(busy)
+		if v.JevKeySet {
+			a.note(c, "已保存判断服务密钥。")
+		}
+		ui.Checkbox(c, &v.Observe, "允许观察选中会话的新消息").Disabled(busy)
+		payload = map[string]any{"jev_model": v.JevModel, "jev_base_url": v.JevBaseURL, "jev_api_key": v.JevAPIKey, "jev_observe_triage": v.Observe}
+	} else {
+		a.input(c, "识别模型", &v.ASRModel, "留空使用主机默认值", false).Disabled(busy)
+		a.input(c, "识别服务地址", &v.ASRBaseURL, "留空使用主机默认值", false).Disabled(busy)
+		a.input(c, "识别服务密钥", &v.ASRAPIKey, "留空保留已保存的密钥", true).Disabled(busy)
+		if v.ASRKeySet {
+			a.note(c, "已保存识别服务密钥。")
+		}
+		payload = map[string]any{"asr_model": v.ASRModel, "asr_base_url": v.ASRBaseURL, "asr_api_key": v.ASRAPIKey}
+	}
+	a.note(c, "这里显示已保存的配置；环境变量可能覆盖配置，实际生效值以主机为准。更换服务地址会清除原地址保存的密钥，请同时填写新密钥。")
+	ui.Row(c).Gap(8).Wrap().Children(func() {
+		a.primary(c, "保存模型服务").Disabled(busy).OnClick(func() { a.saveModelServices(payload) })
+		if tab == "decision" && v.JevKeySet || tab == "asr" && v.ASRKeySet {
+			a.action(c, "清除已保存密钥").Disabled(busy || s.ModelServices != s.SavedModelServices).OnClick(func() {
+				a.requestConfirmation("清除已保存密钥？", "此操作会清除主机上保存的密钥；环境变量中的密钥不受影响。", func() {
+					key := "clear_jev_api_key"
+					if tab == "asr" {
+						key = "clear_asr_api_key"
+					}
+					a.saveModelServices(map[string]any{key: true})
+				})
+			})
+		}
+	})
+}
+
+func (a *preview) saveModelServices(payload map[string]any) {
+	a.operation("model-services-save", "PUT", "/settings/model-services", payload, func(v any) {
+		a.Settings.ModelServicesLoaded = false
+		a.Settings.ModelServices = modelServicesForm{}
+		a.Settings.SavedModelServices = modelServicesForm{}
+		a.Settings.message("模型服务配置已保存，正在重新读取。")
+		a.loadModelServices()
+	})
+}
+
 func (a *preview) liveModelSettings(c *ui.Context) {
 	s := &a.Settings
 	l := a.Live
@@ -932,6 +1073,17 @@ func (a *preview) liveConnectionSettings(c *ui.Context) {
 }
 func (a *preview) selectLiveHost(index int) {
 	l := a.Live
+	if l.Loading["model-services-save"] {
+		l.Error = "正在保存配置，请稍后切换主机"
+		return
+	}
+	if a.Settings.ModelServicesLoaded && a.Settings.ModelServices != a.Settings.SavedModelServices {
+		a.requestConfirmation("放弃未保存的修改？", "切换主机将丢弃未保存的模型服务设置。", func() {
+			a.Settings.ModelServices = a.Settings.SavedModelServices
+			a.selectLiveHost(index)
+		})
+		return
+	}
 	if a.Settings.Business.dirty() {
 		a.businessNavigate(func() { a.selectLiveHost(index) })
 		return
@@ -962,6 +1114,9 @@ func (a *preview) selectLiveHost(index int) {
 	l.EditQueueOwner = nil
 	a.Settings.APIKey = ""
 	a.Settings.Business = businessSettingsState{}
+	a.Settings.ModelServices = modelServicesForm{}
+	a.Settings.SavedModelServices = modelServicesForm{}
+	a.Settings.ModelServicesLoaded = false
 	a.Settings.feishuForm = feishuForm{}
 	a.Settings.mcpForm = mcpForm{Workspace: l.workspace()}
 	a.Live.SavedMCPForm = a.Settings.mcpForm

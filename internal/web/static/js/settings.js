@@ -3,11 +3,12 @@ import { copyText } from './clipboard.js';
 import { ToolDiscoverySettings } from './tool-discovery.js';
 import { PermissionSettings } from './permission-settings.js';
 import { BuiltinToolSettings } from './builtin-tools.js';
-import { ProviderSettings } from './provider-settings.js';
+import { ProviderSettings, ModelServicesSettings } from './provider-settings.js';
 
 export class SettingsPage {
   constructor() {
     this.providerConnection = new ProviderSettings();
+    this.modelServices = new ModelServicesSettings();
     this.toolDiscovery = new ToolDiscoverySettings();
     this.permissions = new PermissionSettings();
     this.builtinTools = new BuiltinToolSettings();
@@ -61,6 +62,7 @@ export class SettingsPage {
   }
   async activate() {
     void this.providerConnection.update();
+    void this.modelServices.update();
     void this.toolDiscovery.update();
     void this.permissions.update();
     void this.builtinTools.update();
@@ -92,5 +94,5 @@ export class SettingsPage {
     } catch (error) { this.message(error.message, true); }
     finally { button.disabled = false; }
   }
-  deactivate() { this.hidePairing(); this.secret.value = ''; this.providerConnection.apiKey.value = ''; }
+  deactivate() { this.hidePairing(); this.secret.value = ''; this.providerConnection.apiKey.value = ''; this.modelServices.clearSecrets(); }
 }

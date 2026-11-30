@@ -385,6 +385,13 @@ func (a *App) SetProviderConnection(provider, baseURL, apiKey, model string) (co
 	default:
 		return config.Config{}, fmt.Errorf("unknown provider %q (supported: openai, anthropic)", provider)
 	}
+	currentURL := a.cfg.OpenAIBaseURL
+	if provider == "anthropic" {
+		currentURL = a.cfg.AnthropicBaseURL
+	}
+	if baseURL != "" && strings.TrimSuffix(baseURL, "/") != strings.TrimSuffix(currentURL, "/") && apiKey == "" {
+		return config.Config{}, fmt.Errorf("changing the provider endpoint requires its API key")
+	}
 	thinking := providers.ThinkingOptions{Mode: a.cfg.ThinkingMode, BudgetTokens: a.cfg.ThinkingBudget, Effort: a.cfg.ReasoningEffort}
 	if err := thinking.Validate(provider); err != nil {
 		return config.Config{}, err
@@ -419,14 +426,48 @@ func (a *App) SetProviderConnection(provider, baseURL, apiKey, model string) (co
 		}
 		a.registry.Register(providers.NewAnthropicProvider(a.cfg.AnthropicAPIKey, a.cfg.AnthropicBaseURL, thinking))
 	}
-	if err := config.SaveRuntimeOverrideProviderConnection(a.cfg.DataDir, provider, baseURL, apiKey); err != nil {
-		return config.Config{}, err
+	if apiKey != "" {
+		savedURL := a.cfg.OpenAIBaseURL
+		if provider == "anthropic" {
+			savedURL = a.cfg.AnthropicBaseURL
+		}
+		if err := config.SaveRuntimeOverrideProviderConnection(a.cfg.DataDir, provider, savedURL, apiKey); err != nil {
+			return config.Config{}, err
+		}
 	}
 	if model != "" {
 		if err := config.SaveRuntimeOverrideDefaultModel(a.cfg.DataDir, provider, model); err != nil {
 			return config.Config{}, err
 		}
 	}
+	return a.cfg, nil
+}
+
+// SetModelServices replaces the non-chat model services (ASR, Jev, embedding)
+// with the given settings and persists them. Callers read the current values
+// first and send the whole set back, so an untouched service keeps its values
+// and only the edited field changes. The save happens before the live config
+// is swapped: a failed write leaves the running settings as they were.
+func (a *App) SetModelServices(svc config.ModelServices) (config.Config, error) {
+	return a.UpdateModelServices(func(current *config.ModelServices) error {
+		*current = svc
+		return nil
+	})
+}
+
+// UpdateModelServices merges changes under the configuration lock. Failed
+// validation or persistence leaves both live and saved settings unchanged.
+func (a *App) UpdateModelServices(update func(*config.ModelServices) error) (config.Config, error) {
+	a.cfgMu.Lock()
+	defer a.cfgMu.Unlock()
+	svc := a.cfg.ModelServices
+	if err := update(&svc); err != nil {
+		return config.Config{}, err
+	}
+	if err := config.SaveRuntimeOverrideModelServicesChanges(a.cfg.DataDir, a.cfg.ModelServices, svc); err != nil {
+		return config.Config{}, err
+	}
+	a.cfg.SetModelServices(svc)
 	return a.cfg, nil
 }
 
@@ -446,11 +487,21 @@ func (a *App) ApplyCLIDefaultModel(provider, model string) {
 	}
 }
 
-// Config returns a snapshot of the current configuration.
+// ModelServices returns the raw settings, preserving follow mode for editing.
+func (a *App) ModelServices() config.ModelServices {
+	a.cfgMu.Lock()
+	defer a.cfgMu.Unlock()
+	return a.cfg.ModelServices
+}
+
+// Config returns a snapshot of the current configuration with resolved services.
 func (a *App) Config() config.Config {
 	a.cfgMu.Lock()
 	defer a.cfgMu.Unlock()
-	return a.cfg
+	cfg := a.cfg
+	cfg.ModelServices = cfg.ResolvedModelServices()
+	cfg.ASRAPIKey, cfg.ASRBaseURL, cfg.ASRModel = cfg.ModelServices.ASRAPIKey, cfg.ModelServices.ASRBaseURL, cfg.ModelServices.ASRModel
+	return cfg
 }
 
 // GlobalSkillDirs lists the project-independent directories sessions load skills from, in

@@ -18,6 +18,7 @@ import (
 	"github.com/nightgopher/easyagent/internal/web"
 	"github.com/nightgopher/easyagent/sdk/agent"
 	"github.com/nightgopher/easyagent/sdk/ai"
+	"github.com/nightgopher/easyagent/sdk/config"
 	"github.com/nightgopher/easyagent/sdk/runtime"
 	"github.com/nightgopher/easyagent/sdk/slashcmd"
 )
@@ -214,6 +215,8 @@ func (s *Server) Handler() http.Handler {
 	restMux.HandleFunc("POST /settings/permissions", s.setPermissionSettings)
 	restMux.HandleFunc("GET /settings/provider", s.getProviderSettings)
 	restMux.HandleFunc("PUT /settings/provider", s.updateProviderSettings)
+	restMux.HandleFunc("GET /settings/model-services", s.modelServicesSettings)
+	restMux.HandleFunc("PUT /settings/model-services", s.modelServicesSettings)
 	restMux.HandleFunc("GET /sessions/{id}/run", s.getRun)
 	restMux.HandleFunc("POST /sessions/{id}/run/cancel", s.cancelRunHTTP)
 	restMux.HandleFunc("POST /sessions/{id}/run/continue", s.continueRunHTTP)
@@ -302,6 +305,7 @@ func (s *Server) Handler() http.Handler {
 
 	s.registerFeishuSettings(restMux)
 	restMux.HandleFunc("POST /feishu/relay", s.feishuRelay)
+	restMux.HandleFunc("POST /triage", s.handleTriage)
 	s.registerMCPRoutes(restMux)
 
 	// Skill marketplace endpoints (no-op when disabled)
@@ -318,7 +322,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerDynamicWorkflowRoutes(restMux)
 
 	// ASR (speech-to-text) endpoint
-	NewASRHandler(s.app.Config()).Register(restMux)
+	NewASRHandler(func() config.ModelServices { return s.app.Config().ModelServices }).Register(restMux)
 
 	// OpenAI 兼容接口（如 xiaozhi-server 语音后端）
 	s.registerOpenAIRoutes(restMux)
@@ -381,6 +385,7 @@ func (s *Server) Handler() http.Handler {
 	topMux.Handle("/profile", restHandler)
 	topMux.Handle("/settings/", restHandler)
 	topMux.Handle("/feishu/relay", restHandler)
+	topMux.Handle("/triage", restHandler)
 	topMux.Handle("/asr/", restHandler)
 	topMux.Handle("/v1/", restHandler)
 

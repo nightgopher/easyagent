@@ -24,6 +24,17 @@ func TestEmbedValidatesAndReorders(t *testing.T) {
 	}
 }
 
+func TestEmbedAllowsLoopbackHTTP(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"data":[{"index":0,"embedding":[1,2]}]}`)
+	}))
+	defer server.Close()
+	client := Client{Endpoint: server.URL, Model: "test"}
+	if _, err := client.Embed(context.Background(), []string{"sample"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestEmbedRejectsRedirectAndMalformedResponse(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/redirect" {

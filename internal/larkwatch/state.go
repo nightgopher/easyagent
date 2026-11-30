@@ -121,7 +121,7 @@ func (w *Watch) coreID() string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (w *Watch) deliverPending(ctx context.Context) error {
+func (w *Watch) deliverPending(ctx, observeCtx context.Context) error {
 	p := w.state.Pending
 	if w.acceptedStatus == "" {
 		// Persist before any admission attempt, including after a failed disk write.
@@ -166,6 +166,10 @@ func (w *Watch) deliverPending(ctx context.Context) error {
 	w.pendingSaved = false
 	if w.DeliveryStatus != nil {
 		w.DeliveryStatus("clear")
+	}
+	if items := w.pendingObservation; len(items) != 0 {
+		w.pendingObservation = nil
+		w.scheduleObservation(observeCtx, items)
 	}
 	return nil
 }
