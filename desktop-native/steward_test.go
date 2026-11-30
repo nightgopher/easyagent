@@ -238,7 +238,8 @@ func TestPhoneStewardGuardsUnsavedSettingsAndOffline(t *testing.T) {
 	defer a.closeLive()
 	a.Settings.Open = true
 	a.Settings.Tab = "hooks"
-	a.Settings.HookFormOpen = true
+	a.editHook(-1)
+	a.Settings.HookCommand = "/test/check"
 	a.Live.Connected = true
 	a.openPhoneSteward()
 	if a.Live.Confirm == nil || !a.Settings.Open || !a.Settings.HookFormOpen {
