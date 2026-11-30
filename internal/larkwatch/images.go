@@ -127,7 +127,7 @@ func (l *Lark) downloadImage(ctx context.Context, ref pendingImage, limit int) (
 	if !st.Mode().IsRegular() || st.Size() <= 0 || st.Size() > int64(limit) {
 		return nil, "", nil
 	}
-	f, err := os.Open(path)
+	f, err := os.OpenInRoot(dir, name)
 	if err != nil {
 		return nil, "", err
 	}

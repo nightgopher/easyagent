@@ -186,13 +186,17 @@ func (s *Server) buildChannelPromptMessage(sess *runtime.AgentSession, prompt st
 		if err != nil || !fi.Mode().IsRegular() {
 			return fmt.Errorf("reference is not a readable regular file: %s", label)
 		}
-		var file *os.File
-		if watchImages {
-			// root is the verified per-upload directory, not the whole workspace.
-			file, err = os.OpenInRoot(root, label)
-		} else {
-			file, err = os.Open(safe)
+		// Open relative to the verified root, including for ordinary workspace files.
+		// Watch image roots are restricted further to a single upload directory.
+		realRoot, err := securePath(root, ".")
+		if err != nil {
+			return err
 		}
+		rel, err := filepath.Rel(realRoot, safe)
+		if err != nil {
+			return err
+		}
+		file, err := os.OpenInRoot(realRoot, rel)
 		if err != nil {
 			return err
 		}

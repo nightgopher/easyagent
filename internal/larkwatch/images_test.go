@@ -233,7 +233,7 @@ func TestImageCapabilitiesGatePrivacyAndRetry(t *testing.T) {
 func TestImageRequestsRefuseRedirects(t *testing.T) {
 	receiver := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("redirect disclosed private request") }))
 	defer receiver.Close()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, receiver.URL, 307) }))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, receiver.URL, http.StatusTemporaryRedirect) }))
 	defer server.Close()
 	i := Injector{BaseURL: server.URL, APIKey: "key"}
 	ok, e := i.imageInputs(context.Background(), testSession)
