@@ -8,6 +8,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 class HostConnections(
     private val settings: SettingsStore,
     private val onAlert: ((AgentClient, Alert) -> Unit)? = null,
+    // 本机运行（内嵌核心）的内置主机由 App 注入；用户主机列表不落盘，随 LocalCore 状态出现/消失。
+    private val localHost: () -> HostConfig? = { null },
 ) {
     private val clients = LinkedHashMap<String, AgentClient>()
     // Coil resolves image transports on worker threads. Publish a complete,
@@ -41,6 +43,9 @@ class HostConnections(
         update(settings.load())
     }
 
+    /** 重新读取设置并刷新连接；本机主机启停后调用，注入/移除内置主机。 */
+    fun refresh() = update(settings.load())
+
     fun resume() {
         clients.values.forEach { it.resume() }
     }
@@ -53,16 +58,18 @@ class HostConnections(
     }
 
     private fun update(next: HostSettings) {
+        // 用户主机之后追加内置本机主机（若可用），一并参与连接与选择。
+        val hosts = localHost()?.let { local -> next.hosts.filter { it.id != local.id } + local } ?: next.hosts
         val iterator = clients.iterator()
         while (iterator.hasNext()) {
             val (id, client) = iterator.next()
-            val host = next.hosts.firstOrNull { it.id == id }
+            val host = hosts.firstOrNull { it.id == id }
             if (host == null || host.url != client.config.url || host.token != client.config.token || host.relay != client.config.relay) {
                 client.shutdown()
                 iterator.remove()
             }
         }
-        for (host in next.hosts) {
+        for (host in hosts) {
             // 解密失败的配置仍可编辑/删除，但绝不降级为无令牌请求。
             if (host.token != null && !clients.containsKey(host.id)) {
                 clients[host.id] = AgentClient(host, settings).also {
@@ -71,8 +78,8 @@ class HostConnections(
                 }
             }
         }
-        imageClients = next.hosts.mapNotNull { clients[it.id] }
-        mutableState.value = next
+        imageClients = hosts.mapNotNull { clients[it.id] }
+        mutableState.value = next.copy(hosts = hosts)
         mutableClient.value = clients[next.activeId]
     }
 

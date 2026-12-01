@@ -6,6 +6,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.security.KeyStore
+import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -13,6 +14,9 @@ import javax.crypto.spec.GCMParameterSpec
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import java.util.UUID
+
+/** 内嵌核心（本机运行）的保留主机 id；用户主机的 id 一律是随机 UUID。 */
+const val LOCAL_HOST_ID = "local"
 
 data class HostConfig(
     val url: String,
@@ -53,10 +57,14 @@ class SettingsStore internal constructor(private val prefs: SharedPreferences, p
             HostConfig(it.url, token, it.id, it.name, it.relay)
         }
         val selected = prefs.getString(KEY_ACTIVE, null)
-        return HostSettings(hosts, selected?.takeIf { id -> hosts.any { it.id == id } } ?: hosts.firstOrNull()?.id)
+        return HostSettings(
+            hosts,
+            selected?.takeIf { id -> id == LOCAL_HOST_ID || hosts.any { it.id == id } } ?: hosts.firstOrNull()?.id,
+        )
     }
 
     fun save(config: HostConfig) {
+        require(config.id != LOCAL_HOST_ID) { "本机主机为内置入口，不能手工添加" }
         val hosts = records().toMutableList()
         val url = ApiClient.normalize(config.url)
         require(hosts.none { it.id != config.id && it.url == url }) { "此地址已保存，请编辑已有主机" }
@@ -71,7 +79,7 @@ class SettingsStore internal constructor(private val prefs: SharedPreferences, p
     }
 
     fun select(id: String) {
-        require(records().any { it.id == id }) { "主机连接不存在" }
+        require(records().any { it.id == id } || id == LOCAL_HOST_ID) { "主机连接不存在" }
         commit(prefs.edit().putString(KEY_ACTIVE, id))
     }
 
@@ -88,6 +96,63 @@ class SettingsStore internal constructor(private val prefs: SharedPreferences, p
     var keepAlive: Boolean
         get() = prefs.getBoolean(KEY_KEEP_ALIVE, true)
         set(value) { prefs.edit().putBoolean(KEY_KEEP_ALIVE, value).apply() }
+
+    // ---- 本机运行（内嵌 Go 核心）----
+
+    /** 本机运行总开关；关闭后不注入内置主机，也不为内核保活前台服务。 */
+    var localEnabled: Boolean
+        get() = prefs.getBoolean(KEY_LOCAL_ENABLED, false)
+        set(value) { prefs.edit().putBoolean(KEY_LOCAL_ENABLED, value).apply() }
+
+    /** 内嵌核心监听端口；默认 18080，被占用时由 LocalCore 顺延并持久化，跨重启稳定。 */
+    var localPort: Int
+        get() = prefs.getInt(KEY_LOCAL_PORT, LocalCore.DEFAULT_PORT)
+        set(value) { prefs.edit().putInt(KEY_LOCAL_PORT, value).apply() }
+
+    /** 当前持久化的本机令牌；从未生成过时为 null。 */
+    fun localToken(): String? = prefs.getString(KEY_LOCAL_TOKEN, null)?.let(cipher::decrypt)
+
+    /** 取本机 Bearer 令牌，首次调用生成并加密落盘；此后跨重启稳定（AgentClient.storageIdentity 依赖它不变）。 */
+    fun ensureLocalToken(): String {
+        localToken()?.let { return it }
+        val random = ByteArray(32)
+        SecureRandom().nextBytes(random)
+        val token = random.joinToString("") { "%02x".format(it) }
+        val encrypted = cipher.encrypt(token)
+        check(cipher.decrypt(encrypted) == token) { "无法保存本机服务令牌，请重试" }
+        prefs.edit().putString(KEY_LOCAL_TOKEN, encrypted).commit()
+        return token
+    }
+
+    /** 本机模型提供方：anthropic / openai / deepv（codex 需要桌面 OAuth，手机端不提供）。 */
+    var localProvider: String
+        get() = prefs.getString(KEY_LOCAL_PROVIDER, "").orEmpty()
+        set(value) { prefs.edit().putString(KEY_LOCAL_PROVIDER, value).apply() }
+
+    fun localApiKey(): String? = prefs.getString(KEY_LOCAL_API_KEY, null)?.let(cipher::decrypt)
+
+    fun setLocalApiKey(value: String) {
+        if (value.isBlank()) {
+            prefs.edit().remove(KEY_LOCAL_API_KEY).commit()
+            return
+        }
+        val encrypted = cipher.encrypt(value)
+        check(cipher.decrypt(encrypted) == value) { "无法保存 API Key，请重试" }
+        prefs.edit().putString(KEY_LOCAL_API_KEY, encrypted).commit()
+    }
+
+    /** 可选的自定义网关地址；空串走 Provider 默认端点。 */
+    var localBaseUrl: String
+        get() = prefs.getString(KEY_LOCAL_BASE_URL, "").orEmpty()
+        set(value) { prefs.edit().putString(KEY_LOCAL_BASE_URL, value.trim()).apply() }
+
+    /** 模型名；空串时由核心按 Provider 默认目录解析。 */
+    var localModel: String
+        get() = prefs.getString(KEY_LOCAL_MODEL, "").orEmpty()
+        set(value) { prefs.edit().putString(KEY_LOCAL_MODEL, value.trim()).apply() }
+
+    /** 模型三要素齐了才能启动内嵌核心（serve 模式缺 provider 会直接启动失败）。 */
+    fun localConfigured(): Boolean = localProvider.isNotBlank() && !localApiKey().isNullOrBlank() && localModel.isNotBlank()
 
     override fun load(hostId: String, sessionId: String): String = prefs.getString(draftKey(hostId, sessionId), null).orEmpty()
 
@@ -128,6 +193,13 @@ class SettingsStore internal constructor(private val prefs: SharedPreferences, p
         const val KEY_URL = "url"
         const val KEY_TOKEN = "token"
         const val KEY_KEEP_ALIVE = "keep-alive"
+        const val KEY_LOCAL_ENABLED = "local:enabled"
+        const val KEY_LOCAL_PORT = "local:port"
+        const val KEY_LOCAL_TOKEN = "local:token"
+        const val KEY_LOCAL_PROVIDER = "local:provider"
+        const val KEY_LOCAL_API_KEY = "local:api-key"
+        const val KEY_LOCAL_BASE_URL = "local:base-url"
+        const val KEY_LOCAL_MODEL = "local:model"
     }
 }
 

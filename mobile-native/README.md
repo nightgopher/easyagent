@@ -4,6 +4,14 @@ EasyAgent 的 Android 原生客户端（Kotlin + Jetpack Compose，无 WebView�
 
 桌面主宿主 MyGo（`desktop-native/`）当前只支持 macOS/Windows/Linux 桌面与浏览器，没有 Android 目标，因此手机端不与桌面端共用 UI 框架；两者共享的是同一套协议语义（`desktop-native/backend.go` 的连接模型与 `projection.go` 的信封投影，本目录 `backend/` 包下为等价移植并带 JVM 单元测试）。
 
+## 本机运行（内嵌 Go 核心）
+
+除了连接远程主机，APK 还内置完整的 Go 核心（`cmd/easyagent serve`，交叉编译为 `jniLibs/arm64-v8a/libeasyagent-core.so`，由 `KeepAliveService` 保活的进程从 `nativeLibraryDir` 启动）：无需电脑即可在手机上运行 Agent，模型 API Key 直接保存在本机（Keystore 加密）。内核监听 `127.0.0.1` 并强制 Bearer 令牌；"本机"在主机列表中是一个内置条目（固定 id `local`，端口与令牌跨重启稳定），复用全部远程协议的会话、审批与通知链路。环境配方与桌面 `local_backend.go` 一致，另加 `EA_DISABLE_UPDATER=1`（自升级禁用，升级走 APK 应用内更新）。
+
+- 仅 arm64 设备可用：Go 的 android/amd64 必须 cgo 外链，x86_64 与 v7a 设备无内核，本机入口自动降级为不可用（APK 保持 universal，远程模式不受影响）。
+- M1 范围：文件工具限定在应用私有 workspace，bash/终端/MCP/skills 关闭；语音转写依赖主机的 `/asr/transcribe`，本机模式暂不可用（后续接端侧识别）。
+- 工具注入点：`backend/LocalCore.kt`（进程控制）、`SettingsStore` 的 `local:*` 配置区、`ui/LocalSettingsScreen`（模型配置）。
+
 ## 功能
 
 - 运行主机配置：可命名并保存多个服务地址 + 服务令牌（`EA_SERVER_API_KEY`，未设置时使用 `EA_API_KEY`），支持测试、编辑和移除；令牌按主机经 Android Keystore AES-GCM 加密落盘。
