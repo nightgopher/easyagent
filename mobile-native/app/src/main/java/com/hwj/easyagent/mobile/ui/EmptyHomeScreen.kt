@@ -28,7 +28,13 @@ import androidx.compose.ui.unit.dp
 /** The session home still has a useful destination before a host is paired. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EmptyHomeScreen(hasSavedHosts: Boolean, onConnect: () -> Unit, onUpdates: () -> Unit) {
+fun EmptyHomeScreen(
+    hasSavedHosts: Boolean,
+    localSupported: Boolean,
+    onConnect: () -> Unit,
+    onLocal: () -> Unit,
+    onUpdates: () -> Unit,
+) {
     Scaffold(
         topBar = {
             TopAppBar(
@@ -46,11 +52,15 @@ fun EmptyHomeScreen(hasSavedHosts: Boolean, onConnect: () -> Unit, onUpdates: ()
                 Icon(Icons.Filled.Computer, contentDescription = null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
                 Text(if (hasSavedHosts) "连接需要修复" else "还没有连接电脑", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
                 Text(
-                    if (hasSavedHosts) "当前电脑的凭据无法读取，请在主机管理中重新配对或编辑连接。" else "连接电脑后，可以在手机查看会话、发送消息和处理审批。",
+                    if (hasSavedHosts) "当前电脑的凭据无法读取，请在主机管理中重新配对或编辑连接。"
+                    else "连接电脑后，可以在手机查看会话、发送消息和处理审批；也可以直接在本机运行 Agent。",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium,
                     textAlign = TextAlign.Center,
                 )
+                if (localSupported) {
+                    Button(onClick = onLocal) { Text(if (hasSavedHosts) "重新启用本机运行" else "本机运行（无需电脑）") }
+                }
                 Button(onClick = onConnect) { Text(if (hasSavedHosts) "管理运行主机" else "连接电脑") }
             }
         }

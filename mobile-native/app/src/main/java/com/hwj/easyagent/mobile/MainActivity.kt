@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -31,13 +32,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hwj.easyagent.mobile.ui.ChatScreen
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.hwj.easyagent.mobile.ui.CommandScreen
 import com.hwj.easyagent.mobile.ui.ConnectionScreen
 import com.hwj.easyagent.mobile.ui.EasyAgentTheme
 import com.hwj.easyagent.mobile.ui.EmptyHomeScreen
 import com.hwj.easyagent.mobile.ui.HostsScreen
+import com.hwj.easyagent.mobile.ui.LocalSettingsScreen
 import com.hwj.easyagent.mobile.ui.SessionsScreen
 import com.hwj.easyagent.mobile.ui.UpdateDialog
+import com.hwj.easyagent.mobile.backend.LOCAL_HOST_ID
 import com.hwj.easyagent.mobile.updates.updateInstallIntent
 
 class MainActivity : ComponentActivity() {
@@ -107,22 +112,45 @@ private fun Root(app: EasyAgentApp, onInstall: () -> Unit) {
     val connections = app.connections
     val current by connections.client.collectAsStateWithLifecycle()
     val state by connections.state.collectAsStateWithLifecycle()
+    val localState by app.local.state.collectAsStateWithLifecycle()
     var editing by rememberSaveable { mutableStateOf(false) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var managing by rememberSaveable { mutableStateOf(false) }
+    var localSettings by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val shareError by app.shareError.collectAsStateWithLifecycle()
     LaunchedEffect(shareError) { shareError?.let { error = it; app.shareError.value = null } }
     val shares by app.shares.collectAsStateWithLifecycle()
     var dismissedShares by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val pendingOpen by app.pendingOpen.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
 
     fun select(id: String) {
         try {
+            if (id == LOCAL_HOST_ID) app.local.start() // 未启动时先拉起内核；已运行则幂等
             connections.select(id)
+            connections.refresh() // 本机主机随启停注入/移除
             managing = false
+            syncKeepAlive(context)
         } catch (_: Exception) {
             error = "无法切换运行主机，请重试"
+        }
+    }
+
+    /** 启用本机运行：未配置模型时先去设置页；配置齐了就启动内核并切过去。 */
+    fun toggleLocal(enabled: Boolean) {
+        app.settings.localEnabled = enabled
+        if (enabled) {
+            if (!app.local.configured()) {
+                localSettings = true
+            } else {
+                app.local.start()
+                select(LOCAL_HOST_ID)
+            }
+        } else {
+            app.local.stop()
+            connections.refresh()
+            syncKeepAlive(context)
         }
     }
 
@@ -133,6 +161,28 @@ private fun Root(app: EasyAgentApp, onInstall: () -> Unit) {
     }
 
     when {
+        localSettings -> LocalSettingsScreen(
+            settings = app.settings,
+            state = localState,
+            onBack = { localSettings = false },
+            onApply = {
+                if (app.settings.localEnabled) {
+                    // 等旧内核优雅退出后再拉新进程，端口冲突交给 pickPort 兜底。
+                    scope.launch {
+                        app.local.stop()
+                        delay(600)
+                        app.local.start()
+                        select(LOCAL_HOST_ID)
+                    }
+                }
+                localSettings = false
+            },
+            onStop = {
+                app.local.stop()
+                connections.refresh()
+                syncKeepAlive(context)
+            },
+        )
         editing -> key(editingId) {
             ConnectionScreen(
                 initial = state.hosts.firstOrNull { it.id == editingId },
@@ -148,9 +198,16 @@ private fun Root(app: EasyAgentApp, onInstall: () -> Unit) {
         }
         state.hosts.isEmpty() || (!managing && current == null) -> EmptyHomeScreen(
             hasSavedHosts = state.hosts.isNotEmpty(),
+            localSupported = app.local.available(),
             onConnect = {
                 if (state.hosts.isEmpty()) { editingId = null; editing = true }
                 else managing = true
+            },
+            onLocal = {
+                if (app.settings.localEnabled) {
+                    if (app.local.configured()) { app.local.start(); select(LOCAL_HOST_ID) }
+                    else localSettings = true
+                } else toggleLocal(true)
             },
             onUpdates = app.updater::open,
         )
@@ -162,6 +219,11 @@ private fun Root(app: EasyAgentApp, onInstall: () -> Unit) {
             onEdit = { editingId = it.id; editing = true },
             onSelect = ::select,
             onUpdates = app.updater::open,
+            localState = localState,
+            localSupported = app.local.available(),
+            localEnabled = app.settings.localEnabled,
+            onLocalToggle = ::toggleLocal,
+            onLocalSettings = { localSettings = true },
         )
         else -> key(current) {
             val client = requireNotNull(current)

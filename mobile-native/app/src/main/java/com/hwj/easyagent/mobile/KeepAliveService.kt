@@ -64,10 +64,12 @@ class KeepAliveService : Service() {
     }
 }
 
-/** 按「开关开启且已配置主机」启停前台服务；应在前台状态调用，避开后台启动 FGS 的系统限制。 */
+/** 按「开关开启且已配置主机」或「本机运行启用」启停前台服务；应在前台状态调用，避开后台启动 FGS 的系统限制。 */
 fun syncKeepAlive(context: Context) {
     val app = context.applicationContext as EasyAgentApp
-    val want = app.settings.keepAlive && app.connections.state.value.hosts.isNotEmpty()
+    // 本机模式下核心进程随宿主进程生死，前台服务是它在后台存活的唯一保障。
+    val localOn = app.settings.localEnabled && app.local.available()
+    val want = (app.settings.keepAlive && app.connections.state.value.hosts.isNotEmpty()) || localOn
     if (want && !KeepAliveService.started) {
         ContextCompat.startForegroundService(context, Intent(context, KeepAliveService::class.java))
     } else if (!want && KeepAliveService.started) {

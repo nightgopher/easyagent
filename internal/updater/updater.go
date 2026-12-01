@@ -67,6 +67,11 @@ func New(currentVersion string) *Updater {
 
 // Check 查询最新 Release 并与当前版本比较。
 func (u *Updater) Check(ctx context.Context) (Status, error) {
+	// 嵌入形态（Android APK 内嵌核心）禁用自升级：二进制位于只读的
+	// nativeLibraryDir，替换既不可能也不该发生；升级由 APK 应用内更新负责。
+	if os.Getenv("EA_DISABLE_UPDATER") == "1" {
+		return Status{}, fmt.Errorf("本机内嵌核心不支持自升级（EA_DISABLE_UPDATER=1），请更新 App 本体")
+	}
 	tag, err := u.latestTag(ctx)
 	if err != nil {
 		return Status{}, err

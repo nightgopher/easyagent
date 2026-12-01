@@ -53,6 +53,14 @@ def verify_apk(apk, tag, certificate, tools):
         raise ValueError("release APK must not be debuggable")
 
 
+def verify_embedded_core(apk):
+    """The 本机运行 mode needs the Go core inside the APK; fail loudly if absent."""
+    with zipfile.ZipFile(apk) as archive:
+        names = set(archive.namelist())
+    if "lib/arm64-v8a/libeasyagent-core.so" not in names:
+        raise ValueError("release APK is missing the embedded Go core (lib/arm64-v8a/libeasyagent-core.so)")
+
+
 def build(tag, directory, test_signing=False):
     if Path.cwd().resolve() != ROOT:
         raise ValueError("run the Android release builder from the repository root")
@@ -88,14 +96,18 @@ def build(tag, directory, test_signing=False):
             keystore.write_bytes(base64.b64decode(encoded, validate=True))
             certificate = signing_certificate()
         keystore.chmod(0o600)
-        # Only a clean tree is the committed source the release manifest names.
-        dirty = subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=normal", "--", "mobile-native"], cwd=ROOT, text=True)
-        tree = "" if dirty.strip() else subprocess.check_output(["git", "rev-parse", "HEAD:mobile-native"], cwd=ROOT, text=True).strip()
+        # The APK embeds the Go core (libeasyagent-core.so) next to the Kotlin
+        # client, so the named source identity must cover the whole repo: a
+        # core-only change still produces a different binary and must not be
+        # skipped by the in-app updater's source-tree fast path.
+        dirty = subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=normal"], cwd=ROOT, text=True)
+        tree = "" if dirty.strip() else subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
         subprocess.run([str(ROOT / "mobile-native/gradlew"), "--no-daemon", ":app:assembleRelease", ":app:lintRelease",
                         f"-PeasyagentVersion={name}", f"-PeasyagentVersionCode={code}", f"-PeasyagentSourceTree={tree}"],
                        cwd=ROOT / "mobile-native", env=env, check=True)
         apk = ROOT / "mobile-native/app/build/outputs/apk/release/app-release.apk"
         verify_apk(apk, tag, certificate, tools)
+        verify_embedded_core(apk)
         directory.mkdir(parents=True)
         shutil.copyfile(apk, directory / "easyagent-android.apk")
         if "easyagent-android.zip" in android_assets(tag):
