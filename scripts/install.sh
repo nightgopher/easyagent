@@ -94,6 +94,9 @@ download_release() (
     # then to EA_MIRROR_REPO when set. Do not ship a default Gitee mirror —
     # dead mirrors fail harder than an honest GitHub error.
     dl_root="https://dl.hwj123hwj.asia/dl/easyagent"
+    # The gateway buckets installs by User-Agent, so identify ourselves:
+    # plain curl is indistinguishable from scanners in the download stats.
+    dl_ua="easyagent-install/${OS}-${ARCH}"
     mirror_repo=${EA_MIRROR_REPO:-}
     latest_urls=("$dl_root/latest/release.json" "https://api.github.com/repos/${REPO}/releases/latest")
     release_roots=("$dl_root" "https://github.com/${REPO}/releases/download")
@@ -108,7 +111,7 @@ download_release() (
             # API reports tag_name with it. Match the exact key and take the
             # first hit only, so notes text mentioning "version" cannot leak
             # into the tag. Normalize to the v-prefixed tag below.
-            raw=$(curl -fsSL --connect-timeout 10 --max-time 60 "$url" \
+            raw=$(curl -fsSL -A "$dl_ua" --connect-timeout 10 --max-time 60 "$url" \
                 | awk -F'"' '/"(tag_name|version)"/ {for (i = 2; i < NF; i++) if ($i == "tag_name" || $i == "version") {print $(i + 2); exit}}') || raw=""
             case "$raw" in
                 v[0-9]*) tag="$raw" ;;
@@ -144,7 +147,7 @@ download_release() (
     for root in "${release_roots[@]}"; do
         if [ "${#sources[@]}" -eq 0 ]; then
             rm -f "$stage/checksums.txt"
-            if curl -fsSL --connect-timeout 10 --max-time 60 "$root/$tag/checksums.txt" -o "$stage/checksums.txt"; then
+            if curl -fsSL -A "$dl_ua" --connect-timeout 10 --max-time 60 "$root/$tag/checksums.txt" -o "$stage/checksums.txt"; then
                 sources=("$root/$tag")
             fi
         fi
@@ -162,7 +165,7 @@ download_release() (
         [[ "$digest" =~ ^[0-9a-fA-F]{64}$ ]] || fail "Invalid SHA-256: $asset"
         downloaded=false
         for candidate in "${sources[@]}"; do
-            if curl -fSL --connect-timeout 10 --max-time 300 "$candidate/$asset" -o "$stage/$asset"; then
+            if curl -fSL -A "$dl_ua" --connect-timeout 10 --max-time 300 "$candidate/$asset" -o "$stage/$asset"; then
                 downloaded=true
                 break
             fi
