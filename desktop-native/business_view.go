@@ -95,6 +95,7 @@ func (a *preview) businessSettings(c *ui.Context) {
 	}
 	a.heading(c, "业务 Agent")
 	a.businessAgentList(c)
+	a.builtinPresetsSection(c)
 	a.heading(c, "专家团")
 	a.teamSettings(c)
 }
@@ -328,6 +329,8 @@ func (a *preview) memoryKnowledgeSettings(c *ui.Context) {
 		a.heading(c, "添加一个知识来源")
 		a.note(c, "把主机上的一个目录作为知识库，Agent 绑定后可以检索其中的 Markdown 文档；原文始终保留在原处。")
 		a.action(c, "了解绑定方式").AlignSelf(ui.Start).OnClick(func() { a.openSettings("agents") })
+		a.quietFoldersImportSection(c)
+		a.companionStrip(c)
 		return
 	}
 	for _, v := range sources {
@@ -351,6 +354,8 @@ func (a *preview) memoryKnowledgeSettings(c *ui.Context) {
 			}
 		})
 	}
+	a.quietFoldersImportSection(c)
+	a.companionStrip(c)
 }
 func (a *preview) sourceEditor(c *ui.Context) {
 	s := &a.Settings.Business
