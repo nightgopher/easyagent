@@ -7,7 +7,6 @@ import kotlinx.coroutines.*
 import com.hwj.easyagent.mobile.backend.HostConnections
 import com.hwj.easyagent.mobile.backend.SettingsStore
 import kotlinx.coroutines.flow.MutableStateFlow
-import com.hwj.easyagent.mobile.backend.LocalCore
 import com.hwj.easyagent.mobile.updates.AppUpdater
 import com.hwj.easyagent.mobile.updates.createAppUpdater
 import okhttp3.OkHttpClient
@@ -19,8 +18,6 @@ class EasyAgentApp : Application() {
     lateinit var connections: HostConnections
         private set
     lateinit var settings: SettingsStore
-        private set
-    lateinit var local: LocalCore
         private set
     lateinit var imageLoader: ImageLoader
         private set
@@ -50,9 +47,8 @@ class EasyAgentApp : Application() {
         shares.value = com.hwj.easyagent.mobile.media.loadShares(this)
         updater = createAppUpdater(this)
         settings = SettingsStore(this)
-        local = LocalCore(this, settings)
         val notifier = Notifier(this)
-        connections = HostConnections(settings, { client, alert -> notifier.post(client, alert) }, localHost = local::hostConfig)
+        connections = HostConnections(settings) { client, alert -> notifier.post(client, alert) }
         // 附件图片的共享加载器：按图片地址匹配已保存主机并注入 Bearer 令牌，自带内存与磁盘缓存。
         val http = OkHttpClient.Builder().followRedirects(false).build()
         imageLoader = ImageLoader.Builder(this)
