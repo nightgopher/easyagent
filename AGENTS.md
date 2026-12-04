@@ -145,7 +145,7 @@ Provider 开发使用测试中注入的 mock 或本地模拟 HTTP 服务，不�
 | 变量 | 默认值 | 说明 |
 |---|---|---|
 | `EA_PROVIDER` | 空，需显式配置 | `anthropic` / `openai` |
-| `EA_ENABLE_BASH` | `false` | 启用 Bash 工具 |
+| `EA_ENABLE_BASH` | `true` | 启用 Bash 工具，设为 `false` 可关闭 |
 | `EA_DATA_DIR` | `./data` | 会话数据目录 |
 | `EA_SKILL_MARKET` | `true` | 技能市场（官方 store 搜索/安装）；设 `0` 关闭 |
 | `EA_SKILL_MARKET_BASE_URL` | `https://skills.deepvlab.ai` | 技能市场 API 地址 |
