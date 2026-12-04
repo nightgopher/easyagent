@@ -48,7 +48,7 @@ Local-first, open-source, and backed by a reusable Go SDK.
 One-line CLI install (macOS / Linux):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/nightgopher/easyagent/main/scripts/install.sh | bash
+curl -fsSL https://dl.hwj123hwj.asia/dl/easyagent/install.sh | bash
 ```
 
 Minimal configuration (`EA_*` prefix in `.env` or `~/.easyagent/.env`):

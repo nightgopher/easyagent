@@ -61,7 +61,7 @@
 ### 2. 命令行一键安装（macOS / Linux）
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/nightgopher/easyagent/main/scripts/install.sh | bash
+curl -fsSL https://dl.hwj123hwj.asia/dl/easyagent/install.sh | bash
 ```
 
 在项目目录配置 `.env`（或 `~/.easyagent/.env`）：
