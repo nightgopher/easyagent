@@ -44,10 +44,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      # Debug APKs embed the Go core for both ABIs (buildGoCore task).
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
         with:
           # Persist incremental build results for consecutive PR pushes; tag

@@ -266,6 +266,25 @@ func (c *Client) PrivateTemplates(ctx context.Context, token string) (Catalog, e
 
 // ─── Sanitizer ───────────────────────────────────────────────────────────────
 
+// SanitizeTemplates validates client-supplied bundled templates before installation.
+func SanitizeTemplates(items []Template) ([]Template, error) {
+	data, err := json.Marshal(struct {
+		Items []Template `json:"items"`
+	}{items})
+	if err != nil {
+		return nil, err
+	}
+	var raw wireCatalog
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, err
+	}
+	clean := sanitizeCatalog(raw).Items
+	if len(clean) != len(items) {
+		return nil, fmt.Errorf("invalid bundled expert catalog")
+	}
+	return clean, nil
+}
+
 // sanitizeCatalog validates entries field by field and drops invalid ones.
 // Experts are sanitized first so teams can only reference experts from the
 // same response.
