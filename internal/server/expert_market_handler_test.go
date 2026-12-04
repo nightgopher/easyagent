@@ -315,3 +315,21 @@ func TestExpertMarketExplicitRefreshRetriesFailure(t *testing.T) {
 	require.Contains(t, w.Body.String(), "fullstack")
 	require.NotContains(t, w.Body.String(), "专家目录暂不可用")
 }
+
+func TestBundledExpertInstallDoesNotFetchMarket(t *testing.T) {
+	s, hits, _ := newExpertMarketTestServer(t, "", http.StatusInternalServerError)
+	var catalog struct {
+		Items []expertmarket.Template `json:"items"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(expertMarketCatalog), &catalog))
+	w := businessRequest(t, s, "POST", "/experts/bundled/install", map[string]any{
+		"id": "dev-team", "kind": "team", "templates": catalog.Items,
+	}, 200)
+	require.Contains(t, w.Body.String(), "全栈专家团")
+	require.EqualValues(t, 0, hits.Load())
+	catalog.Items[2].Leader = "missing"
+	businessRequest(t, s, "POST", "/experts/bundled/install", map[string]any{
+		"id": "dev-team", "kind": "team", "templates": catalog.Items,
+	}, 400)
+	require.EqualValues(t, 0, hits.Load())
+}
