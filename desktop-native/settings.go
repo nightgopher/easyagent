@@ -617,8 +617,9 @@ func (a *preview) modelSettings(c *ui.Context) {
 		}
 		a.note(c, "此预览不会请求模型服务，密钥只在当前页面内存中暂存。")
 	}
+	missingHint := modelIncompleteHint(s.Mode, s.BaseURL, s.Model, true)
 	ui.Row(c).Gap(12).Wrap().Children(func() {
-		incomplete := s.Mode == "在桌面客户端配置" && (strings.TrimSpace(s.BaseURL) == "" || strings.TrimSpace(s.Model) == "")
+		incomplete := missingHint != ""
 		a.action(c, "检测连接").Disabled(incomplete).OnClick(s.checkModel)
 		running := false
 		for _, session := range a.Sessions {
@@ -639,6 +640,9 @@ func (a *preview) modelSettings(c *ui.Context) {
 			s.message("演示模型配置已应用，未重启或连接真实 Agent。")
 		})
 	})
+	if missingHint != "" {
+		a.note(c, missingHint)
+	}
 	if s.Checked {
 		a.note(c, "示例模型目录 · 不代表真实推理验证")
 		ui.Row(c).Gap(8).Wrap().Children(func() {

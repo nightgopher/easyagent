@@ -389,9 +389,25 @@ func (a *preview) saveModelServices(payload map[string]any) {
 }
 
 func (a *preview) liveModelSettings(c *ui.Context) {
+	if a.shouldShowModelOnboarding() {
+		a.modelOnboardingWizard(c)
+		return
+	}
 	s := &a.Settings
 	l := a.Live
 	busy := l.configBusy() || l.Loading["model-check"] || l.Loading["model-default"]
+	if s.host().Local && !phoneClient {
+		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+			a.note(c, "新手可使用分步向导快速接入模型。")
+			ui.Spacer(c)
+			a.action(c, "打开新手向导").OnClick(func() {
+				s.OnboardingForce = true
+				s.OnboardingDismissed = false
+				s.OnboardingCompleted = false
+				s.OnboardingPath = ""
+			})
+		})
+	}
 	ui.Row(c).Children(func() {
 		a.heading(c, SettingCopyGlobalModelConfig+a.dirtySuffix())
 		ui.Spacer(c)
@@ -552,12 +568,16 @@ func (a *preview) liveModelSettings(c *ui.Context) {
 		running = running || session.Running || session.Pending || session.Sending
 	}
 	missingURL := s.Mode == "在桌面客户端配置" && strings.TrimSpace(s.BaseURL) == ""
-	incomplete := missingURL || s.Mode == "在桌面客户端配置" && strings.TrimSpace(s.Model) == "" || s.Mode == SettingCopyEasyCodeMode && (!l.EasyCode.LoggedIn || strings.TrimSpace(s.Model) == "")
+	missingHint := modelIncompleteHint(s.Mode, s.BaseURL, s.Model, l.EasyCode.LoggedIn)
+	incomplete := missingHint != ""
 	ui.Row(c).Gap(12).Wrap().Margin(12, 0, 0, 0).Children(func() {
 		a.action(c, "检测连接").Disabled(busy || missingURL).OnClick(a.checkLiveModel)
 		a.primary(c, "应用并重新连接").Disabled(busy || l.Connecting || incomplete || running).OnClick(a.applyLiveModel)
 		a.action(c, "撤销未保存修改").Disabled(busy).OnClick(func() { a.syncSettingsConfig(); s.APIKey = ""; a.clearModelCheck() })
 	})
+	if missingHint != "" {
+		a.note(c, missingHint)
+	}
 	if busy {
 		a.note(c, "正在处理模型配置…")
 	}
@@ -589,6 +609,7 @@ func (a *preview) liveModelSettings(c *ui.Context) {
 	if s.Mode == "在桌面客户端配置" && s.Provider == SettingCopyZhipuProvider {
 		a.heading(c, "常用模型")
 		a.note(c, SettingCopyZhipuModelNote)
+		a.note(c, "套餐与 API Key 可在智谱开放平台（open.bigmodel.cn）的 Coding Plan 页面获取。")
 		ui.List(c.Key("zhipu-presets"), nil, len(zhipuModelPresets)).Label("智谱常用模型").MaxHeight(180).Shrink(0).
 			ItemKey(func(i int) any { return zhipuModelPresets[i] }).Rows(func(row ui.ListRow) {
 			c, name := row.Context, zhipuModelPresets[row.Index]
