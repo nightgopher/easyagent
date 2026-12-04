@@ -28,6 +28,7 @@
 - [Worktree 开发指南](WORKTREES.md)：并行任务隔离、会话提交纪律与收尾清理。
 - [SDK 边界](decisions/sdk-extraction.md)、[Skills 与 Application](decisions/skills-vs-application.md)、[移除 LSP 工具](decisions/remove-lsp-tools.md)、[下线音乐应用](decisions/remove-music-application.md)：仍适用的设计取舍。工作流引擎的取舍记录见 decisions/workflow-engine.md（功能已于 2026-10 下线）。
 - [个人指挥台](decisions/personal-command-center.md)：目标、结果与设备调度的产品方向（讨论中，未实施），交互原型见 [prototypes/personal-command-center](prototypes/personal-command-center/README.md)。
+- [知识内化（知识来源 → Agent 记忆）](decisions/knowledge-distillation.md)：将知识来源按角色蒸馏为可溯源 Agent 记忆提案的设计提案（讨论中，未实施）。
 
 ## 历史调研
 

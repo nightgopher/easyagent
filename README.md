@@ -10,7 +10,7 @@
 简体中文 · [English](README_EN.md)
 
 [![Release](https://img.shields.io/github/v/release/nightgopher/easyagent?color=34d399&label=release&style=flat-square)](https://github.com/nightgopher/easyagent/releases/latest)
-[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20Android-1f2d2e?style=flat-square)](https://nightgopher.github.io/easy-suite/download/)
+[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20Android-1f2d2e?style=flat-square)](https://hwj123hwj.asia/download/)
 [![Built with](https://img.shields.io/badge/built%20with-Go%20%2B%20MyGo-00ADD8?style=flat-square)](go.mod)
 [![License](https://img.shields.io/github/license/nightgopher/easyagent?color=38bdf8&style=flat-square)](LICENSE)
 
@@ -23,11 +23,11 @@
 
 <br />
 
-[官方网站](https://nightgopher.github.io/easy-suite/) · [下载中心](https://nightgopher.github.io/easy-suite/download/) · [52 秒宣传片](https://nightgopher.github.io/easy-suite/#easyagent) · [文档中心](https://nightgopher.github.io/easy-suite/docs/) · [参与贡献](docs/CONTRIBUTING.md)
+[官方网站](https://hwj123hwj.asia/) · [下载中心](https://hwj123hwj.asia/download/) · [52 秒宣传片](https://hwj123hwj.asia/#easyagent) · [文档中心](https://hwj123hwj.asia/docs/) · [参与贡献](docs/CONTRIBUTING.md)
 
 <br />
 
-<img src="https://nightgopher.github.io/easy-suite/screenshots/easyagent-desktop.webp" alt="EasyAgent 原生桌面客户端" width="860" />
+<img src="https://hwj123hwj.asia/screenshots/easyagent-desktop.webp" alt="EasyAgent 原生桌面客户端" width="860" />
 
 </div>
 
@@ -45,13 +45,13 @@
 
 点击封面前往官网观看完整 1080p 演示（原生桌面、个人管家与 Android 远程审批）：
 
-[![观看 EasyAgent 52 秒产品宣传片](https://nightgopher.github.io/easy-suite/videos/easyagent-promo-poster.jpg)](https://nightgopher.github.io/easy-suite/#easyagent)
+[![观看 EasyAgent 52 秒产品宣传片](https://hwj123hwj.asia/videos/easyagent-promo-poster.jpg)](https://hwj123hwj.asia/#easyagent)
 
 ## 快速开始
 
 ### 1. 桌面端 / 手机端
 
-从上方按钮或 [Easy Suite 下载页](https://nightgopher.github.io/easy-suite/download/) 安装对应版本：
+从上方按钮或 [Easy Suite 下载页](https://hwj123hwj.asia/download/) 安装对应版本：
 - **macOS**：打开 `.dmg` 拖入 Applications；可在「设置 → 通用 → 命令行」一键启用 `easyagent` 终端命令。
 - **Windows**：运行 `setup.exe` 安装向导完成安装（x64）。
 - **Linux**：安装 `.deb` 包，或使用 `tar.gz` + 安装脚本（支持应用内自动更新）。
@@ -61,7 +61,7 @@
 ### 2. 命令行一键安装（macOS / Linux）
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/nightgopher/easyagent/main/scripts/install.sh | bash
+curl -fsSL https://dl.hwj123hwj.asia/dl/easyagent/install.sh | bash
 ```
 
 在项目目录配置 `.env`（或 `~/.easyagent/.env`）：
@@ -111,7 +111,7 @@ cp .env.example .env && ./bin/easyagent
 
 ## 文档与开发
 
-- 完整使用手册、配置项与部署说明请访问 **[Easy Suite 在线文档中心](https://nightgopher.github.io/easy-suite/docs/)**。
+- 完整使用手册、配置项与部署说明请访问 **[Easy Suite 在线文档中心](https://hwj123hwj.asia/docs/)**。
 - 源码架构、SDK 边界与贡献规范见仓库内 [docs/](docs/)（含 [架构说明](docs/ARCHITECTURE.md) 与 [贡献指南](docs/CONTRIBUTING.md)）。
 
 ## 许可
