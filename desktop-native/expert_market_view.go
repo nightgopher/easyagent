@@ -1,22 +1,26 @@
 package main
 
 import (
+	_ "embed"
+	"encoding/json"
 	"fmt"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 )
 
-// Expert market: remote expert/team templates installed into business agents
-// and teams. The catalog comes from the same marketplace as the skill store;
-// templates are displayed with zh copy and installed synchronously via
-// POST /experts/market/install.
+//go:embed expert-templates.json
+var bundledExperts []byte
 
-func (a *preview) expertTemplates() []nativeExpertTemplate {
-	return businessDecode[[]nativeExpertTemplate](object(a.Live.Data["expert-market"])["items"])
+func bundledExpertTemplates() []nativeExpertTemplate {
+	var items []nativeExpertTemplate
+	if err := json.Unmarshal(bundledExperts, &items); err != nil {
+		panic(err)
+	}
+	return items
 }
 
-// expertInstalled maps template ids that were installed from this host.
+func (a *preview) expertTemplates() []nativeExpertTemplate { return bundledExpertTemplates() }
 func (a *preview) expertInstalled() map[string]bool {
 	installed := map[string]bool{}
 	for _, r := range businessDecode[[]nativeExpertInstallRecord](object(a.Live.Data["expert-market"])["installed"]) {
@@ -24,24 +28,22 @@ func (a *preview) expertInstalled() map[string]bool {
 	}
 	return installed
 }
-
 func (a *preview) loadExpertMarket() {
-	a.marketRead("expert-market", "/experts/market/templates", nil)
+	if a.Live.Client == nil {
+		return
+	}
+	a.operation("expert-market-installed", "GET", "/experts/bundled/installed", nil, func(v any) { a.Live.Data["expert-market"] = v })
 }
-
-func (a *preview) refreshExpertMarket() {
-	a.marketRead("expert-market", "/experts/market/templates?refresh=1", nil)
-}
-
+func (a *preview) refreshExpertMarket() { a.loadExpertMarket() }
 func (a *preview) installExpertTemplate(t nativeExpertTemplate) {
 	s := &a.Settings.Business
-	a.operation("expert-install-"+t.ID, "POST", "/experts/market/install", map[string]any{"id": t.ID, "kind": t.Kind}, func(v any) {
+	a.operation("expert-install-"+t.ID, "POST", "/experts/bundled/install", map[string]any{"id": t.ID, "kind": t.Kind, "templates": bundledExpertTemplates()}, func(v any) {
 		a.Settings.message("已安装「" + t.Name.Zh + "」；权限与说明将在下次执行时生效。")
 		s.ExpertHint = ""
 		a.refreshTeams()
 		a.loadExpertMarket()
 		if missing := businessDecode[[]string](object(v)["missing_skills"]); len(missing) > 0 {
-			s.ExpertHint = "缺少技能：" + strings.Join(missing, "、") + "。绑定已保留，可在「技能」页的市场安装后自动生效。"
+			s.ExpertHint = "缺少技能：" + strings.Join(missing, "、") + "。"
 		}
 	})
 }
@@ -109,7 +111,6 @@ func (a *preview) expertMarketView(c *ui.Context) {
 	ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
 		ui.TextInput(c, &s.ExpertQuery).Label("搜索专家市场").Placeholder("搜索名称、描述或标签…").Grow(1).Basis(200).MinWidth(0).OnSubmit(func() {})
 		ui.Spacer(c)
-		a.action(c, "刷新").Disabled(l.Loading["expert-market"]).OnClick(a.refreshExpertMarket)
 	})
 	ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
 		for _, f := range []businessChoice{{"", "全部"}, {"expert", "专家"}, {"team", "专家团"}} {
@@ -130,31 +131,8 @@ func (a *preview) expertMarketView(c *ui.Context) {
 		}
 	})
 
-	if m := a.marketState(); m.Error != "" {
-		ui.Column(c).Padding(16).Gap(10).Children(func() {
-			ui.Text(c, m.Error).FontSize(12).TextColor(c.Theme().Danger).Role(ui.RoleStatus)
-			a.action(c, "重试").AlignSelf(ui.Start).OnClick(func() { m.Error = ""; a.refreshExpertMarket() })
-		})
-		if l.Data["expert-market"] == nil {
-			return
-		}
-	}
-	if l.Loading["expert-market"] && l.Data["expert-market"] == nil {
-		a.note(c, "正在读取专家目录…")
-		return
-	}
-	if msg := str(object(l.Data["expert-market"])["error"]); msg != "" {
-		ui.Column(c).Padding(16).Gap(10).Children(func() {
-			ui.Text(c, msg).FontSize(12).TextColor(c.Theme().Danger).Role(ui.RoleStatus)
-			a.action(c, "重试").AlignSelf(ui.Start).Disabled(l.Loading["expert-market"]).OnClick(a.refreshExpertMarket)
-		})
-		return
-	}
 	if s.ExpertHint != "" {
 		a.note(c, s.ExpertHint)
-	}
-	if msg := str(object(l.Data["expert-market"])["private_error"]); msg != "" {
-		a.note(c, msg)
 	}
 
 	templates := a.expertTemplates()
