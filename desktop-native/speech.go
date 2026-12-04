@@ -174,11 +174,26 @@ func (a *preview) speechButton(c *ui.Context, text, label string) {
 	iconButton(c, iconName, label).Disabled(strings.TrimSpace(text) == "" && !a.Live.SpeechPlaying && !a.Live.Loading["speech"]).OnClick(func() { a.playSpeech(text) })
 }
 func (a *preview) speechSettings(c *ui.Context) {
-	a.heading(c, "语音朗读")
-	if !platformSpeechAvailable() {
-		a.note(c, "当前设备暂不支持朗读。")
-		return
-	}
+	a.settingsCard(c, "speech-settings-card", func() {
+		ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+			a.heading(c, "语音朗读")
+			ui.Spacer(c)
+			if platformSpeechAvailable() && a.Live != nil {
+				label := "试听"
+				if a.Live.SpeechPlaying || a.Live.Loading["speech"] {
+					label = "停止试听"
+				}
+				a.action(c, label).OnClick(func() { a.playSpeech("你好，EasyAgent 语音朗读已就绪。") })
+			}
+		})
+		if !platformSpeechAvailable() {
+			a.note(c, "当前设备暂不支持朗读。")
+			return
+		}
+		a.speechSettingsBody(c)
+	})
+}
+func (a *preview) speechSettingsBody(c *ui.Context) {
 	s := &a.Settings
 	provider := s.Preferences.SpeechProvider
 	choices := []string{"Edge 在线", "系统语音", "自定义语音模型", "硅基流动"}
@@ -207,7 +222,7 @@ func (a *preview) speechSettings(c *ui.Context) {
 		s.savePreferences()
 	}
 	if s.Preferences.SpeechProvider == "system" {
-		a.note(c, "使用手机系统语音引擎；声音与语言由手机系统设置管理。")
+		a.note(c, "使用当前设备的系统语音引擎；声音与语言由系统设置管理。")
 	} else if s.Preferences.SpeechProvider == "siliconflow" {
 		a.note(c, "使用硅基流动语音接口；文字将发送到硅基流动，费用以账号及所选模型为准。")
 		a.input(c, "语音模型", &s.Preferences.SiliconSpeechModel, siliconSpeechDefaultModel, false)
