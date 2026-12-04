@@ -430,7 +430,7 @@ func (a *preview) sourceBrowser(c *ui.Context) {
 	}
 	for _, raw := range hits {
 		h := object(raw)
-		ui.Column(c.Key(str(h["path"]))).Padding(12, 0).Gap(5).BorderWidth(0, 0, 1, 0).BorderColor(c.Theme().Border).Children(func() {
+		ui.Column(c.Key(str(h["path"]))).Padding(12, 14).Gap(6).Margin(4, 0).Radius(10).Background(c.Theme().Surface.Alpha(.88)).Border(1, c.Theme().Border).Children(func() {
 			flatButton(c, "file", str(h["title"])).Justify(ui.Start).OnClick(func() { a.readSourceDocument(str(h["path"])) })
 			ui.Text(c, str(h["snippet"])).FontSize(12).TextColor(c.Theme().TextMuted).MaxLines(3)
 			a.note(c, str(h["path"]))
@@ -495,14 +495,14 @@ func (a *preview) agentMemorySettings(c *ui.Context) {
 		a.note(c, "还没有匹配的记忆。可以手动添加，或在对话中明确告诉这个 Agent 需要记住的事实。")
 	}
 	for _, m := range memories {
-		ui.Column(c.Key(m.ID)).Label("记忆："+m.Key).Padding(14, 0).Gap(7).BorderWidth(0, 0, 1, 0).BorderColor(c.Theme().Border).Children(func() {
+		ui.Column(c.Key(m.ID)).Label("记忆："+m.Key).Padding(14, 16).Gap(7).Margin(4, 0).Radius(10).Background(c.Theme().Surface.Alpha(.88)).Border(1, c.Theme().Border).Children(func() {
 			ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, m.Key).FontSize(14).FontWeight(600).Grow(1).MinWidth(0)
 				scope := "此 Agent 通用"
 				if m.Scope == "workspace" {
 					scope = "工作区记忆"
 				}
-				a.businessBadge(c, scope)
+				a.accentBadge(c, scope)
 				if m.Expired {
 					a.businessBadge(c, "已过期")
 				}

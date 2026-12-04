@@ -101,8 +101,9 @@ func (a *preview) teamSettings(c *ui.Context) {
 				unavailable++
 			}
 		}
-		ui.Column(c.Key(v.ID)).Label("团队："+v.Name).Padding(16, 0).Gap(8).BorderWidth(0, 0, 1, 0).BorderColor(c.Theme().Border).Children(func() {
-			ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Column(c.Key(v.ID)).Label("团队："+v.Name).Padding(14, 16).Gap(8).Margin(4, 0).Radius(10).Background(c.Theme().Surface.Alpha(.88)).Border(1, c.Theme().Border).Children(func() {
+			ui.Row(c).Wrap().Gap(10).AlignItems(ui.Center).Children(func() {
+				a.expertIconTile(c, "sparkle")
 				ui.Text(c, v.Name).FontSize(15).FontWeight(600).Grow(1).MinWidth(0)
 				if v.Disabled {
 					a.businessBadge(c, "已停用")
@@ -114,8 +115,8 @@ func (a *preview) teamSettings(c *ui.Context) {
 			if v.Description != "" {
 				ui.Text(c, v.Description).FontSize(12).TextColor(c.Theme().TextMuted).MaxLines(2).LineHeight(1.6)
 			}
-			ui.Row(c).Wrap().Gap(8).Children(func() {
-				a.businessBadge(c, "负责人："+a.businessAgentName(v.LeaderID))
+			ui.Row(c).Wrap().Gap(6).Children(func() {
+				a.accentBadge(c, "负责人："+a.businessAgentName(v.LeaderID))
 				for _, m := range v.Members {
 					label := a.businessAgentName(m.AgentID)
 					switch a.memberAvailability(m.AgentID) {
