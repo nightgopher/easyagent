@@ -112,15 +112,15 @@ def android_version(tag):
 
 
 def android_source(sha):
-    """The full release commit, the source identity of the Android APK.
+    """Git tree of mobile-native/ at the release commit, the APK's only source.
 
-    The APK embeds the Go core as libeasyagent-core.so, so a core-only change
-    still changes the binary; naming the whole commit (not just the
-    mobile-native tree) keeps the in-app updater from skipping such releases.
+    A release whose tree matches the installed app's ships the same Android code
+    under a new version, so the in-app updater does not offer it.
     """
-    if not re.fullmatch(r"[0-9a-f]{40}", sha):
-        raise ValueError("android source must be a full SHA-1")
-    return sha
+    tree = git("rev-parse", f"{sha}^{{commit}}:mobile-native")
+    if not re.fullmatch(r"[0-9a-f]{40}", tree):
+        raise ValueError("mobile-native tree must be a full SHA-1")
+    return tree
 
 
 def required_assets(tag):

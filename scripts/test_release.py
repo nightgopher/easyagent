@@ -53,7 +53,7 @@ class PolicyTest(unittest.TestCase):
                 with self.assertRaises(subprocess.CalledProcessError): release.validate('v1.1.0')
             finally: os.chdir(old)
 
-    def test_android_source_is_the_full_commit_embedding_the_core(self):
+    def test_android_source_is_the_mobile_tree_at_the_commit(self):
         with tempfile.TemporaryDirectory() as tmp:
             old = os.getcwd(); os.chdir(tmp)
             try:
@@ -61,16 +61,12 @@ class PolicyTest(unittest.TestCase):
                 git('init', '-b', 'main'); git('config', 'user.name', 'Release Test'); git('config', 'user.email', 'test@example.invalid')
                 Path('mobile-native').mkdir(); Path('mobile-native/app.kt').write_text('app')
                 git('add', '.'); git('commit', '-m', 'app')
-                first = git('rev-parse', 'HEAD')
-                # APK 内嵌 Go 核心：source 身份必须是完整 commit，任何代码变更（含内核）
-                # 都要让它变化，应用内更新才不会跳过。
-                self.assertEqual(release.android_source(first), first)
+                first = git('rev-parse', 'HEAD'); tree = release.android_source(first)
+                self.assertEqual(tree, git('rev-parse', 'HEAD:mobile-native'))
                 Path('desktop.txt').write_text('desktop only'); git('add', '.'); git('commit', '-m', 'desktop')
-                desktop = git('rev-parse', 'HEAD')
-                self.assertEqual(release.android_source(desktop), desktop)
-                self.assertNotEqual(release.android_source(desktop), release.android_source(first))
+                self.assertEqual(release.android_source(git('rev-parse', 'HEAD')), tree)
                 Path('mobile-native/app.kt').write_text('changed'); git('add', '.'); git('commit', '-m', 'mobile')
-                self.assertNotEqual(release.android_source(git('rev-parse', 'HEAD')), desktop)
+                self.assertNotEqual(release.android_source(git('rev-parse', 'HEAD')), tree)
             finally: os.chdir(old)
 
 
