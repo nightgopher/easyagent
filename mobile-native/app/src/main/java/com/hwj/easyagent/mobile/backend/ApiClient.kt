@@ -134,6 +134,7 @@ class ApiClient internal constructor(val baseUrl: String, private val token: Str
         var message = parsed?.getString("error").orEmpty().ifEmpty { parsed?.getString("message").orEmpty() }
         if (message.isEmpty()) message = "HTTP $code"
         if (token.isNotEmpty()) message = message.replace(token, "[已隐藏]")
+        message = rewriteModelUnconfiguredError(message, isLocalCoreUrl(baseUrl))
         return "$message（HTTP $code）"
     }
 
@@ -159,5 +160,19 @@ class ApiClient internal constructor(val baseUrl: String, private val token: Str
         }
 
         fun sessionPath(id: String): String = "/sessions/" + java.net.URLEncoder.encode(id, "UTF-8").replace("+", "%20")
+
+        fun isLocalCoreUrl(raw: String): Boolean {
+            val host = runCatching { URI(raw.trim()).host }.getOrNull().orEmpty()
+            return host == "127.0.0.1" || host == "localhost"
+        }
+
+        fun rewriteModelUnconfiguredError(message: String, localCore: Boolean): String {
+            if (!message.contains("尚未配置模型服务")) return message
+            return if (localCore) {
+                "本机模式尚未配置模型服务，请先在手机端「本机模型设置」完成配置后再试"
+            } else {
+                "当前连接的电脑尚未配置模型服务，请回到电脑端 EasyAgent 的「设置 → 模型连接」完成配置后再试"
+            }
+        }
     }
 }

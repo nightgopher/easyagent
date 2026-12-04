@@ -207,12 +207,17 @@ class AgentClient(val config: HostConfig, private val drafts: DraftStore = NoDra
             s.pendingRequest = ""
             acknowledgeDraft(s)
         }
-        if (e.type == "error" && e.requestId == s.pendingRequest) {
+        val event = if (e.type == "error") {
+            e.copy(message = ApiClient.rewriteModelUnconfiguredError(e.message, ApiClient.isLocalCoreUrl(config.url)))
+        } else {
+            e
+        }
+        if (event.type == "error" && event.requestId == s.pendingRequest) {
             s.sending = false
-            error.value = e.message
+            error.value = event.message
         }
         val wasRunning = s.running
-        s.reduce(e)
+        s.reduce(event)
         s.run?.let { run ->
             taskStates.value = taskStates.value + (s.id to run.state)
             if (run.state in setOf("completed", "failed", "interrupted", "cancelled")) {
