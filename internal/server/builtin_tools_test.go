@@ -32,6 +32,8 @@ func TestBuiltinToolsSettingsAffectNewSessionsAndPersist(t *testing.T) {
 	for _, body := range []string{`{}`, `null`, `{"tool":"unknown","enabled":true}`, `{"tool":"web_search","enabled":"yes"}`, `{"tool":"web_search","enabled":false,"unknown":1}`, `{"tool":"web_search","enabled":true} {}`} {
 		require.Equal(t, http.StatusBadRequest, request("POST", body, "settings-test").Code)
 	}
+	require.True(t, s.app.Config().EnableBash, "terminal is enabled by default")
+	require.Equal(t, http.StatusOK, request("POST", `{"tool":"bash","enabled":false}`, "settings-test").Code)
 	ctx := context.Background()
 	previous, err := s.app.NewSession(ctx)
 	require.NoError(t, err)

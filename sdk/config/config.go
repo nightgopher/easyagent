@@ -202,7 +202,7 @@ func Default() Config {
 		OpenAIModel:   "longcat-opus",
 
 		Workspace:              "", // empty = use cwd
-		EnableBash:             false,
+		EnableBash:             true,
 		EnableWeb:              true,
 		WebTimeoutSeconds:      30,
 		EnableWebSearch:        true,

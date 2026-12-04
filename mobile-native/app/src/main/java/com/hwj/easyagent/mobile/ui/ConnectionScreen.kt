@@ -198,7 +198,7 @@ fun ConnectionScreen(
                 }
             }
             if (pairing) {
-                Text("在电脑的设置 → 手机远程访问中生成二维码。无需配置 VPN，配对码仅在 5 分钟内有效。")
+                Text("在电脑的设置 → 手机远程访问中开启并生成二维码（默认中继当前为灰度开放，需管理员提供接入码；无接入码时可点上方「填写主机地址」在同局域网直连）。配对码 5 分钟内有效。")
                 if (scanned) {
                     Text("已扫描配对码", style = MaterialTheme.typography.titleSmall)
                     TextButton(onClick = { scanned = false; pairCode = ""; result = null }, enabled = !testing && paired == null) {
@@ -213,7 +213,7 @@ fun ConnectionScreen(
                 result?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             } else {
                 Text(
-                    if (initial?.relay != null) "这台电脑通过加密中继连接。更换电脑身份或恢复凭据时，请在电脑上撤销此设备并重新扫码。" else "填写运行 easyagent 服务的主机地址和服务令牌（EA_SERVER_API_KEY，未设置时使用 EA_API_KEY）。手机需要先接入与主机相同的网络，例如同一 tailnet。",
+                    if (initial?.relay != null) "这台电脑通过加密中继连接。更换电脑身份或恢复凭据时，请在电脑上撤销此设备并重新扫码。" else "适合手机与电脑处于同一局域网或虚拟专网（如 Tailscale）时直接连接。填写电脑运行地址与服务令牌（即电脑端配置的 EA_SERVER_API_KEY）。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

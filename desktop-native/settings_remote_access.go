@@ -110,6 +110,7 @@ func (a *preview) liveRemoteAccessSettings(c *ui.Context) {
 	if !enabled {
 		a.input(c, "中继地址", &s.RelayURL, "https://中继地址", false)
 		a.input(c, "接入码（首次连接时填写）", &s.RelayRegistrationKey, "由中继管理员提供", true)
+		a.note(c, "默认中继当前为灰度开放，接入码由管理员发放。暂无接入码时，可在同一局域网或 Tailscale 下使用手机「填写主机地址」直连，或自托管中继后填写自建地址与接入码。")
 	}
 	button := "开启远程访问"
 	if enabled {

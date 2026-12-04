@@ -151,6 +151,10 @@ type feishuForm struct {
 type settingsState struct {
 	ModelShowChatGPT                   bool
 	ModelTab                           string
+	OnboardingPath                     string
+	OnboardingForce                    bool
+	OnboardingDismissed                bool
+	OnboardingCompleted                bool
 	ModelServices, SavedModelServices  modelServicesForm
 	ModelServicesLoaded                bool
 	SpeechAPIKey                       string

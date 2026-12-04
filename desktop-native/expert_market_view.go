@@ -112,23 +112,32 @@ func (a *preview) expertMarketView(c *ui.Context) {
 		ui.TextInput(c, &s.ExpertQuery).Label("搜索专家市场").Placeholder("搜索名称、描述或标签…").Grow(1).Basis(200).MinWidth(0).OnSubmit(func() {})
 		ui.Spacer(c)
 	})
-	ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-		for _, f := range []businessChoice{{"", "全部"}, {"expert", "专家"}, {"team", "专家团"}} {
-			selected := s.ExpertKind == f.ID
-			btn := flatButton(c, "", a.tr(f.Label)).Padding(5, 10)
-			if selected {
-				btn.Background(c.Theme().Accent.Alpha(.12)).TextColor(c.Theme().Accent)
+	ui.Column(c).Gap(6).Children(func() {
+		ui.Row(c).Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, a.tr("类型")).FontSize(12).TextColor(c.Theme().TextMuted).Padding(0, 4, 0, 0)
+			for _, f := range []businessChoice{{"", "全部"}, {"expert", "专家"}, {"team", "专家团"}} {
+				choice := f
+				selected := s.ExpertKind == choice.ID
+				btn := flatButton(c.Key("kind-"+choice.ID), "", a.tr(choice.Label)).Label("按类型筛选：" + choice.Label).Padding(5, 10)
+				if selected {
+					btn.Background(c.Theme().Accent.Alpha(.12)).TextColor(c.Theme().Accent)
+				}
+				btn.OnClick(func() { s.ExpertKind = choice.ID })
 			}
-			btn.OnClick(func() { s.ExpertKind = f.ID })
-		}
-		for _, choice := range expertCategories {
-			selected := s.ExpertCategory == choice.ID
-			btn := flatButton(c, "", a.tr(choice.Label)).Padding(5, 10)
-			if selected {
-				btn.Background(c.Theme().Accent.Alpha(.12)).TextColor(c.Theme().Accent)
+		})
+		ui.Row(c).Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, a.tr("分类")).FontSize(12).TextColor(c.Theme().TextMuted).Padding(0, 4, 0, 0)
+			categories := append([]businessChoice{{"", "全部"}}, expertCategories...)
+			for _, choice := range categories {
+				cat := choice
+				selected := s.ExpertCategory == cat.ID
+				btn := flatButton(c.Key("cat-"+cat.ID), "", a.tr(cat.Label)).Label("按分类筛选：" + cat.Label).Padding(5, 10)
+				if selected {
+					btn.Background(c.Theme().Accent.Alpha(.12)).TextColor(c.Theme().Accent)
+				}
+				btn.OnClick(func() { s.ExpertCategory = cat.ID })
 			}
-			btn.OnClick(func() { s.ExpertCategory = choice.ID })
-		}
+		})
 	})
 
 	if s.ExpertHint != "" {
