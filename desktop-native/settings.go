@@ -211,10 +211,10 @@ func (a *preview) settingsView(c *ui.Context) {
 	}
 	ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 		if !phoneClient {
-			ui.Column(c).Width(240).Background(c.Theme().Surface).BorderWidth(0, 1, 0, 0).BorderColor(c.Theme().Border).Padding(16, 12, 14, 12).Children(func() {
-				flatButton(c, "arrow-left", a.tr("返回工作区")).Justify(ui.Start).Padding(6, 10).Height(32).TextColor(c.Theme().Text).OnClick(a.closeSettings)
-				ui.TextInput(c, &s.Search).Label(a.tr("搜索设置")).Placeholder(a.tr("搜索设置…")).FontSize(12).Padding(7, 9).Background(searchSurface(c)).Border(1, c.Theme().Border)
-				ui.Scroll(c).Grow(1).MinHeight(0).Padding(14, 0).Children(func() {
+			ui.Column(c).Width(240).Gap(8).Background(c.Theme().Surface).BorderWidth(0, 1, 0, 0).BorderColor(c.Theme().Border).Padding(16, 12, 14, 12).Children(func() {
+				flatButton(c, "arrow-left", a.tr("返回工作区")).Shrink(0).Justify(ui.Start).Padding(6, 10).Height(32).TextColor(c.Theme().Text).OnClick(a.closeSettings)
+				ui.TextInput(c, &s.Search).Shrink(0).Label(a.tr("搜索设置")).Placeholder(a.tr("搜索设置…")).FontSize(12).Padding(7, 9).Background(searchSurface(c)).Border(1, c.Theme().Border)
+				ui.Scroll(c).Grow(1).MinHeight(0).Padding(4, 0, 14, 0).Children(func() {
 					total := 0
 					for group, title := range []string{"基础设置", "连接与能力", "业务能力"} {
 						count := 0
