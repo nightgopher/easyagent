@@ -18,6 +18,30 @@ func TestDefault(t *testing.T) {
 	assert.Equal(t, 200, cfg.MaxTurns)
 }
 
+func TestBashDefaultOnAndRespectExplicitOverrides(t *testing.T) {
+	t.Setenv("EA_ENABLE_BASH", "")
+	cfg := Default()
+	require.True(t, cfg.EnableBash)
+
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("enable_bash: false\n"), 0o600))
+	require.NoError(t, cfg.LoadFromYAML(path))
+	require.False(t, cfg.EnableBash)
+
+	t.Setenv("EA_ENABLE_BASH", "true")
+	cfg.LoadFromEnv()
+	require.True(t, cfg.EnableBash)
+	t.Setenv("EA_ENABLE_BASH", "false")
+	cfg.LoadFromEnv()
+	require.False(t, cfg.EnableBash)
+
+	cfg = Default()
+	dir := t.TempDir()
+	require.NoError(t, SaveBuiltinToolSetting(dir, "bash", false))
+	cfg.LoadRuntimeOverrides(dir)
+	require.False(t, cfg.EnableBash)
+}
+
 func TestWebToolsDefaultOnAndRespectExplicitOverrides(t *testing.T) {
 	t.Setenv("EA_ENABLE_WEB", "")
 	t.Setenv("EA_ENABLE_WEB_SEARCH", "")
