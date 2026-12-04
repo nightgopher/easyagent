@@ -390,9 +390,12 @@ func (a *preview) settingsView(c *ui.Context) {
 // app always takes the live* implementations in live_settings.go and
 // live_services.go. Their wording and behaviour are fixtures, not a spec —
 // change the live page first and only mirror a fixture when a test needs it.
+func (a *preview) settingsCard(c *ui.Context, key string, body func()) {
+	ui.Column(c.Key(key)).Padding(14, 16).Gap(8).Margin(4, 0).Radius(10).Background(c.Theme().Surface.Alpha(.88)).Border(1, c.Theme().Border).Children(body)
+}
 func (a *preview) generalSettings(c *ui.Context) {
 	s := &a.Settings
-	ui.Column(c).Label("常规设置").Padding(0, 16).Background(c.Theme().Surface).Border(1, c.Theme().Border).Radius(10).Children(func() {
+	ui.Column(c).Label("常规设置").Padding(0, 16).Background(c.Theme().Surface.Alpha(.88)).Border(1, c.Theme().Border).Radius(10).Children(func() {
 		a.preferenceRow(c, "界面语言", "选择应用的显示语言；默认中文。", func() {
 			if a.selectControl(c, "界面语言", &s.Preferences.Language, []string{"中文", "English"}).Width(180).Label(a.tr("语言选择")).Changed() {
 				saved := s.savePreferences()
@@ -426,52 +429,57 @@ func (a *preview) generalSettings(c *ui.Context) {
 		return
 	}
 	if a.UpdaterReady {
-		checks := updater.AutomaticChecks()
-		if ui.Checkbox(c, &checks, "自动检查更新").Changed() {
-			updater.SetAutomaticChecks(checks)
-		}
-		downloads := updater.AutomaticDownloads()
-		if ui.Checkbox(c, &downloads, "自动下载并安装更新，下次启动生效").Changed() {
-			updater.SetAutomaticDownloads(downloads)
-		}
-		a.preferenceRow(c, "更新代理", "更新检查与安装包下载使用的网络代理；默认跟随系统。", func() {
-			mode := s.Preferences.UpdateProxyMode
-			if mode == "" {
-				mode = updateProxyDefault
+		a.settingsCard(c, "general-updates-card", func() {
+			a.heading(c, "自动更新与代理")
+			checks := updater.AutomaticChecks()
+			if ui.Checkbox(c, &checks, "自动检查更新").Changed() {
+				updater.SetAutomaticChecks(checks)
 			}
-			if a.selectControl(c, "更新代理", &mode, []string{updateProxySystem, updateProxyDirect, updateProxyCustom}).Width(160).Label(a.tr("更新代理")).Changed() {
-				s.Preferences.UpdateProxyMode = mode
-				if saved := s.savePreferences(); saved {
-					a.applyUpdateProxy()
-					c.Toast(a.tr("已保存"))
+			downloads := updater.AutomaticDownloads()
+			if ui.Checkbox(c, &downloads, "自动下载并安装更新，下次启动生效").Changed() {
+				updater.SetAutomaticDownloads(downloads)
+			}
+			a.preferenceRow(c, "更新代理", "更新检查与安装包下载使用的网络代理；默认跟随系统。", func() {
+				mode := s.Preferences.UpdateProxyMode
+				if mode == "" {
+					mode = updateProxyDefault
 				}
-			}
-		})
-		if s.Preferences.UpdateProxyMode == updateProxyCustom {
-			a.preferenceRow(c, "代理地址", "支持 http、https、socks5；例如 http://127.0.0.1:7890。", func() {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.TextInput(c.Key("更新代理地址"), &s.Preferences.UpdateProxyURL).Label(a.tr("代理地址")).Placeholder(a.tr("例如 http://127.0.0.1:7890")).FontSize(13).Padding(11, 13).Background(c.Theme().Surface).Border(1, c.Theme().Border).Width(280)
-					a.action(c, "应用").OnClick(func() {
-						if _, err := updaterTransport(updateProxyCustom, s.Preferences.UpdateProxyURL); err != nil {
-							c.Toast(a.tr("代理地址无效"))
-							return
-						}
-						if saved := s.savePreferences(); saved {
-							a.applyUpdateProxy()
-							c.Toast(a.tr("已保存"))
-						}
+				if a.selectControl(c, "更新代理", &mode, []string{updateProxySystem, updateProxyDirect, updateProxyCustom}).Width(160).Label(a.tr("更新代理")).Changed() {
+					s.Preferences.UpdateProxyMode = mode
+					if saved := s.savePreferences(); saved {
+						a.applyUpdateProxy()
+						c.Toast(a.tr("已保存"))
+					}
+				}
+			})
+			if s.Preferences.UpdateProxyMode == updateProxyCustom {
+				a.preferenceRow(c, "代理地址", "支持 http、https、socks5；例如 http://127.0.0.1:7890。", func() {
+					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+						ui.TextInput(c.Key("更新代理地址"), &s.Preferences.UpdateProxyURL).Label(a.tr("代理地址")).Placeholder(a.tr("例如 http://127.0.0.1:7890")).FontSize(13).Padding(11, 13).Background(c.Theme().Surface).Border(1, c.Theme().Border).Width(280)
+						a.action(c, "应用").OnClick(func() {
+							if _, err := updaterTransport(updateProxyCustom, s.Preferences.UpdateProxyURL); err != nil {
+								c.Toast(a.tr("代理地址无效"))
+								return
+							}
+							if saved := s.savePreferences(); saved {
+								a.applyUpdateProxy()
+								c.Toast(a.tr("已保存"))
+							}
+						})
 					})
 				})
-			})
-		}
-		if last := updater.LastCheck(); !last.IsZero() {
-			a.note(c, "上次成功检查："+last.Local().Format("2006-01-02 15:04"))
-		}
+			}
+			if last := updater.LastCheck(); !last.IsZero() {
+				a.note(c, "上次成功检查："+last.Local().Format("2006-01-02 15:04"))
+			}
+			a.note(c, "仅安装经过签名验证的原生更新包；运行中的任务或未保存文件会阻止重启。")
+		})
+	} else {
+		a.note(c, "仅安装经过签名验证的原生更新包；运行中的任务或未保存文件会阻止重启。")
 	}
-	a.note(c, "仅安装经过签名验证的原生更新包；运行中的任务或未保存文件会阻止重启。")
 	a.heading(c, "常用快捷键")
 	a.note(c, "点击条目即可按下键盘自定义按键组合；冲突时自动提示。")
-	ui.Column(c).Background(c.Theme().Surface).Border(1, c.Theme().Border).Radius(10).Children(func() {
+	ui.Column(c).Background(c.Theme().Surface.Alpha(.88)).Border(1, c.Theme().Border).Radius(10).Children(func() {
 		for _, sc := range nativeShortcuts {
 			shortcut := sc
 			ui.Row(c.Key(shortcut.ID)).Padding(10, 16).BorderWidth(0, 0, 1, 0).BorderColor(c.Theme().Border).AlignItems(ui.Center).Children(func() {
@@ -510,56 +518,58 @@ func (a *preview) generalSettings(c *ui.Context) {
 }
 func (a *preview) appearanceSettings(c *ui.Context) {
 	s := &a.Settings
-	a.heading(c, "配色主题")
-	a.note(c, "立即应用到当前界面，选择保留在此设备；默认「青夜」。")
-	ui.Row(c).AlignItems(ui.Stretch).Gap(12).Children(func() {
-		for _, option := range []struct{ id, label, detail string }{{"dark", "青夜", "深青背景 · 柔和浅青"}, {"light", "浅色", "明亮表面 · 清晰文字"}, {"system", "跟随系统", "随系统外观自动切换"}} {
-			selected := s.Preferences.Theme == option.id
-			e := ui.ButtonBase(c.Key(option.id)).Label(a.tr(option.label)).Grow(1).Basis(0).MinWidth(0).Column().AlignItems(ui.Stretch).Justify(ui.Start).TextColor(c.Theme().Text).Padding(10, 12).Gap(10).Radius(10).Background(c.Theme().Surface).Border(1, c.Theme().Border).Selected(selected).TextColor(c.Theme().Text).OnClick(func() {
-				s.Preferences.Theme = option.id
-				if s.savePreferences() {
-					c.Toast(a.tr("已保存"))
-				}
-			})
-			if selected {
-				e.BorderColor(c.Theme().Accent).Background(c.Theme().Accent.Alpha(.08))
-			}
-			e.Children(func() {
-				dark := option.id != "light"
-				background := ui.Hex("#f8fbfa")
-				side := ui.Hex("#eef5f2")
-				color := ui.Hex("#087f78")
-				if dark {
-					background = bg
-					side = elevated
-					color = accent
-				}
-				ui.Row(c).FillWidth().Height(64).Radius(6).Clip().Border(1, c.Theme().Border).Background(background).AlignItems(ui.Stretch).Children(func() {
-					if option.id == "system" {
-						ui.Box(c).Absolute().Right(0).Top(0).Bottom(0).WidthPercent(50).Background(ui.Hex("#f8fbfa"))
+	a.settingsCard(c, "appearance-theme-card", func() {
+		a.heading(c, "配色主题")
+		a.note(c, "立即应用到当前界面，选择保留在此设备；默认「青夜」。")
+		ui.Row(c).AlignItems(ui.Stretch).Gap(12).Children(func() {
+			for _, option := range []struct{ id, label, detail string }{{"dark", "青夜", "深青背景 · 柔和浅青"}, {"light", "浅色", "明亮表面 · 清晰文字"}, {"system", "跟随系统", "随系统外观自动切换"}} {
+				selected := s.Preferences.Theme == option.id
+				e := ui.ButtonBase(c.Key(option.id)).Label(a.tr(option.label)).Grow(1).Basis(0).MinWidth(0).Column().AlignItems(ui.Stretch).Justify(ui.Start).TextColor(c.Theme().Text).Padding(10, 12).Gap(10).Radius(10).Background(c.Theme().Surface).Border(1, c.Theme().Border).Selected(selected).TextColor(c.Theme().Text).OnClick(func() {
+					s.Preferences.Theme = option.id
+					if s.savePreferences() {
+						c.Toast(a.tr("已保存"))
 					}
-					ui.Box(c).WidthPercent(28).Background(side)
-					ui.Column(c).Grow(1).Padding(12, 10).Gap(8).Children(func() {
-						ui.Box(c).Height(4).WidthPercent(78).Radius(2).Background(muted)
-						ui.Box(c).Height(4).WidthPercent(50).Radius(2).Background(color)
+				})
+				if selected {
+					e.BorderColor(c.Theme().Accent).Background(c.Theme().Accent.Alpha(.08))
+				}
+				e.Children(func() {
+					dark := option.id != "light"
+					background := ui.Hex("#f8fbfa")
+					side := ui.Hex("#eef5f2")
+					color := ui.Hex("#087f78")
+					if dark {
+						background = bg
+						side = elevated
+						color = accent
+					}
+					ui.Row(c).FillWidth().Height(64).Radius(6).Clip().Border(1, c.Theme().Border).Background(background).AlignItems(ui.Stretch).Children(func() {
+						if option.id == "system" {
+							ui.Box(c).Absolute().Right(0).Top(0).Bottom(0).WidthPercent(50).Background(ui.Hex("#f8fbfa"))
+						}
+						ui.Box(c).WidthPercent(28).Background(side)
+						ui.Column(c).Grow(1).Padding(12, 10).Gap(8).Children(func() {
+							ui.Box(c).Height(4).WidthPercent(78).Radius(2).Background(muted)
+							ui.Box(c).Height(4).WidthPercent(50).Radius(2).Background(color)
+						})
 					})
+					ui.Row(c).Children(func() {
+						a.text(c, option.label).FontSize(13).FontWeight(500).TextColor(c.Theme().Text)
+						ui.Spacer(c)
+						if selected {
+							ui.Icon(c, icons["circle-check"]).FontSize(17).TextColor(c.Theme().Accent)
+						}
+					})
+					a.text(c, option.detail).FontSize(11).TextColor(c.Theme().TextMuted)
 				})
-				ui.Row(c).Children(func() {
-					a.text(c, option.label).FontSize(13).FontWeight(500).TextColor(c.Theme().Text)
-					ui.Spacer(c)
-					if selected {
-						ui.Icon(c, icons["circle-check"]).FontSize(17).TextColor(c.Theme().Accent)
-					}
-				})
-				a.text(c, option.detail).FontSize(11).TextColor(c.Theme().TextMuted)
-			})
-		}
-	})
-	a.action(c, "恢复默认主题").AlignSelf(ui.Start).Disabled(s.Preferences.Theme == "dark").OnClick(func() {
-		s.Preferences.Theme = "dark"
-		if s.savePreferences() {
-			c.Toast(a.tr("已保存"))
-		}
+			}
+		})
+		a.action(c, "恢复默认主题").AlignSelf(ui.Start).Disabled(s.Preferences.Theme == "dark").OnClick(func() {
+			s.Preferences.Theme = "dark"
+			if s.savePreferences() {
+				c.Toast(a.tr("已保存"))
+			}
+		})
 	})
 	a.wallpaperSettings(c)
 }
