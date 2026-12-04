@@ -10,7 +10,7 @@ Local-first, open-source, and backed by a reusable Go SDK.
 [简体中文](README.md) · English
 
 [![Release](https://img.shields.io/github/v/release/nightgopher/easyagent?color=34d399&label=release&style=flat-square)](https://github.com/nightgopher/easyagent/releases/latest)
-[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20Android-1f2d2e?style=flat-square)](https://nightgopher.github.io/easy-suite/download/)
+[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20Android-1f2d2e?style=flat-square)](https://hwj123hwj.asia/download/)
 [![Built with](https://img.shields.io/badge/built%20with-Go%20%2B%20MyGo-00ADD8?style=flat-square)](go.mod)
 [![License](https://img.shields.io/github/license/nightgopher/easyagent?color=38bdf8&style=flat-square)](LICENSE)
 
@@ -23,17 +23,17 @@ Local-first, open-source, and backed by a reusable Go SDK.
 
 <br />
 
-[Website](https://nightgopher.github.io/easy-suite/) · [Downloads](https://nightgopher.github.io/easy-suite/download/) · [52s Promo Video](https://nightgopher.github.io/easy-suite/#easyagent) · [Docs](https://nightgopher.github.io/easy-suite/docs/) · [Contributing](docs/CONTRIBUTING.md)
+[Website](https://hwj123hwj.asia/) · [Downloads](https://hwj123hwj.asia/download/) · [52s Promo Video](https://hwj123hwj.asia/#easyagent) · [Docs](https://hwj123hwj.asia/docs/) · [Contributing](docs/CONTRIBUTING.md)
 
 <br />
 
-<img src="https://nightgopher.github.io/easy-suite/screenshots/easyagent-desktop.webp" alt="EasyAgent Native Desktop" width="860" />
+<img src="https://hwj123hwj.asia/screenshots/easyagent-desktop.webp" alt="EasyAgent Native Desktop" width="860" />
 
 </div>
 
 ---
 
-> Documentation is Chinese-first. See [README.md](README.md) and the [Online Docs Center](https://nightgopher.github.io/easy-suite/docs/) for full manuals; this page covers the essentials in English.
+> Documentation is Chinese-first. See [README.md](README.md) and the [Online Docs Center](https://hwj123hwj.asia/docs/) for full manuals; this page covers the essentials in English.
 
 ## Highlights
 
