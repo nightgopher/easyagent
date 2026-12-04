@@ -348,75 +348,88 @@ func (a *preview) liveFeishuSettings(c *ui.Context) {
 	m := object(l.Data["feishu"])
 	managed := boolean(m["managed"])
 	if !managed {
-		a.heading(c, "扫码绑定飞书机器人")
-		a.note(c, "使用飞书扫码授权应用；完成后确认保存凭据，再启动本机桥接。")
-		if len(l.QRImage) > 0 {
-			ui.Image(c, l.QRBitmap).Size(200, 200)
-			if !time.Now().Before(l.QRExpires) {
-				ui.Text(c, "二维码已过期，请重新生成").TextColor(c.Theme().Warning).FontSize(12)
-			} else {
-				a.note(c, "有效期至 "+l.QRExpires.Local().Format("15:04:05"))
+		a.settingsCard(c, "feishu-qr-card", func() {
+			a.heading(c, "扫码绑定飞书机器人")
+			a.note(c, "使用飞书扫码授权应用；完成后确认保存凭据，再启动本机桥接。")
+			if len(l.QRImage) > 0 {
+				ui.Image(c, l.QRBitmap).Size(200, 200)
+				if !time.Now().Before(l.QRExpires) {
+					ui.Text(c, "二维码已过期，请重新生成").TextColor(c.Theme().Warning).FontSize(12)
+				} else {
+					a.note(c, "有效期至 "+l.QRExpires.Local().Format("15:04:05"))
+				}
+				if l.QRUserCode != "" {
+					a.note(c, l.QRUserCode)
+				}
 			}
-			if l.QRUserCode != "" {
-				a.note(c, l.QRUserCode)
-			}
-		}
-		ui.Row(c).Gap(8).Wrap().Children(func() {
-			a.action(c, "生成授权二维码").Disabled(l.Loading["qr-begin"]).OnClick(a.beginQR)
-			if l.QRURL != "" {
-				a.action(c, "打开授权页面").OnClick(func() {
-					if safeMarkdownLink(l.QRURL) {
-						go mygo.Shell.OpenExternal(l.QRURL)
-					}
-				})
-				a.action(c, "复制链接").OnClick(func() { c.WriteClipboard(l.QRURL); c.Toast("已复制链接") })
-			}
-			if l.QRCode != "" {
-				a.action(c, "取消扫码").OnClick(a.cancelQR)
-			}
-			if l.QRAuthorized {
-				a.primary(c, "确认保存授权").Disabled(l.Loading["qr-confirm"] || !time.Now().Before(l.QRExpires)).OnClick(func() {
-					code, generation := l.QRCode, l.QRGeneration
-					a.operation("qr-confirm", "POST", "/settings/feishu/qr/confirm", map[string]any{"device_code": code}, func(any) {
-						if generation != l.QRGeneration {
-							return
+			ui.Row(c).Gap(8).Wrap().Children(func() {
+				a.action(c, "生成授权二维码").Disabled(l.Loading["qr-begin"]).OnClick(a.beginQR)
+				if l.QRURL != "" {
+					a.action(c, "打开授权页面").OnClick(func() {
+						if safeMarkdownLink(l.QRURL) {
+							go mygo.Shell.OpenExternal(l.QRURL)
 						}
-						l.QRCode = ""
-						l.QRImage = nil
-						l.QRAuthorized = false
-						a.loadSettingsPage()
-						l.Notice = "飞书凭据已保存。"
 					})
-				})
-			}
+					a.action(c, "复制链接").OnClick(func() { c.WriteClipboard(l.QRURL); c.Toast("已复制链接") })
+				}
+				if l.QRCode != "" {
+					a.action(c, "取消扫码").OnClick(a.cancelQR)
+				}
+				if l.QRAuthorized {
+					a.primary(c, "确认保存授权").Disabled(l.Loading["qr-confirm"] || !time.Now().Before(l.QRExpires)).OnClick(func() {
+						code, generation := l.QRCode, l.QRGeneration
+						a.operation("qr-confirm", "POST", "/settings/feishu/qr/confirm", map[string]any{"device_code": code}, func(any) {
+							if generation != l.QRGeneration {
+								return
+							}
+							l.QRCode = ""
+							l.QRImage = nil
+							l.QRAuthorized = false
+							a.loadSettingsPage()
+							l.Notice = "飞书凭据已保存。"
+						})
+					})
+				}
+			})
 		})
 	}
-	a.heading(c, "桥接状态")
 	bridge := object(m["bridge"])
-	a.preferenceRow(c, "当前应用", str(m["app_id"]), func() {})
-	a.preferenceRow(c, "应用密钥", map[bool]string{true: "已配置", false: "未配置"}[boolean(m["secret_configured"])], func() {})
-	status := "已停止"
-	if boolean(bridge["running"]) {
-		status = "进程运行中"
-	}
-	if managed {
-		status = "由运行主机管理"
-	}
-	a.note(c, "当前状态："+status)
-	if started := str(bridge["started_at"]); started != "" {
-		a.note(c, "启动时间："+started)
-	}
-	if boolean(m["paired"]) {
-		a.note(c, "已完成用户配对")
-	} else if boolean(m["pairing_unavailable"]) {
-		a.note(c, "当前运行主机无法生成配对码")
-	} else {
-		a.note(c, "尚未完成用户配对")
-	}
-	for _, name := range sortedKeys(object(m["services"])) {
-		service := object(object(m["services"])[name])
-		a.preferenceRow(c, name, feishuServiceState(str(service["state"]))+" · "+feishuAutostart(str(service["autostart"])), func() {})
-	}
+	a.settingsCard(c, "feishu-bridge-card", func() {
+		status := "已停止"
+		running := boolean(bridge["running"])
+		if running {
+			status = "进程运行中"
+		}
+		if managed {
+			status = "由运行主机管理"
+		}
+		ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+			a.heading(c, "桥接状态")
+			ui.Spacer(c)
+			if running || managed {
+				a.accentBadge(c, status)
+			} else {
+				a.businessBadge(c, status)
+			}
+		})
+		a.preferenceRow(c, "当前应用", str(m["app_id"]), func() {})
+		a.preferenceRow(c, "应用密钥", map[bool]string{true: "已配置", false: "未配置"}[boolean(m["secret_configured"])], func() {})
+		a.note(c, "当前状态："+status)
+		if started := str(bridge["started_at"]); started != "" {
+			a.note(c, "启动时间："+started)
+		}
+		if boolean(m["paired"]) {
+			a.note(c, "已完成用户配对")
+		} else if boolean(m["pairing_unavailable"]) {
+			a.note(c, "当前运行主机无法生成配对码")
+		} else {
+			a.note(c, "尚未完成用户配对")
+		}
+		for _, name := range sortedKeys(object(m["services"])) {
+			service := object(object(m["services"])[name])
+			a.preferenceRow(c, name, feishuServiceState(str(service["state"]))+" · "+feishuAutostart(str(service["autostart"])), func() {})
+		}
+	})
 	if linger := str(m["linger"]); linger != "" {
 		a.note(c, "用户常驻服务："+linger)
 	}
