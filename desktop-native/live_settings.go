@@ -129,6 +129,7 @@ func (a *preview) loadSettingsPage() {
 		a.loadMCPStatus(false)
 	case "capabilities":
 		a.refreshSkillLists()
+		a.resource("companions", "/companions")
 	case "feishu":
 		a.resource("feishu", "/settings/feishu")
 		a.resource("permissions", "/settings/permissions")
@@ -1382,6 +1383,7 @@ func (a *preview) liveCapabilitySettings(c *ui.Context) {
 				a.searchMarket()
 			} else {
 				a.refreshSkillLists()
+				a.resource("companions", "/companions")
 			}
 		})
 	})
@@ -1390,6 +1392,7 @@ func (a *preview) liveCapabilitySettings(c *ui.Context) {
 		return
 	}
 	a.liveLocalSkills(c)
+	a.companionStrip(c)
 }
 func sortedKeys(m map[string]any) []string {
 	keys := make([]string, 0, len(m))

@@ -3,7 +3,6 @@ package main
 import (
 	_ "embed"
 	"encoding/json"
-	"fmt"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -112,32 +111,17 @@ func (a *preview) expertMarketView(c *ui.Context) {
 		ui.TextInput(c, &s.ExpertQuery).Label("搜索专家市场").Placeholder("搜索名称、描述或标签…").Grow(1).Basis(200).MinWidth(0).OnSubmit(func() {})
 		ui.Spacer(c)
 	})
-	ui.Column(c).Gap(6).Children(func() {
-		ui.Row(c).Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, a.tr("类型")).FontSize(12).TextColor(c.Theme().TextMuted).Padding(0, 4, 0, 0)
-			for _, f := range []businessChoice{{"", "全部"}, {"expert", "专家"}, {"team", "专家团"}} {
-				choice := f
-				selected := s.ExpertKind == choice.ID
-				btn := flatButton(c.Key("kind-"+choice.ID), "", a.tr(choice.Label)).Label("按类型筛选：" + choice.Label).Padding(5, 10)
-				if selected {
-					btn.Background(c.Theme().Accent.Alpha(.12)).TextColor(c.Theme().Accent)
-				}
-				btn.OnClick(func() { s.ExpertKind = choice.ID })
+	ui.Row(c).Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
+		categories := append([]businessChoice{{"", "全部"}}, expertCategories...)
+		for _, choice := range categories {
+			cat := choice
+			selected := s.ExpertCategory == cat.ID
+			btn := flatButton(c.Key("cat-"+cat.ID), "", a.tr(cat.Label)).Label("按分类筛选：" + cat.Label).Padding(5, 10)
+			if selected {
+				btn.Background(c.Theme().Accent.Alpha(.12)).TextColor(c.Theme().Accent)
 			}
-		})
-		ui.Row(c).Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, a.tr("分类")).FontSize(12).TextColor(c.Theme().TextMuted).Padding(0, 4, 0, 0)
-			categories := append([]businessChoice{{"", "全部"}}, expertCategories...)
-			for _, choice := range categories {
-				cat := choice
-				selected := s.ExpertCategory == cat.ID
-				btn := flatButton(c.Key("cat-"+cat.ID), "", a.tr(cat.Label)).Label("按分类筛选：" + cat.Label).Padding(5, 10)
-				if selected {
-					btn.Background(c.Theme().Accent.Alpha(.12)).TextColor(c.Theme().Accent)
-				}
-				btn.OnClick(func() { s.ExpertCategory = cat.ID })
-			}
-		})
+			btn.OnClick(func() { s.ExpertCategory = cat.ID })
+		}
 	})
 
 	if s.ExpertHint != "" {
@@ -153,7 +137,7 @@ func (a *preview) expertMarketView(c *ui.Context) {
 	query := strings.ToLower(strings.TrimSpace(s.ExpertQuery))
 	count := 0
 	for _, t := range templates {
-		if s.ExpertKind != "" && t.Kind != s.ExpertKind {
+		if t.Kind == "team" {
 			continue
 		}
 		if s.ExpertCategory != "" && t.Category != s.ExpertCategory {
@@ -167,19 +151,13 @@ func (a *preview) expertMarketView(c *ui.Context) {
 			a.expertMarketDetail(c, t, byID, installed[t.ID])
 			continue
 		}
-		ui.Column(c.Key(t.ID)).Label("专家模板："+t.Name.Zh).Padding(14, 0).Gap(6).BorderWidth(0, 0, 1, 0).BorderColor(c.Theme().Border).Children(func() {
+		ui.Column(c.Key(t.ID)).Label("专家模板："+t.Name.Zh).Padding(14, 16).Gap(8).Margin(4, 0).Radius(10).Background(c.Theme().Surface.Alpha(.88)).Border(1, c.Theme().Border).Children(func() {
 			ui.Row(c).Wrap().Gap(10).AlignItems(ui.Center).Children(func() {
 				a.expertIconTile(c, t.Icon)
 				ui.Text(c, t.Name.Zh).FontSize(14).FontWeight(600).Grow(1).MinWidth(0)
-				if t.Kind == "team" {
-					a.businessBadge(c, "专家团")
-					a.businessBadge(c, fmt.Sprintf("负责人 + %d 名成员", len(t.Members)))
-				} else {
-					a.businessBadge(c, "专家")
-				}
 				a.businessBadge(c, a.expertCategoryLabel(t.Category))
 				if installed[t.ID] {
-					a.businessBadge(c, "已安装过")
+					a.accentBadge(c, "已安装")
 				}
 				a.action(c, "详情").Label("查看模板：" + t.Name.Zh).OnClick(func() { s.ExpertDetail = t.ID })
 				a.primary(c, "安装").Label("安装模板：" + t.Name.Zh).Disabled(!l.Connected || l.Loading["expert-install-"+t.ID]).OnClick(func() { a.installExpertTemplate(t) })
