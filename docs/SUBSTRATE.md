@@ -175,4 +175,4 @@ kubectl ate get actors -a easyagent-demo                              # WORKER P
 - Substrate main(2026-11),kind 集群 Kubernetes v1.37,/dev/kvm 直通(gVisor + microVM 双沙箱类)
 - EasyAgent v0.56 起(`--mode serve --listen :8080`),镜像 `debian:bookworm-slim` + `ca-certificates` + MITM CA
 - 资源占用:Actor 500m / 384Mi;worker 1C/1Gi ×3 与 counter demo 混布;宿主 16C/14GB(桌面机)可承载
-- 关联文档:[安全模型](./SECURITY_MODEL.md) · [配置](./CONFIG.md) · [EasyGateway](https://nightgopher.github.io/easy-suite/docs/gateway_overview/)
+- 关联文档:[安全模型](./SECURITY_MODEL.md) · [配置](./CONFIG.md) · [EasyGateway](https://hwj123hwj.asia/docs/gateway_overview/)
