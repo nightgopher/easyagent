@@ -95,7 +95,6 @@ func (a *preview) businessSettings(c *ui.Context) {
 	}
 	a.heading(c, "业务 Agent")
 	a.businessAgentList(c)
-	a.builtinPresetsSection(c)
 	a.heading(c, "专家团")
 	a.teamSettings(c)
 }

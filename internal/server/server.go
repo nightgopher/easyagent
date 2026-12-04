@@ -270,8 +270,6 @@ func (s *Server) Handler() http.Handler {
 	restMux.HandleFunc("GET /companions", s.companionsStatus)
 	restMux.HandleFunc("GET /agents", s.businessAgents)
 	restMux.HandleFunc("POST /agents", s.businessAgents)
-	restMux.HandleFunc("GET /agents/presets", s.builtinAgentPresets)
-	restMux.HandleFunc("POST /agents/presets/{preset}/install", s.installBuiltinAgentPreset)
 	restMux.HandleFunc("POST /agents/steward", s.ensureSteward)
 	restMux.HandleFunc("POST /agents/steward/session", s.stewardSession)
 	restMux.HandleFunc("GET /agents/{agent}", s.businessAgents)
