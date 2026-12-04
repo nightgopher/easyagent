@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/nightgopher/easyagent/internal/app"
+	"github.com/nightgopher/easyagent/internal/companions"
 	"github.com/nightgopher/easyagent/internal/relay"
 	"github.com/nightgopher/easyagent/internal/scheduler"
 	"github.com/nightgopher/easyagent/internal/web"
@@ -55,6 +56,7 @@ type Server struct {
 	baseURL           string                                          // 本机自呼地址（ListenAndServe 时归一化），进程内飞书桥接回调核心 API 用
 	localBridge       feishuBridge                                    // 非 systemd 托管主机上随 serve 运行的进程内飞书桥接
 	localBridgeRunner func(ctx context.Context, baseURL string) error // 测试注入；nil 用真实实现
+	companionProber   *companions.Prober                              // 测试注入；nil 用默认本机探测
 
 	authFails      authLimiter // 错误令牌按来源 IP 限流
 	allowNoAuth    bool        // EA_ALLOW_NO_AUTH=1：未配 key 时完全开放（调试用）
@@ -265,6 +267,7 @@ func (s *Server) Handler() http.Handler {
 	restMux.HandleFunc("PUT /agents/{agent}/memories/{memory}", s.agentMemory)
 	restMux.HandleFunc("DELETE /agents/{agent}/memories/{memory}", s.agentMemory)
 	restMux.HandleFunc("POST /agents/{agent}/memories/{memory}/publish", s.publishAgentMemory)
+	restMux.HandleFunc("GET /companions", s.companionsStatus)
 	restMux.HandleFunc("GET /agents", s.businessAgents)
 	restMux.HandleFunc("POST /agents", s.businessAgents)
 	restMux.HandleFunc("POST /agents/steward", s.ensureSteward)
@@ -373,6 +376,7 @@ func (s *Server) Handler() http.Handler {
 	topMux.Handle("/schedules/", restHandler)
 	topMux.Handle("/agents", restHandler)
 	topMux.Handle("/agents/", restHandler)
+	topMux.Handle("/companions", restHandler)
 	topMux.Handle("/teams", restHandler)
 	topMux.Handle("/teams/", restHandler)
 	topMux.Handle("/knowledge/", restHandler)

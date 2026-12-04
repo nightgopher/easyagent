@@ -190,6 +190,7 @@ func (a *preview) businessAgentName(id string) string {
 func (a *preview) refreshBusiness() {
 	a.resource("business-agents", "/agents")
 	a.resource("knowledge-sources", "/knowledge/sources")
+	a.resource("companions", "/companions")
 }
 func (a *preview) editBusinessAgent(v nativeBusinessAgent) {
 	delete(a.Live.ResourceErrors, "business-save")
