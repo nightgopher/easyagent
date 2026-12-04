@@ -9,39 +9,74 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func formatWorkflowPayload(v any) string {
+	if v == nil {
+		return ""
+	}
+	if s, ok := v.(string); ok {
+		return strings.TrimSpace(s)
+	}
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return fmt.Sprint(v)
+	}
+	return strings.TrimSpace(string(b))
+}
+
+func (a *preview) workflowStatusBadge(c *ui.Context, status string) {
+	label := workflowStatus(status)
+	switch status {
+	case "running", "completed":
+		a.accentBadge(c, label)
+	case "failed", "errored":
+		ui.Text(c, a.tr(label)).FontSize(10).Padding(2, 7).Radius(4).Background(c.Theme().Danger.Alpha(.16)).TextColor(c.Theme().Danger).SingleLine()
+	default:
+		a.businessBadge(c, label)
+	}
+}
+
 func (a *preview) liveWorkflowSettings(c *ui.Context) {
 	l := a.Live
 	data := object(l.Data["workflows"])
-	a.note(c, "在编程会话或管家对话中输入 /workflow 和任务；管家会新建编程会话承接。运行主机需要 Node.js 22.13 或更高版本。运行中的状态每 3 秒更新。")
-	if err := str(l.ResourceErrors["workflows"]); err != "" {
-		a.note(c, err)
-		return
-	}
-	if !boolean(data["available"]) && str(data["error"]) != "" {
-		a.note(c, str(data["error"]))
-	}
-	runs := list(data["runs"])
-	if len(runs) == 0 {
-		a.note(c, "还没有工作流运行记录。")
-	}
-	for _, v := range runs {
-		run := object(v)
-		id, name, status := str(run["id"]), str(run["name"]), str(run["status"])
-		if id == "" {
-			continue
+	a.settingsCard(c, "workflows-list-card", func() {
+		a.note(c, "在编程会话或管家对话中输入 /workflow 和任务；管家会新建编程会话承接。运行主机需要 Node.js 22.13 或更高版本。运行中的状态每 3 秒更新。")
+		if err := str(l.ResourceErrors["workflows"]); err != "" {
+			ui.Text(c, err).FontSize(12).TextColor(c.Theme().Danger)
+			return
 		}
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			a.action(c, name+" · "+workflowStatus(status)).OnClick(func() {
-				l.WorkflowSelected = id
-				a.resource("workflow-detail", "/dynamic-workflows/"+url.PathEscape(id))
-			})
-			if status == "running" {
-				a.action(c, "取消运行").OnClick(func() {
-					a.requestConfirmation("取消工作流？", "已完成的操作不会撤销。", func() { a.workflowAction(id, "cancel", nil) })
-				})
+		if !boolean(data["available"]) && str(data["error"]) != "" {
+			a.note(c, str(data["error"]))
+		}
+		runs := list(data["runs"])
+		if len(runs) == 0 {
+			a.note(c, "还没有工作流运行记录。")
+			return
+		}
+		a.heading(c, "运行记录")
+		for _, v := range runs {
+			run := object(v)
+			id, name, status := str(run["id"]), str(run["name"]), str(run["status"])
+			if id == "" {
+				continue
 			}
-		})
-	}
+			selected := l.WorkflowSelected == id
+			ui.Row(c.Key("wf-run-"+id)).Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
+				btn := a.action(c, name+" · "+workflowStatus(status))
+				if selected {
+					btn.Background(c.Theme().Accent.Alpha(.15)).Border(1, c.Theme().Accent.Alpha(.34)).TextColor(c.Theme().Accent)
+				}
+				btn.OnClick(func() {
+					l.WorkflowSelected = id
+					a.resource("workflow-detail", "/dynamic-workflows/"+url.PathEscape(id))
+				})
+				if status == "running" {
+					a.action(c, "取消运行").OnClick(func() {
+						a.requestConfirmation("取消工作流？", "已完成的操作不会撤销。", func() { a.workflowAction(id, "cancel", nil) })
+					})
+				}
+			})
+		}
+	})
 	if l.WorkflowSelected == "" {
 		return
 	}
@@ -49,10 +84,46 @@ func (a *preview) liveWorkflowSettings(c *ui.Context) {
 	if str(detail["id"]) != l.WorkflowSelected {
 		return
 	}
-	a.heading(c, str(detail["name"])+" · "+workflowStatus(str(detail["status"])))
-	if e := str(detail["error"]); e != "" {
-		a.note(c, e)
-	}
+	status := str(detail["status"])
+	finalResult := formatWorkflowPayload(detail["result"])
+	actors := object(detail["sessions"])
+
+	a.settingsCard(c, "workflow-detail-card", func() {
+		ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+			a.heading(c, str(detail["name"]))
+			a.workflowStatusBadge(c, status)
+			ui.Spacer(c)
+			if finalResult != "" {
+				a.action(c, "复制结果").OnClick(func() {
+					c.WriteClipboard(finalResult)
+					c.Toast(a.tr("已复制工作流结果"))
+				})
+			}
+			if status == "cancelled" || status == "interrupted" || status == "stopped" {
+				a.action(c, "恢复运行").OnClick(func() {
+					id := l.WorkflowSelected
+					a.requestConfirmation("恢复工作流？", "未完成步骤可能重复执行写入或命令。请先检查执行记录。", func() { a.workflowAction(id, "resume", map[string]any{"acknowledge_incomplete_actions": true}) })
+				})
+			}
+		})
+		if e := str(detail["error"]); e != "" {
+			ui.Text(c, e).FontSize(12).TextColor(c.Theme().Danger)
+		}
+		if len(actors) > 0 {
+			var parts []string
+			for _, name := range sortedKeys(actors) {
+				parts = append(parts, fmt.Sprintf("角色 %s · 会话 %s", name, str(actors[name])))
+			}
+			a.note(c, strings.Join(parts, "  |  "))
+		}
+		if finalResult != "" {
+			a.heading(c, "最终结果")
+			ui.Scroll(c.Key("wf-final-result")).MaxHeight(320).Padding(10, 12).Radius(8).Background(c.Theme().Background.Alpha(.55)).Border(1, c.Theme().Border).Children(func() {
+				ui.Text(c, finalResult).FontSize(12).LineHeight(1.65).Selectable()
+			})
+		}
+	})
+
 	state := object(detail["state"])
 	actorNames := map[string]string{}
 	for _, v := range list(state["actors"]) {
@@ -63,45 +134,52 @@ func (a *preview) liveWorkflowSettings(c *ui.Context) {
 			actorNames[site] = name
 		}
 	}
-	for _, v := range list(state["nodes"]) {
-		n := object(v)
-		label := str(n["siteId"])
-		if label == "" {
-			label = str(n["site_id"])
-		}
-		status := str(n["status"])
-		if name := actorNames[str(n["actorSiteId"])]; name != "" {
-			label = name + " / " + label
-		}
-		if label != "" || status != "" {
-			a.note(c, fmt.Sprintf("%s · %s", label, workflowStatus(status)))
-		}
-		if result := n["result"]; result != nil {
-			b, _ := json.Marshal(result)
-			text := string(b)
-			if len([]rune(text)) > 500 {
-				text = string([]rune(text)[:500]) + "…"
+	nodes := list(state["nodes"])
+	if len(nodes) > 0 {
+		a.settingsCard(c, "workflow-steps-card", func() {
+			a.heading(c, "执行步骤")
+			for idx, v := range nodes {
+				n := object(v)
+				label := str(n["siteId"])
+				if label == "" {
+					label = str(n["site_id"])
+				}
+				nodeStatus := str(n["status"])
+				if name := actorNames[str(n["actorSiteId"])]; name != "" {
+					label = name + " / " + label
+				}
+				nodeResult := formatWorkflowPayload(n["result"])
+				nodeErr := formatWorkflowPayload(n["error"])
+				row := ui.Column(c.Key(fmt.Sprintf("wf-node-%d", idx))).Padding(8, 0, 4, 0).Gap(6)
+				if idx > 0 {
+					row.BorderWidth(1, 0, 0, 0).BorderColor(c.Theme().Border)
+				}
+				row.Children(func() {
+					ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, label).FontSize(13).FontWeight(500).Grow(1).MinWidth(0)
+						a.workflowStatusBadge(c, nodeStatus)
+					})
+					if nodeErr != "" {
+						ui.Text(c, "错误："+nodeErr).FontSize(12).TextColor(c.Theme().Danger)
+					}
+					if nodeResult != "" {
+						if finalResult != "" && nodeResult == finalResult {
+							a.note(c, "输出与上方「最终结果」一致。")
+						} else {
+							previewText := nodeResult
+							if runes := []rune(previewText); len(runes) > 180 {
+								previewText = string(runes[:180]) + "…"
+							}
+							nativeDisclosure(c, fmt.Sprintf("wf-node-result-%d", idx), "查看步骤输出", func() {
+								ui.Scroll(c.Key(fmt.Sprintf("wf-node-scroll-%d", idx))).MaxHeight(220).Padding(8, 10).Radius(6).Background(c.Theme().Background.Alpha(.55)).Border(1, c.Theme().Border).Children(func() {
+									ui.Text(c, nodeResult).FontSize(12).LineHeight(1.6).Selectable()
+								})
+							})
+							a.note(c, previewText)
+						}
+					}
+				})
 			}
-			a.note(c, "结果："+strings.Trim(text, "\""))
-		}
-		if failure := n["error"]; failure != nil {
-			b, _ := json.Marshal(failure)
-			a.note(c, "错误："+string(b))
-		}
-	}
-	actors := object(detail["sessions"])
-	for name, id := range actors {
-		a.note(c, fmt.Sprintf("角色 %s · 会话 %s", name, str(id)))
-	}
-	if result := detail["result"]; result != nil {
-		b, _ := json.Marshal(result)
-		a.note(c, "结果："+strings.Trim(string(b), "\""))
-	}
-	status := str(detail["status"])
-	if status == "cancelled" || status == "interrupted" || status == "stopped" {
-		a.action(c, "恢复运行").AlignSelf(ui.Start).OnClick(func() {
-			id := l.WorkflowSelected
-			a.requestConfirmation("恢复工作流？", "未完成步骤可能重复执行写入或命令。请先检查执行记录。", func() { a.workflowAction(id, "resume", map[string]any{"acknowledge_incomplete_actions": true}) })
 		})
 	}
 }
@@ -124,8 +202,6 @@ func workflowStatus(v string) string {
 		return "已取消"
 	case "interrupted":
 		return "已中断"
-	case "pending":
-		return "等待中"
 	default:
 		return v
 	}
