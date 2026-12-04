@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -131,23 +133,59 @@ func (s *Store) ListBuiltinPresetStatuses(ctx context.Context) ([]BuiltinPresetS
 	return out, nil
 }
 
+// InstallBuiltinPresetOptions carries optional user-confirmed initial bindings
+// when enabling a bundled preset for the first time.
+type InstallBuiltinPresetOptions struct {
+	Workspace          string   `json:"workspace,omitempty"`
+	KnowledgeSourceIDs []string `json:"knowledge_source_ids,omitempty"`
+}
+
 // InstallBuiltinPreset creates a bundled expert in the local store if absent.
 // If the expert is already installed, it returns the stored definition without
 // overwriting user customizations or disabled state.
-func (s *Store) InstallBuiltinPreset(ctx context.Context, presetID string) (Agent, error) {
+func (s *Store) InstallBuiltinPreset(ctx context.Context, presetID string, opts ...InstallBuiltinPresetOptions) (Agent, error) {
 	preset, ok := findBuiltinPreset(presetID)
 	if !ok {
 		return Agent{}, fmt.Errorf("%w: unknown builtin preset %q", ErrNotFound, presetID)
+	}
+	var opt InstallBuiltinPresetOptions
+	if len(opts) > 0 {
+		opt = opts[0]
+	}
+	workspace := strings.TrimSpace(opt.Workspace)
+	if workspace != "" {
+		if !filepath.IsAbs(workspace) {
+			return Agent{}, fmt.Errorf("workspace must be an absolute path")
+		}
+		workspace = filepath.Clean(workspace)
+	}
+	knowledge := []KnowledgeBinding{}
+	seenSources := map[string]bool{}
+	for _, rawID := range opt.KnowledgeSourceIDs {
+		sourceID := strings.TrimSpace(rawID)
+		if sourceID == "" || seenSources[sourceID] {
+			continue
+		}
+		source, err := s.GetSource(ctx, sourceID)
+		if err != nil {
+			return Agent{}, err
+		}
+		if source.Disabled {
+			return Agent{}, fmt.Errorf("knowledge source %q is disabled", sourceID)
+		}
+		knowledge = append(knowledge, KnowledgeBinding{SourceID: sourceID, Access: "read"})
+		seenSources[sourceID] = true
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	agent := Agent{
 		ID:            preset.ID,
 		Name:          preset.Name,
 		Instructions:  preset.Instructions,
+		Workspace:     workspace,
 		MemoryEnabled: preset.MemoryEnabled,
 		Tools:         slices.Clone(preset.Tools),
 		Skills:        slices.Clone(preset.Skills),
-		Knowledge:     []KnowledgeBinding{},
+		Knowledge:     knowledge,
 		Version:       1,
 		PresetVersion: preset.PresetVersion,
 		UpdatedAt:     now,

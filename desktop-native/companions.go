@@ -3,8 +3,15 @@ package main
 import (
 	"fmt"
 	"net/url"
+	"path/filepath"
+	"slices"
 
 	"github.com/egoist/mygo/ui"
+)
+
+const (
+	builtinKnowledgeAgentID = "agent-builtin-knowledge"
+	builtinReviewerAgentID  = "agent-builtin-reviewer"
 )
 
 type nativeCompanionStatus struct {
@@ -70,6 +77,44 @@ func (a *preview) companionByID(id string) (nativeCompanionStatus, bool) {
 	return nativeCompanionStatus{}, false
 }
 
+func (a *preview) businessAgentByID(id string) (nativeBusinessAgent, bool) {
+	for _, item := range a.businessAgents() {
+		if item.ID == id {
+			return item, true
+		}
+	}
+	return nativeBusinessAgent{}, false
+}
+
+func (a *preview) knowledgeSourceByPath(dirPath string) (nativeKnowledgeSource, bool) {
+	target := filepath.Clean(dirPath)
+	for _, src := range a.knowledgeSources() {
+		if filepath.Clean(src.Path) == target {
+			return src, true
+		}
+	}
+	return nativeKnowledgeSource{}, false
+}
+
+func (a *preview) activeKnowledgeSourceIDs() []string {
+	ids := []string{}
+	for _, src := range a.knowledgeSources() {
+		if !src.Disabled && src.Available {
+			ids = append(ids, src.ID)
+		}
+	}
+	return ids
+}
+
+func agentHasKnowledge(ag nativeBusinessAgent, sourceID string) bool {
+	for _, binding := range ag.Knowledge {
+		if binding.SourceID == sourceID {
+			return true
+		}
+	}
+	return false
+}
+
 func companionStatusText(st nativeCompanionStatus) string {
 	switch st.Status {
 	case "ready":
@@ -98,9 +143,38 @@ func (a *preview) importQuietFolder(folder nativeQuietFolder) {
 	})
 }
 
-func (a *preview) installBuiltinPreset(preset nativeBuiltinPreset) {
-	a.operation("preset-install-"+preset.ID, "POST", "/agents/presets/"+url.PathEscape(preset.ID)+"/install", nil, func(any) {
-		a.Settings.message("已启用内置专家：" + preset.Name)
+func (a *preview) bindSourceToKnowledgeAgent(src nativeKnowledgeSource) {
+	ag, ok := a.businessAgentByID(builtinKnowledgeAgentID)
+	if !ok || agentHasKnowledge(ag, src.ID) {
+		return
+	}
+	updated := ag
+	updated.Knowledge = append(slices.Clone(ag.Knowledge), nativeKnowledgeBinding{SourceID: src.ID, Access: "read"})
+	a.operation("quiet-bind-"+src.ID, "PUT", "/agents/"+url.PathEscape(updated.ID), updated, func(any) {
+		a.Settings.message("已将知识来源「" + src.Name + "」绑定到知识库助手。")
+		a.refreshBusiness()
+	})
+}
+
+func (a *preview) installBuiltinPreset(preset nativeBuiltinPreset, sourceIDs []string) {
+	var body any
+	if len(sourceIDs) > 0 {
+		body = map[string]any{"knowledge_source_ids": sourceIDs}
+	}
+	a.operation("preset-install-"+preset.ID, "POST", "/agents/presets/"+url.PathEscape(preset.ID)+"/install", body, func(v any) {
+		if preset.ID == builtinReviewerAgentID {
+			installed := businessDecode[nativeBusinessAgent](v)
+			if installed.ID != "" {
+				a.editBusinessAgent(installed)
+				a.Settings.message("已启用代码审查专家，请指定待审查的项目目录后保存。")
+			} else {
+				a.Settings.message("已启用内置专家：" + preset.Name)
+			}
+		} else if len(sourceIDs) > 0 {
+			a.Settings.message(fmt.Sprintf("已启用内置专家「%s」并绑定 %d 个知识来源。", preset.Name, len(sourceIDs)))
+		} else {
+			a.Settings.message("已启用内置专家：" + preset.Name)
+		}
 		a.refreshBusiness()
 	})
 }
@@ -111,7 +185,7 @@ func (a *preview) companionStrip(c *ui.Context) {
 		return
 	}
 	a.heading(c, "推荐本地搭档")
-	a.note(c, "EasyAgent 通过本地 CLI 与技能直接协同专业工具，装好即用、不强绑定。")
+	a.note(c, "EasyAgent 通过本地目录、CLI 与技能协同专业工具，装好即用、不强绑定。")
 	for _, item := range items {
 		ui.Column(c.Key("companion-"+item.ID)).Label("推荐搭档："+item.Name).Padding(12, 0).Gap(6).BorderWidth(0, 0, 1, 0).BorderColor(c.Theme().Border).Children(func() {
 			ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
@@ -139,6 +213,7 @@ func (a *preview) quietFoldersImportSection(c *ui.Context) {
 	if len(folders) == 0 {
 		return
 	}
+	knowledgeAgent, hasKnowledgeAgent := a.businessAgentByID(builtinKnowledgeAgentID)
 	a.heading(c, "从 Quiet.md 导入知识来源")
 	a.note(c, "已检测到本机 Quiet.md 侧边栏目录，可直接一键接入为知识来源。")
 	for _, folder := range folders {
@@ -152,6 +227,12 @@ func (a *preview) quietFoldersImportSection(c *ui.Context) {
 				}
 				if f.AlreadyAdded {
 					a.businessBadge(c, "已添加")
+					if hasKnowledgeAgent && !knowledgeAgent.Disabled {
+						if src, ok := a.knowledgeSourceByPath(f.Path); ok && !src.Disabled && !agentHasKnowledge(knowledgeAgent, src.ID) {
+							s := src
+							a.action(c, "绑定到知识库助手").Label("绑定 Quiet.md 来源：" + f.Name).Disabled(!a.Live.Connected || a.Live.Loading["quiet-bind-"+s.ID]).OnClick(func() { a.bindSourceToKnowledgeAgent(s) })
+						}
+					}
 				} else if !f.Available {
 					a.businessBadge(c, "目录不可用")
 				} else {
@@ -168,6 +249,7 @@ func (a *preview) builtinPresetsSection(c *ui.Context) {
 	if len(presets) == 0 {
 		return
 	}
+	activeSources := a.activeKnowledgeSourceIDs()
 	a.heading(c, "内置专家")
 	a.note(c, "随 EasyAgent 核心打包，离线即可一键启用；启用后支持自由编辑与停用，升级不覆盖你的修改。")
 	for _, preset := range presets {
@@ -194,8 +276,10 @@ func (a *preview) builtinPresetsSection(c *ui.Context) {
 					} else {
 						a.businessBadge(c, "已启用")
 					}
+				} else if p.ID == builtinKnowledgeAgentID && len(activeSources) > 0 {
+					a.primary(c, "启用并绑定知识来源").Label("启用内置专家：" + p.Name).Disabled(!a.Live.Connected || loading).OnClick(func() { a.installBuiltinPreset(p, activeSources) })
 				} else {
-					a.primary(c, "一键启用").Label("启用内置专家：" + p.Name).Disabled(!a.Live.Connected || loading).OnClick(func() { a.installBuiltinPreset(p) })
+					a.primary(c, "一键启用").Label("启用内置专家：" + p.Name).Disabled(!a.Live.Connected || loading).OnClick(func() { a.installBuiltinPreset(p, nil) })
 				}
 			})
 			a.note(c, p.Description)

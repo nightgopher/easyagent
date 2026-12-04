@@ -10,6 +10,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func writeSkillFixture(t *testing.T, root, name string) {
+	t.Helper()
+	dir := filepath.Join(root, name)
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	content := "---\nname: " + name + "\ndescription: test skill " + name + "\n---\n# " + name + "\n"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(content), 0o644))
+}
+
 func TestProbeDetectsReadyCompanionsAndQuietFolders(t *testing.T) {
 	home := t.TempDir()
 	notesDir := filepath.Join(home, "Notes")
@@ -17,11 +25,8 @@ func TestProbeDetectsReadyCompanionsAndQuietFolders(t *testing.T) {
 	require.NoError(t, os.MkdirAll(notesDir, 0o755))
 	require.NoError(t, os.MkdirAll(lessonsDir, 0o755))
 
-	skillsDir := filepath.Join(home, ".agents", "skills")
-	require.NoError(t, os.MkdirAll(filepath.Join(skillsDir, IDQuietMD), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(skillsDir, IDQuietMD, "SKILL.md"), []byte("# quiet"), 0o644))
-	require.NoError(t, os.MkdirAll(filepath.Join(skillsDir, IDEgoBrowser), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(skillsDir, IDEgoBrowser, "SKILL.md"), []byte("# ego"), 0o644))
+	writeSkillFixture(t, filepath.Join(home, ".agents", "skills"), IDQuietMD)
+	writeSkillFixture(t, filepath.Join(home, ".claude", "skills"), IDEgoBrowser)
 
 	prober := Prober{
 		HomeDir: home,
@@ -64,6 +69,7 @@ func TestProbeDetectsReadyCompanionsAndQuietFolders(t *testing.T) {
 	ego := snap.Companions[1]
 	require.Equal(t, IDEgoBrowser, ego.ID)
 	require.Equal(t, StatusReady, ego.Status)
+	require.True(t, ego.SkillInstalled)
 	require.Equal(t, "ego-browser 0.6.3.17", ego.Version)
 
 	require.Len(t, snap.QuietFolders, 3)
@@ -78,11 +84,34 @@ func TestProbeDetectsReadyCompanionsAndQuietFolders(t *testing.T) {
 	require.False(t, snap.QuietFolders[2].Available)
 }
 
+func TestProbeUsesSessionSkillDirsAndIgnoresUnloadedPaths(t *testing.T) {
+	home := t.TempDir()
+	// Skills placed in ~/.gemini/config/skills are not loaded by default EasyAgent sessions.
+	writeSkillFixture(t, filepath.Join(home, ".gemini", "config", "skills"), IDEgoBrowser)
+
+	customDir := filepath.Join(home, "custom-skills")
+	writeSkillFixture(t, customDir, IDQuietMD)
+
+	prober := Prober{
+		HomeDir:   home,
+		SkillDirs: []string{customDir},
+		LookPath: func(string) (string, error) {
+			return "", errors.New("not in PATH")
+		},
+		Stat: func(string) (os.FileInfo, error) {
+			return nil, os.ErrNotExist
+		},
+	}
+	snap := prober.Probe(context.Background())
+	require.Equal(t, StatusSkillOnly, snap.Companions[0].Status)
+	require.True(t, snap.Companions[0].SkillInstalled)
+	require.Equal(t, StatusNotInstalled, snap.Companions[1].Status)
+	require.False(t, snap.Companions[1].SkillInstalled)
+}
+
 func TestProbeHandlesMissingAndPartialStates(t *testing.T) {
 	home := t.TempDir()
-	skillsDir := filepath.Join(home, ".agents", "skills")
-	require.NoError(t, os.MkdirAll(filepath.Join(skillsDir, IDEgoBrowser), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(skillsDir, IDEgoBrowser, "SKILL.md"), []byte("# ego"), 0o644))
+	writeSkillFixture(t, filepath.Join(home, ".agents", "skills"), IDEgoBrowser)
 
 	quietBin := filepath.Join(home, ".local", "bin", "quiet")
 	require.NoError(t, os.MkdirAll(filepath.Dir(quietBin), 0o755))

@@ -13,7 +13,8 @@ import (
 
 func TestCompanionsQuietImportAndBuiltinPresetUI(t *testing.T) {
 	imported := make(chan map[string]any, 1)
-	installed := make(chan string, 1)
+	installed := make(chan map[string]any, 1)
+	bound := make(chan nativeBusinessAgent, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
@@ -23,8 +24,15 @@ func TestCompanionsQuietImportAndBuiltinPresetUI(t *testing.T) {
 			imported <- body
 			fmt.Fprint(w, `{"id":"src-1","name":"notes","path":"/Users/test/Notes","directories":["."],"version":1}`)
 		case r.Method == "POST" && r.URL.Path == "/agents/presets/agent-builtin-knowledge/install":
-			installed <- r.URL.Path
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			installed <- body
 			fmt.Fprint(w, `{"id":"agent-builtin-knowledge","name":"知识库助手","version":1}`)
+		case r.Method == "PUT" && r.URL.Path == "/agents/agent-builtin-knowledge":
+			var body nativeBusinessAgent
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			bound <- body
+			_ = json.NewEncoder(w).Encode(body)
 		default:
 			fmt.Fprint(w, `{}`)
 		}
@@ -46,7 +54,7 @@ func TestCompanionsQuietImportAndBuiltinPresetUI(t *testing.T) {
 	}
 	a.Live.Data["builtin-presets"] = map[string]any{
 		"presets": []nativeBuiltinPreset{
-			{ID: "agent-builtin-knowledge", Name: "知识库助手", Description: "整理笔记与多维表格", RecommendedCompanions: []string{"quiet-md"}, Installed: false},
+			{ID: "agent-builtin-knowledge", Name: "知识库助手", Description: "整理笔记与知识来源", RecommendedCompanions: []string{"quiet-md"}, Installed: false},
 			{ID: "agent-builtin-reviewer", Name: "代码审查专家", Description: "只读代码审查", Installed: true},
 		},
 	}
@@ -70,7 +78,7 @@ func TestCompanionsQuietImportAndBuiltinPresetUI(t *testing.T) {
 		t.Fatal("timed out waiting for Quiet.md folder import request")
 	}
 
-	// 2. Agents tab renders builtin presets and triggers install endpoint.
+	// 2. Agents tab renders builtin presets and installs knowledge assistant with active source IDs.
 	a.Settings.Tab = "agents"
 	tt = ui.NewTester(a.View, 1100, 900)
 	for _, want := range []string{"内置专家", "启用内置专家：知识库助手"} {
@@ -78,13 +86,39 @@ func TestCompanionsQuietImportAndBuiltinPresetUI(t *testing.T) {
 			t.Fatalf("expected %q in agents view", want)
 		}
 	}
-	a.installBuiltinPreset(a.builtinPresetsList()[0])
+	a.installBuiltinPreset(a.builtinPresetsList()[0], a.activeKnowledgeSourceIDs())
 	select {
 	case got := <-installed:
-		if got != "/agents/presets/agent-builtin-knowledge/install" {
-			t.Fatalf("unexpected preset install path: %s", got)
+		ids, _ := got["knowledge_source_ids"].([]any)
+		if len(ids) != 2 {
+			t.Fatalf("expected 2 knowledge_source_ids on install, got: %+v", got)
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("timed out waiting for builtin preset install request")
+	}
+
+	// 3. When knowledge assistant is installed without binding an added Quiet.md source, bind button works.
+	a.Live.Data["business-agents"] = map[string]any{
+		"agents": []nativeBusinessAgent{
+			{ID: "agent-builtin-knowledge", Name: "知识库助手", Instructions: "检索知识", Tools: businessDefaultTools, MemoryEnabled: true, Version: 1},
+		},
+	}
+	a.Settings.Tab = "memory-knowledge"
+	tt = ui.NewTester(a.View, 1100, 900)
+	if _, ok := tt.Find("绑定 Quiet.md 来源：agent-lessons"); !ok {
+		t.Fatal("expected explicit bind button for added Quiet.md source")
+	}
+	src, ok := a.knowledgeSourceByPath("/srv/knowledge/agent-lessons")
+	if !ok {
+		t.Fatal("expected knowledge source by path")
+	}
+	a.bindSourceToKnowledgeAgent(src)
+	select {
+	case got := <-bound:
+		if len(got.Knowledge) != 1 || got.Knowledge[0].SourceID != src.ID {
+			t.Fatalf("expected bound source %s, got: %+v", src.ID, got.Knowledge)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for bind request")
 	}
 }

@@ -10,6 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/nightgopher/easyagent/sdk/runtime"
+	"github.com/nightgopher/easyagent/sdk/skill"
 )
 
 const (
@@ -106,7 +109,7 @@ func (p Prober) run(ctx context.Context, timeout time.Duration, bin string, args
 	if p.Run != nil {
 		return p.Run(runCtx, bin, args...)
 	}
-	cmd := exec.CommandContext(runCtx, bin, args...)
+	cmd := exec.CommandContext(runCtx, bin, args...) // #nosec G204 -- bin is resolved from local companion paths; callers supply fixed probe arguments.
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out
@@ -129,24 +132,27 @@ func (p Prober) findBinary(name string, extraCandidates ...string) string {
 	return ""
 }
 
-func (p Prober) hasSkill(skillName string) bool {
-	dirs := p.SkillDirs
-	if len(dirs) == 0 {
-		home := p.home()
-		if home != "" {
-			dirs = []string{
-				filepath.Join(home, ".agents", "skills"),
-				filepath.Join(home, ".easyagent", "skills"),
-				filepath.Join(home, ".gemini", "config", "skills"),
-			}
+func (p Prober) resolvedSkillDirs() []string {
+	if len(p.SkillDirs) > 0 {
+		return p.SkillDirs
+	}
+	if p.HomeDir != "" {
+		return []string{
+			filepath.Join(p.HomeDir, ".agents", "skills"),
+			filepath.Join(p.HomeDir, ".claude", "skills"),
 		}
 	}
-	for _, dir := range dirs {
-		if dir == "" {
-			continue
-		}
-		skillFile := filepath.Join(dir, skillName, "SKILL.md")
-		if info, err := p.stat(skillFile); err == nil && !info.IsDir() {
+	return runtime.GlobalSkillDirs(nil, "")
+}
+
+func (p Prober) hasSkill(skillName string) bool {
+	dirs := p.resolvedSkillDirs()
+	if len(dirs) == 0 {
+		return false
+	}
+	loaded := skill.LoadFromDirs(dirs...)
+	for _, s := range loaded.Skills {
+		if s.Name == skillName {
 			return true
 		}
 	}

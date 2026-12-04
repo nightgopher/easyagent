@@ -2,9 +2,12 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"path/filepath"
 
+	"github.com/nightgopher/easyagent/internal/agentdata"
 	"github.com/nightgopher/easyagent/internal/companions"
 )
 
@@ -12,6 +15,9 @@ func (s *Server) companionsStatus(w http.ResponseWriter, r *http.Request) {
 	prober := companions.Prober{}
 	if s.companionProber != nil {
 		prober = *s.companionProber
+	}
+	if len(prober.SkillDirs) == 0 && prober.HomeDir == "" {
+		prober.SkillDirs = s.app.GlobalSkillDirs()
 	}
 	snap := prober.Probe(r.Context())
 	if len(snap.QuietFolders) > 0 {
@@ -49,7 +55,16 @@ func (s *Server) builtinAgentPresets(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) installBuiltinAgentPreset(w http.ResponseWriter, r *http.Request) {
 	presetID := r.PathValue("preset")
-	agent, err := s.app.Agents().InstallBuiltinPreset(r.Context(), presetID)
+	var opts agentdata.InstallBuiltinPresetOptions
+	if r.Body != nil {
+		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32*1024))
+		d.DisallowUnknownFields()
+		if err := d.Decode(&opts); err != nil && !errors.Is(err, io.EOF) {
+			writeError(w, http.StatusBadRequest, "invalid configuration JSON")
+			return
+		}
+	}
+	agent, err := s.app.Agents().InstallBuiltinPreset(r.Context(), presetID, opts)
 	if err != nil {
 		agentDataError(w, err)
 		return
