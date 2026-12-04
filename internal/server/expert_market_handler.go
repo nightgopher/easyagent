@@ -47,6 +47,8 @@ func (s *Server) registerExpertMarketRoutes(mux *http.ServeMux) {
 	}
 	mux.HandleFunc("GET /experts/market/templates", s.expertMarketTemplates)
 	mux.HandleFunc("POST /experts/market/install", s.expertMarketInstall)
+	mux.HandleFunc("POST /experts/bundled/install", s.bundledExpertInstall)
+	mux.HandleFunc("GET /experts/bundled/installed", s.bundledExpertInstalled)
 }
 
 // expertMarketTemplates serves GET /experts/market/templates: the sanitized
@@ -109,9 +111,10 @@ func (s *Server) privateExpertTemplates(ctx context.Context) ([]expertmarket.Tem
 }
 
 type expertMarketInstallRequest struct {
-	ID     string `json:"id"`
-	Kind   string `json:"kind"`
-	Locale string `json:"locale,omitempty"` // zh (default) | en
+	ID        string                  `json:"id"`
+	Kind      string                  `json:"kind"`
+	Locale    string                  `json:"locale,omitempty"` // zh (default) | en
+	Templates []expertmarket.Template `json:"templates,omitempty"`
 }
 
 // expertMarketInstall serves POST /experts/market/install. Each install
@@ -138,13 +141,58 @@ func (s *Server) expertMarketInstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.installExpertMarketRequest(w, r, req, nil)
+}
+
+// bundledExpertInstalled returns only public install records; catalog data stays in the client.
+func (s *Server) bundledExpertInstalled(w http.ResponseWriter, r *http.Request) {
+	records, err := readExpertInstalls(s.app.Config().DataDir)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "无法读取安装记录")
+		return
+	}
+	visible := make([]expertInstallRecord, 0, len(records.Items))
+	for _, record := range records.Items {
+		if !record.Private {
+			visible = append(visible, record)
+		}
+	}
+	writeJSON(w, map[string]any{"installed": visible})
+}
+
+// bundledExpertInstall accepts the catalog packaged with the desktop client.
+func (s *Server) bundledExpertInstall(w http.ResponseWriter, r *http.Request) {
+	var req expertMarketInstallRequest
+	if !decodeAgentJSON(w, r, &req) {
+		return
+	}
+	if req.ID == "" || (req.Kind != "expert" && req.Kind != "team") || (req.Locale != "" && req.Locale != "zh" && req.Locale != "en") {
+		writeError(w, http.StatusBadRequest, "invalid bundled template request")
+		return
+	}
+	if req.Locale == "" {
+		req.Locale = "zh"
+	}
+	items, err := expertmarket.SanitizeTemplates(req.Templates)
+	if err != nil || len(items) == 0 {
+		writeError(w, http.StatusBadRequest, "invalid bundled expert catalog")
+		return
+	}
+	s.installExpertMarketRequest(w, r, req, items)
+}
+
+func (s *Server) installExpertMarketRequest(w http.ResponseWriter, r *http.Request, req expertMarketInstallRequest, bundled []expertmarket.Template) {
+	locale, kind := req.Locale, expertmarket.Kind(req.Kind)
 	// Installs are quick but touch the ledger; keep them serialized.
 	expertInstallMu.Lock()
 	defer expertInstallMu.Unlock()
 
-	source := s.app.ExpertMarketSource()
-	source.Refresh(r.Context())
-	items, _ := source.Current()
+	items := bundled
+	if bundled == nil {
+		source := s.app.ExpertMarketSource()
+		source.Refresh(r.Context())
+		items, _ = source.Current()
+	}
 	var tpl *expertmarket.Template
 	var privateProfileWorkspace string
 	var privateSkillDirs []string
@@ -154,7 +202,7 @@ func (s *Server) expertMarketInstall(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
-	if tpl == nil {
+	if tpl == nil && bundled == nil {
 		private, err := s.privateExpertTemplates(r.Context())
 		if err == nil {
 			for i := range private {
