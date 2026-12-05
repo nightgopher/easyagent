@@ -14,17 +14,24 @@ type Provider interface {
 }
 
 type Registry struct {
-	mu        sync.RWMutex
-	providers map[string]Provider
+	mu             sync.RWMutex
+	providers      map[string]Provider
+	privacyMasking bool
 }
 
 func NewRegistry() *Registry {
 	return &Registry{providers: make(map[string]Provider)}
 }
 
+// EnablePrivacy wraps every subsequently registered provider.
+func (r *Registry) EnablePrivacy() { r.mu.Lock(); defer r.mu.Unlock(); r.privacyMasking = true }
+
 func (r *Registry) Register(provider Provider) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.privacyMasking {
+		provider = &PrivacyProvider{Inner: provider}
+	}
 	r.providers[provider.Name()] = provider
 }
 

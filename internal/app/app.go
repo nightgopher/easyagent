@@ -96,6 +96,9 @@ func New(opts AppOptions) (*App, error) {
 
 	// Provider registry
 	reg := providers.NewRegistry()
+	if cfg.PrivacyMasking {
+		reg.EnablePrivacy()
+	}
 	if !opts.AllowUnconfiguredProvider || cfg.Provider != "" {
 		if err := registerProviders(reg, cfg); err != nil {
 			return nil, fmt.Errorf("provider setup: %w", err)

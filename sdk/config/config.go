@@ -49,6 +49,7 @@ func sanitizeConfigString(s string) string {
 }
 
 type Config struct {
+	PrivacyMasking                bool // opt-in reversible credential masking for chat providers
 	ThinkingMode, ReasoningEffort string
 	ThinkingBudget                int
 	Name                          string
@@ -268,6 +269,7 @@ func getEnvInt(name string, fallback int) int {
 
 // LoadFromEnv 从环境变量中加载配置，覆盖默认值。
 func (c *Config) LoadFromEnv() {
+	c.PrivacyMasking = getEnvBool("EA_PRIVACY_MASKING", c.PrivacyMasking)
 	if value := getEnv("EA_TOOL_SEARCH", ""); value != "" {
 		c.ToolSearch = value
 	}
@@ -474,6 +476,7 @@ func LoadDotEnv(path string) error {
 // yamlConfig is the YAML representation of Config for file-based configuration.
 // Uses yaml tags so users can write easyagent.yaml (legacy pi-go.yaml is still accepted).
 type yamlConfig struct {
+	PrivacyMasking        *bool  `yaml:"privacy_masking,omitempty"`
 	ThinkingMode          string `yaml:"thinking,omitempty"`
 	ReasoningEffort       string `yaml:"reasoning_effort,omitempty"`
 	ThinkingBudget        int    `yaml:"thinking_budget,omitempty"`
@@ -611,6 +614,9 @@ func (c *Config) LoadFromYAML(path string) error {
 	}
 	if yc.DataDir != "" {
 		c.DataDir = yc.DataDir
+	}
+	if yc.PrivacyMasking != nil {
+		c.PrivacyMasking = *yc.PrivacyMasking
 	}
 	if yc.Provider != "" {
 		c.Provider = yc.Provider
