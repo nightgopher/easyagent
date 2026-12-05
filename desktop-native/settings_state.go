@@ -165,6 +165,7 @@ type settingsState struct {
 	HookEditIndex                  int
 	HookEpoch                      uint64
 	RelayURL, RelayRegistrationKey string
+	DirectAddress                  string
 	Business                       businessSettingsState
 	Teams                          teamSettingsState
 	modelForm

@@ -681,6 +681,7 @@ func (a *preview) cancelMCPLogin() {
 }
 func (a *preview) cancelSettingsTransient() {
 	a.clearRemotePair()
+	a.Live.Direct.Token = ""
 	a.Settings.RelayURL, a.Settings.RelayRegistrationKey = "", ""
 	a.cancelMCPStatus()
 	a.Settings.HostTokenField.CancelFocus()

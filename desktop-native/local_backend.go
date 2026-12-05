@@ -58,6 +58,8 @@ type clientConfig struct {
 	PreviousModel *modelConfig           `json:",omitempty"`
 	ModelProfiles map[string]modelConfig `json:",omitempty"`
 	Workspace     string
+	// DirectAccess 属于这台电脑而非某个运行主机，直连开启时本地核心额外监听它。
+	DirectAccess *directAccessConfig `json:"direct_access,omitempty"`
 }
 
 // A distinct persisted mode prevents older clients from applying an old shared
@@ -111,6 +113,7 @@ type localBackend struct {
 	cmd         *exec.Cmd
 	done        chan struct{}
 	client      *backendClient
+	directErr   string // 直连未生效的原因，空字符串表示正常
 	closed      bool
 	dir         string
 	watchOn     bool
@@ -288,7 +291,20 @@ func (m *localBackend) start(ctx context.Context, dir string, model modelConfig,
 			env["PATH"] = nodeDir + string(os.PathListSeparator) + os.Getenv("PATH")
 		}
 	}
-	cmd := exec.Command(binary, "serve", "--listen", address)
+	serveArgs := []string{"--listen", address}
+	m.directErr = ""
+	if direct := readDirectAccess(dir); direct != nil {
+		// 直连是附加能力：令牌不可用时保持仅本机可连，原因在设置页可见。
+		// env 在上面已按随机令牌构造，换用稳定令牌时两处都要更新。
+		if stable, err := directToken(secrets); err == nil {
+			token = stable
+			env["EA_SERVER_API_KEY"] = stable
+			serveArgs = append(serveArgs, "--also-listen", direct.listen())
+		} else {
+			m.directErr = "直连未生效：" + err.Error()
+		}
+	}
+	cmd := exec.Command(binary, append([]string{"serve"}, serveArgs...)...)
 	cmd.Dir = home
 	cmd.Env = filterEnvironment(env)
 	// Capture the core's early-output (up to 64KiB) so that when it exits
