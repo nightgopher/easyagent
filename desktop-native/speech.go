@@ -175,23 +175,20 @@ func (a *preview) speechButton(c *ui.Context, text, label string) {
 }
 func (a *preview) speechSettings(c *ui.Context) {
 	a.settingsCard(c, "speech-settings-card", func() {
-		ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-			a.heading(c, "语音朗读")
-			ui.Spacer(c)
-			if platformSpeechAvailable() && a.Live != nil {
-				label := "试听"
-				if a.Live.SpeechPlaying || a.Live.Loading["speech"] {
-					label = "停止试听"
-				}
-				a.action(c, label).OnClick(func() { a.playSpeech("你好，EasyAgent 语音朗读已就绪。") })
-			}
-		})
+		a.heading(c, "语音朗读")
 		if !platformSpeechAvailable() {
 			a.note(c, "当前设备暂不支持朗读。")
 			return
 		}
 		a.speechSettingsBody(c)
 	})
+}
+func (a *preview) speechTestAction(c *ui.Context) {
+	if a.Live != nil && (a.Live.SpeechPlaying || a.Live.Loading["speech"]) {
+		a.action(c, "停止朗读").OnClick(a.stopSpeech)
+		return
+	}
+	a.action(c, "试听声音").OnClick(func() { a.playSpeech("你好，我是 EasyAgent。今天想一起完成什么？") })
 }
 func (a *preview) speechSettingsBody(c *ui.Context) {
 	s := &a.Settings
@@ -223,59 +220,68 @@ func (a *preview) speechSettingsBody(c *ui.Context) {
 	}
 	if s.Preferences.SpeechProvider == "system" {
 		a.note(c, "使用当前设备的系统语音引擎；声音与语言由系统设置管理。")
+		ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+			a.speechTestAction(c)
+		})
 	} else if s.Preferences.SpeechProvider == "siliconflow" {
 		a.note(c, "使用硅基流动语音接口；文字将发送到硅基流动，费用以账号及所选模型为准。")
 		a.input(c, "语音模型", &s.Preferences.SiliconSpeechModel, siliconSpeechDefaultModel, false)
 		a.input(c, "语音音色", &s.Preferences.SiliconSpeechVoice, siliconSpeechDefaultVoice, false)
 		a.input(c, "API 密钥", &s.SpeechAPIKey, "留空保留已保存的密钥", true)
-		a.action(c, "保存语音配置").Disabled(a.Live == nil || a.Live.Loading["speech-config"]).OnClick(func() {
-			key := strings.TrimSpace(s.SpeechAPIKey)
-			if key == "" {
-				s.savePreferences()
-				return
-			}
-			a.run("speech-config", func(context.Context, *backendClient) (any, error) {
-				return nil, a.Live.Secrets.Set(siliconSpeechCredential, key)
-			}, func(any) {
-				s.SpeechAPIKey = ""
-				s.Preferences.SiliconSpeechHasKey = true
-				s.savePreferences()
-			})
-		})
-		if s.Preferences.SiliconSpeechHasKey {
-			a.action(c, "移除语音密钥").Disabled(a.Live == nil || a.Live.Loading["speech-config"]).OnClick(func() {
+		ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+			a.primary(c, "保存语音配置").Disabled(a.Live == nil || a.Live.Loading["speech-config"]).OnClick(func() {
+				key := strings.TrimSpace(s.SpeechAPIKey)
+				if key == "" {
+					s.savePreferences()
+					return
+				}
 				a.run("speech-config", func(context.Context, *backendClient) (any, error) {
-					return nil, a.Live.Secrets.Delete(siliconSpeechCredential)
-				}, func(any) { s.Preferences.SiliconSpeechHasKey = false; s.savePreferences() })
+					return nil, a.Live.Secrets.Set(siliconSpeechCredential, key)
+				}, func(any) {
+					s.SpeechAPIKey = ""
+					s.Preferences.SiliconSpeechHasKey = true
+					s.savePreferences()
+				})
 			})
-		}
+			a.speechTestAction(c)
+			if s.Preferences.SiliconSpeechHasKey {
+				a.action(c, "移除语音密钥").Disabled(a.Live == nil || a.Live.Loading["speech-config"]).OnClick(func() {
+					a.run("speech-config", func(context.Context, *backendClient) (any, error) {
+						return nil, a.Live.Secrets.Delete(siliconSpeechCredential)
+					}, func(any) { s.Preferences.SiliconSpeechHasKey = false; s.savePreferences() })
+				})
+			}
+		})
 	} else if s.Preferences.SpeechProvider == "custom" {
 		a.note(c, "使用 OpenAI 兼容的语音接口，朗读文字会发送到你配置的服务。")
 		a.input(c, "语音接口地址", &s.Preferences.SpeechEndpoint, "https://服务地址/v1/audio/speech", false)
 		a.input(c, "语音模型", &s.Preferences.SpeechModel, "例如 tts-1", false)
 		a.input(c, "语音音色", &s.Preferences.SpeechCustomVoice, "例如 alloy", false)
 		a.input(c, "API 密钥", &s.SpeechAPIKey, "留空保留已保存的密钥", true)
-		a.action(c, "保存语音配置").Disabled(a.Live == nil || a.Live.Loading["speech-config"]).OnClick(func() {
-			key := strings.TrimSpace(s.SpeechAPIKey)
-			if key == "" {
-				s.savePreferences()
-				return
-			}
-			a.run("speech-config", func(context.Context, *backendClient) (any, error) {
-				return nil, a.Live.Secrets.Set(speechCredential, key)
-			}, func(any) {
-				s.SpeechAPIKey = ""
-				s.Preferences.SpeechHasKey = true
-				s.savePreferences()
-			})
-		})
-		if s.Preferences.SpeechHasKey {
-			a.action(c, "移除语音密钥").Disabled(a.Live == nil || a.Live.Loading["speech-config"]).OnClick(func() {
+		ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+			a.primary(c, "保存语音配置").Disabled(a.Live == nil || a.Live.Loading["speech-config"]).OnClick(func() {
+				key := strings.TrimSpace(s.SpeechAPIKey)
+				if key == "" {
+					s.savePreferences()
+					return
+				}
 				a.run("speech-config", func(context.Context, *backendClient) (any, error) {
-					return nil, a.Live.Secrets.Delete(speechCredential)
-				}, func(any) { s.Preferences.SpeechHasKey = false; s.savePreferences() })
+					return nil, a.Live.Secrets.Set(speechCredential, key)
+				}, func(any) {
+					s.SpeechAPIKey = ""
+					s.Preferences.SpeechHasKey = true
+					s.savePreferences()
+				})
 			})
-		}
+			a.speechTestAction(c)
+			if s.Preferences.SpeechHasKey {
+				a.action(c, "移除语音密钥").Disabled(a.Live == nil || a.Live.Loading["speech-config"]).OnClick(func() {
+					a.run("speech-config", func(context.Context, *backendClient) (any, error) {
+						return nil, a.Live.Secrets.Delete(speechCredential)
+					}, func(any) { s.Preferences.SpeechHasKey = false; s.savePreferences() })
+				})
+			}
+		})
 	} else {
 		a.note(c, "使用 Edge 在线自然语音，朗读时文字会发送到微软；需要网络连接。")
 		if s.Preferences.SpeechVoice == "" {
@@ -303,20 +309,18 @@ func (a *preview) speechSettingsBody(c *ui.Context) {
 			s.savePreferences()
 		}
 		a.input(c, "Edge 音色 ID", &s.Preferences.SpeechVoice, "例如 zh-CN-XiaoxiaoNeural", false)
-		a.action(c, "保存音色 ID").OnClick(func() {
-			if !edgeVoiceID.MatchString(s.Preferences.SpeechVoice) {
-				s.Error = "音色 ID 仅能包含字母、数字和连字符"
-				return
-			}
-			s.savePreferences()
+		ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+			a.primary(c, "保存音色 ID").OnClick(func() {
+				if !edgeVoiceID.MatchString(s.Preferences.SpeechVoice) {
+					s.Error = "音色 ID 仅能包含字母、数字和连字符"
+					return
+				}
+				s.savePreferences()
+			})
+			a.speechTestAction(c)
 		})
 	}
 	if a.Live != nil && strings.HasPrefix(a.Live.Error, "朗读失败：") {
 		ui.Text(c, a.Live.Error).TextColor(c.Theme().Danger).Role(ui.RoleStatus)
-	}
-	if a.Live != nil && (a.Live.SpeechPlaying || a.Live.Loading["speech"]) {
-		a.action(c, "停止朗读").OnClick(a.stopSpeech)
-	} else {
-		a.action(c, "试听声音").OnClick(func() { a.playSpeech("你好，我是 EasyAgent。今天想一起完成什么？") })
 	}
 }
