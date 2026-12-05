@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/nightgopher/easyagent/internal/agentdata"
+	"github.com/nightgopher/easyagent/internal/stewardtools"
+	"github.com/nightgopher/easyagent/sdk/sessionmgr"
 	"github.com/stretchr/testify/require"
 )
 
@@ -78,4 +80,40 @@ func TestStewardSessionEndpointRejectsDisabledSteward(t *testing.T) {
 	businessRequest(t, s, "PUT", "/agents/"+steward.ID, steward, 200)
 	w = businessRequest(t, s, "POST", "/agents/steward/session", nil, 409)
 	require.Contains(t, w.Body.String(), "disabled")
+}
+
+func TestStewardDispatchAutoTracksWorkAndSendFollowUp(t *testing.T) {
+	s, _, _ := newRunTestServer(t)
+	ctx := context.Background()
+
+	// Ensure steward session exists for self-target rejection check.
+	w := businessRequest(t, s, "POST", "/agents/steward/session", nil, 200)
+	var stewardResp struct {
+		SessionID string `json:"session_id"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &stewardResp))
+
+	// Dispatch a task session (without prompt so no model turn runs) and confirm auto-tracking in /work.
+	taskSID, _, err := s.dispatchStewardSession(ctx, stewardtools.DispatchRequest{
+		Title: "排查支付回调",
+	})
+	require.NoError(t, err)
+	workItem, err := s.app.Agents().WorkForSession(ctx, taskSID)
+	require.NoError(t, err)
+	require.Equal(t, "排查支付回调", workItem.Title)
+	require.Equal(t, "active", workItem.State)
+
+	// Reject self-send to steward.
+	_, err = s.sendStewardSession(ctx, stewardResp.SessionID, "hi")
+	require.Error(t, err)
+
+	// Reject missing session.
+	_, err = s.sendStewardSession(ctx, "does-not-exist", "hi")
+	require.Error(t, err)
+
+	// Reject archived session.
+	archived := true
+	require.NoError(t, s.app.SessionManager().UpdatePreferences(taskSID, sessionmgr.PreferencePatch{Archived: &archived}))
+	_, err = s.sendStewardSession(ctx, taskSID, "继续检查")
+	require.Error(t, err)
 }

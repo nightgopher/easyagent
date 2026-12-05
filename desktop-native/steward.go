@@ -1,10 +1,13 @@
 package main
 
 import (
+	"fmt"
 	"net/url"
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // desktopStewardID mirrors internal/agentdata.StewardID; the desktop is a
@@ -35,8 +38,85 @@ func (a *preview) openSteward() {
 			return
 		}
 		a.Search = ""
+		delete(a.Live.Data, "steward-attention")
+		delete(a.Live.ResourceErrors, "steward-attention")
 		a.openSessionSearchHit(sessionSearchHit{SessionID: sessionID})
 		a.current().AgentID = desktopStewardID
+	})
+}
+
+func stewardAttentionLabel(item nativeWorkItem) string {
+	switch item.Attention {
+	case "approval":
+		return "待审批"
+	case "failed":
+		return "执行失败"
+	case "waiting_answer":
+		return "等待回答"
+	case "blocked":
+		return "已阻塞"
+	case "waiting_review":
+		return "待验收"
+	default:
+		if item.RunState == "running" {
+			return "执行中"
+		}
+		return "待处理"
+	}
+}
+
+func (a *preview) stewardAttentionItems() []nativeWorkItem {
+	l := a.Live
+	if l == nil || !l.Connected {
+		return nil
+	}
+	if l.Data["steward-attention"] == nil && !l.Loading["steward-attention"] && l.ResourceErrors["steward-attention"] == "" {
+		a.resource("steward-attention", "/work?view=attention&limit=6")
+	}
+	raw := l.Data["steward-attention"]
+	if raw == nil {
+		return nil
+	}
+	page := businessDecode[nativeWorkPage](raw)
+	return page.Items
+}
+
+func (a *preview) stewardAttentionStrip(c *ui.Context) {
+	items := a.stewardAttentionItems()
+	if len(items) == 0 {
+		return
+	}
+	l := a.Live
+	ui.Column(c).Padding(10, 20).Gap(8).Background(c.Theme().Surface).BorderWidth(0, 0, 1, 0).BorderColor(c.Theme().Border).Children(func() {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, fmt.Sprintf("待你拍板（%d 项）", len(items))).FontSize(12).Bold().TextColor(c.Theme().Accent)
+			ui.Spacer(c)
+			flatButton(c, "refresh", "刷新").FontSize(11).Disabled(l.Loading["steward-attention"]).OnClick(func() {
+				delete(l.Data, "steward-attention")
+				delete(l.ResourceErrors, "steward-attention")
+				a.resource("steward-attention", "/work?view=attention&limit=6")
+			})
+			flatButton(c, "sparkle", "让管家汇总").FontSize(11).OnClick(func() {
+				a.current().Draft = "请汇总当前待处理任务的最新进展和阻塞项，并给出下一步建议"
+				a.ReturnToComposer = true
+			})
+			flatButton(c, "activity", "全部任务").FontSize(11).OnClick(a.openWork)
+		})
+		limit := min(len(items), 3)
+		for i := 0; i < limit; i++ {
+			item := items[i]
+			ui.Row(c.Key("steward-attn-"+item.ID)).Gap(8).AlignItems(ui.Center).Children(func() {
+				a.accentBadge(c, stewardAttentionLabel(item))
+				title := item.Title
+				if title == "" {
+					title = item.SessionID
+				}
+				ui.Text(c, title).FontSize(12).MaxLines(1).Grow(1).MinWidth(0)
+				if !item.SessionMissing && item.SessionID != "" {
+					flatButton(c, "arrow-right", "去处理").FontSize(11).OnClick(func() { a.openWorkSession(item) })
+				}
+			})
+		}
 	})
 }
 

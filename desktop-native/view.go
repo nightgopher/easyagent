@@ -154,6 +154,9 @@ func (a *preview) View(c *ui.Context) {
 						toolbar.Height(0).Clip()
 					}
 					toolbar.Children(func() { a.toolbar(c) })
+					if a.Live != nil && a.current().AgentID == desktopStewardID {
+						a.stewardAttentionStrip(c)
+					}
 					a.transcript(c)
 					a.composer(c)
 					if a.Live != nil {
