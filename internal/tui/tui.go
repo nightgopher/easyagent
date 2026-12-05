@@ -64,8 +64,10 @@ type TuiModel struct {
 	err       error
 
 	// Token tracking
-	inputTokens  int
-	outputTokens int
+	inputTokens   int
+	outputTokens  int
+	contextPct    int
+	thinkingLabel string
 
 	// UI metadata
 	provider  string
@@ -420,6 +422,7 @@ func (m *TuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Accumulate token usage
 		m.inputTokens += msg.InputTokens
 		m.outputTokens += msg.OutputTokens
+		m.refreshSessionStats()
 		m.viewport.SetStreaming("")
 		m.viewport.SetMessages(m.messages)
 		// 终端响铃 + 角标提醒：长任务跑完不用来回瞄（用户已滚屏时才响）
@@ -524,6 +527,21 @@ func (m *TuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					Content:   msg.Output,
 					Timestamp: time.Now(),
 				})
+			}
+			if msg.SessionSwitchTo != nil {
+				if as, ok := msg.SessionSwitchTo.(*runtime.AgentSession); ok {
+					m.useSession(as)
+				}
+			}
+			if msg.ClearScreen {
+				m.viewport.Clear()
+				m.messages = []ChatMessage{}
+			}
+			m.refreshSessionStats()
+			if msg.ShouldQuery && msg.QueryPrompt != "" {
+				// runSlashCommandAsync already echoed the user's command line;
+				// start the agent stream directly without duplicating the user bubble.
+				return m.startPromptStream(context.Background(), msg.QueryPrompt, nil)
 			}
 		}
 		m.viewport.SetMessages(m.messages)
@@ -679,10 +697,18 @@ func (m *TuiModel) renderView() string {
 	} else if m.agentBusy && !m.runStarted.IsZero() {
 		mode = formatDuration(time.Since(m.runStarted)) + " · " + mode
 	}
+	var extras []string
+	extras = append(extras, mode)
+	if m.contextPct > 0 {
+		extras = append(extras, fmt.Sprintf("ctx %d%%", m.contextPct))
+	}
+	if m.thinkingLabel != "" {
+		extras = append(extras, m.thinkingLabel)
+	}
 	buf.WriteString(m.statusBar.Render(
 		m.width, status, m.spinnerIdx,
 		m.provider, m.modelID, m.workspace, m.streaming,
-		m.inputTokens, m.outputTokens, mode,
+		m.inputTokens, m.outputTokens, extras...,
 	))
 	m.frameCaret = screenPoint{min(col, m.width-1), inputRow + cursorRow - inputStart}
 	m.hasFrameCaret = true
@@ -736,6 +762,33 @@ func formatArgsForDisplay(args interface{}) string {
 			return string(data)
 		}
 		return fmt.Sprintf("%v", v)
+	}
+}
+
+func (m *TuiModel) refreshSessionStats() {
+	if m.session == nil {
+		m.contextPct = 0
+		m.thinkingLabel = ""
+		return
+	}
+	if usage, err := m.session.ContextUsage(context.Background()); err == nil && usage.WindowKnown && usage.ContextWindow > 0 {
+		pct := (usage.EstimatedTokens * 100) / usage.ContextWindow
+		if pct > 100 {
+			pct = 100
+		}
+		if pct < 0 {
+			pct = 0
+		}
+		m.contextPct = pct
+	}
+	mode, effort, _ := m.session.ThinkingInfo()
+	switch {
+	case effort != "" && effort != "off":
+		m.thinkingLabel = "think:" + effort
+	case mode == "on" || mode == "enabled" || mode == "adaptive":
+		m.thinkingLabel = "think:" + mode
+	default:
+		m.thinkingLabel = ""
 	}
 }
 

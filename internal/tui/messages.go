@@ -10,10 +10,14 @@ import (
 // asynchronously in a background goroutine (slow commands like /compact
 // must not block the Update loop).
 type SlashCmdDoneMsg struct {
-	Input    string // original command line, e.g. "/compact keep the API notes"
-	Output   string
-	Err      error
-	StreamID uint64 // guards against stale results after cancel/restart
+	Input           string // original command line, e.g. "/compact keep the API notes"
+	Output          string
+	ShouldQuery     bool
+	QueryPrompt     string
+	SessionSwitchTo any
+	ClearScreen     bool
+	Err             error
+	StreamID        uint64 // guards against stale results after cancel/restart
 }
 
 // ── Messages (tea.Msg) ────────────────────────────────────────────────────
