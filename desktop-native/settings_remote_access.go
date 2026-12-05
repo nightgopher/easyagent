@@ -182,4 +182,69 @@ func (a *preview) liveRemoteAccessSettings(c *ui.Context) {
 			})
 		}
 	})
+	a.liveDirectAccessSettings(c)
+}
+
+// liveDirectAccessSettings 渲染直连卡片：让同一可信网络里的其他设备用
+// 「服务地址 + 令牌」直接连接这台电脑的本地核心。
+func (a *preview) liveDirectAccessSettings(c *ui.Context) {
+	s, l := &a.Settings, a.Live
+	busy := l.Loading[directAccessLoading]
+	direct := l.Config.DirectAccess
+	ui.Column(c.Key("direct-access-card")).Padding(16).Gap(10).Margin(8, 0, 0, 0).Radius(10).Background(c.Theme().Surface.Alpha(.88)).Border(1, c.Theme().Border).Children(func() {
+		a.heading(c, "直连")
+		if message := l.Direct.Error; message != "" {
+			a.text(c, message).TextColor(c.Theme().Danger)
+		}
+		if direct != nil && direct.Enabled {
+			address := "http://" + direct.listen()
+			config := *direct
+			a.note(c, "其他设备在「运行主机」中填写下面的地址和令牌即可连接这台电脑。任务以你的登录用户身份在这台电脑上执行，等同于本人在此使用 EasyAgent。")
+			ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+				a.text(c, address).Grow(1).MinWidth(0)
+				a.action(c, "复制地址").Disabled(busy).OnClick(func() { c.WriteClipboard(address); c.Toast("已复制地址") })
+			})
+			if status := l.Core.DirectStatus(); status != "" {
+				a.text(c, status).TextColor(c.Theme().Danger)
+			}
+			if message := l.Direct.TokenErr; message != "" {
+				a.text(c, "直连令牌无法读取："+message).TextColor(c.Theme().Danger)
+			}
+			ui.Row(c).Wrap().Gap(8).Children(func() {
+				a.action(c, "复制地址和令牌").Disabled(busy || l.Direct.Token == "").OnClick(func() {
+					c.WriteClipboard("地址：" + address + "\n令牌：" + l.Direct.Token)
+					c.Toast("已复制。令牌等同于这台电脑的登录权限，请勿转发")
+				})
+				a.action(c, "重新生成令牌").Disabled(busy).OnClick(func() {
+					l.Confirm = &nativeConfirmation{"重新生成直连令牌？", "之前分享的令牌立即失效，已连接的设备需要改用新令牌。", func() { a.applyDirectAccess(&config, true) }}
+				})
+			})
+			a.danger(c, "关闭直连").Disabled(busy).AlignSelf(ui.Start).OnClick(func() {
+				l.Confirm = &nativeConfirmation{"关闭直连？", "之前分享的地址和令牌立即失效，其他设备将无法再连接这台电脑。", func() { a.applyDirectAccess(nil, false) }}
+			})
+			return
+		}
+		a.note(c, "让同一网络里的其他电脑或手机直接连接这台电脑。核心会额外监听你选的网卡地址，本机使用不受影响。")
+		if !l.Direct.Loaded {
+			a.note(c, "正在读取本机网卡地址…")
+		} else if len(l.Direct.Addresses) == 0 {
+			a.note(c, "未找到可用的网卡地址，请连接网络后重新打开此页。")
+		}
+		selected := s.DirectAddress
+		if selected == "" && len(l.Direct.Addresses) > 0 {
+			selected = l.Direct.Addresses[0].IP
+		}
+		ui.Row(c).Wrap().Gap(8).Children(func() {
+			for _, candidate := range l.Direct.Addresses {
+				label := candidate.IP
+				if candidate.Tailnet {
+					label += " · Tailscale"
+				}
+				ip := candidate.IP
+				selectedButton(c, a.action(c, label), ip == selected).OnClick(func() { s.DirectAddress = ip })
+			}
+		})
+		a.note(c, "连接使用明文 HTTP，只应在可信网络（如 Tailscale）中开启；在公共网络下请保持关闭。")
+		a.action(c, "开启直连").Disabled(busy || len(l.Direct.Addresses) == 0).AlignSelf(ui.Start).OnClick(a.enableDirectAccess)
+	})
 }

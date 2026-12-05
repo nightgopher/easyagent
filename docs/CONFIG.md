@@ -64,7 +64,7 @@ EasyCode 默认服务是 `https://api-code.deepvlab.ai`；测试或自建服务�
 
 | 服务配置 | 默认 / 行为 |
 |---|---|
-| `EA_HOST` / `EA_PORT` | `127.0.0.1` / `8080`；`serve --listen` 可指定监听地址 |
+| `EA_HOST` / `EA_PORT` | `127.0.0.1` / `8080`；`serve --listen` 可指定监听地址，`--also-listen` 可重复追加尽力监听的地址（暂不可用时重试，不影响 `--listen`） |
 | `EA_SERVER_API_KEY` | HTTP API 独立令牌，优先于 `EA_API_KEY`；`/health` 公开 |
 | `EA_API_KEY` | OpenAI 兼容上游密钥，兼容作为未单独配置时的服务令牌 |
 | 未设置 API Key | 默认仅接受 loopback 来源的 API 请求 |

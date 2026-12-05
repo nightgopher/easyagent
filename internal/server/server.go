@@ -404,14 +404,21 @@ func (s *Server) Handler() http.Handler {
 	return topMux
 }
 
-// ListenAndServe starts the HTTP server on the given address.
-func (s *Server) ListenAndServe(addr string) error {
+// ListenAndServe starts the HTTP server on the given address. also holds
+// additional best-effort listeners: retried while unavailable, never blocking
+// addr, and served with each client's real source address.
+func (s *Server) ListenAndServe(addr string, also ...string) error {
 	s.baseURL = normalizeLocalBaseURL(addr)
 	slog.Info("starting easyagent server", "listen", addr)
-	if !loopbackListen(addr) {
-		slog.Warn("listening on a non-loopback address over plain HTTP; tokens and conversations are sent unencrypted. Put an HTTPS reverse proxy in front, see docs/SECURITY_MODEL.md", "listen", addr)
+	exposed := !loopbackListen(addr)
+	for _, extra := range also {
+		slog.Info("additional listener requested", "listen", extra)
+		exposed = exposed || !loopbackListen(extra)
 	}
-	return s.serveUntilSignal(addr)
+	if exposed {
+		slog.Warn("listening on a non-loopback address over plain HTTP; tokens and conversations are sent unencrypted. Put an HTTPS reverse proxy in front, see docs/SECURITY_MODEL.md", "listen", addr, "also", also)
+	}
+	return s.serveUntilSignal(addr, also)
 }
 
 // loopbackListen 判断监听地址是否只接受本机连接；通配地址与主机名一律视为对外。

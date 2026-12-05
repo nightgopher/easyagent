@@ -85,6 +85,7 @@ type liveState struct {
 	QRImage                                                                []byte
 	QRBitmap                                                               *ui.Bitmap
 	RemoteAccess                                                           nativeRemoteAccess
+	Direct                                                                 nativeDirectAccess
 	Voice                                                                  voiceRecorder
 	VoiceOwner                                                             *session
 	PendingVoice                                                           *pendingVoice
@@ -455,6 +456,7 @@ func (a *preview) resource(key, path string) {
 func (a *preview) connectLive() {
 	l := a.Live
 	a.clearRemotePair()
+	l.Direct.Token = ""
 	a.Settings.RelayURL, a.Settings.RelayRegistrationKey = "", ""
 	delete(l.Data, "remote-access")
 	delete(l.ResourceErrors, "remote-access")

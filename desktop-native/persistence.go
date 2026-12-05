@@ -34,7 +34,7 @@ func (l *liveState) configBusy() bool {
 	return l.configMutating() || l.Loading["easycode-login"]
 }
 func (l *liveState) configMutating() bool {
-	return l.Loading["account-apply"] || l.Loading["business-save"] || l.Loading["model-save"] || l.Loading["host-save"] || l.Loading["configuration"] || l.Loading["easycode-apply"] || l.Loading["easycode-logout"] || l.Loading["codex-apply"]
+	return l.Loading["account-apply"] || l.Loading["business-save"] || l.Loading["model-save"] || l.Loading["host-save"] || l.Loading["configuration"] || l.Loading["easycode-apply"] || l.Loading["easycode-logout"] || l.Loading["codex-apply"] || l.Loading[directAccessLoading]
 }
 func cloneConfig(cfg clientConfig) clientConfig {
 	cfg.Hosts = append([]hostConfig{}, cfg.Hosts...)
@@ -49,6 +49,10 @@ func cloneConfig(cfg clientConfig) clientConfig {
 	if cfg.PreviousModel != nil {
 		previous := *cfg.PreviousModel
 		cfg.PreviousModel = &previous
+	}
+	if cfg.DirectAccess != nil {
+		direct := *cfg.DirectAccess
+		cfg.DirectAccess = &direct
 	}
 	return cfg
 }

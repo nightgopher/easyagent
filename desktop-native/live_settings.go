@@ -88,6 +88,7 @@ func (a *preview) loadSettingsPage() {
 	case "remote-access":
 		if s.host().Local {
 			a.resource("remote-access", "/remote-access")
+			a.refreshDirectAccess()
 		}
 	case "permissions":
 		a.resource("permissions", "/settings/permissions")
