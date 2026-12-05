@@ -748,7 +748,7 @@ func (a *preview) conversationMessage(key *ui.Context, s *session, i int, m *mes
 		ui.Column(key).Gap(10).MinWidth(0).Children(func() {
 			ui.Row(key).Gap(8).AlignItems(ui.Center).Children(func() {
 				ui.Text(key, "ea·").Label("回复作者").TextColor(c.Theme().Accent).FontSize(19).FontWeight(600)
-				ui.Text(key, "EasyAgent").FontSize(11).TextColor(c.Theme().TextMuted)
+				ui.Text(key, a.sessionSpeakerName(s)).FontSize(11).TextColor(c.Theme().TextMuted)
 			})
 			if m.Text == "" {
 				label := "正在生成…"
