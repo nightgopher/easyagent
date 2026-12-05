@@ -398,6 +398,27 @@ func (a *preview) liveToolbar(c *ui.Context) {
 		}
 		ui.Row(c).Grow(1).MinWidth(0).Gap(14).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, s.Title).FontSize(14).FontWeight(500).MinWidth(0).SingleLine()
+			if s.AgentID != "" {
+				agentName := a.businessAgentName(s.AgentID)
+				if agentName != "" {
+					pillIcon := "user"
+					if s.AgentID == desktopStewardID {
+						pillIcon = "sparkle"
+					}
+					flatButton(c, pillIcon, agentName).Label("当前专家："+agentName).Tooltip("点击编辑「"+agentName+"」的知识来源、工具与说明").FontSize(11).TextColor(c.Theme().Accent).Background(c.Theme().Accent.Alpha(.12)).Border(1, c.Theme().Accent.Alpha(.30)).OnClick(func() {
+						a.openSettings("agents")
+						a.Settings.Business.ExpertTab = "agents"
+						for _, ag := range a.businessAgents() {
+							if ag.ID == s.AgentID {
+								a.editBusinessAgent(ag)
+								break
+							}
+						}
+					})
+				}
+			} else if s.TeamID != "" && s.TeamName != "" {
+				a.accentBadge(c, "团队："+s.TeamName)
+			}
 			if actorMeta, ok := a.workflowActorSessionMap()[s.RemoteID]; ok && actorMeta.RunID != "" {
 				wfLabel := "工作流"
 				if actorMeta.RunName != "" {
@@ -417,10 +438,12 @@ func (a *preview) liveToolbar(c *ui.Context) {
 					}
 				}
 			}
-			ui.Row(c).MaxWidth(160).MinWidth(0).Gap(5).AlignItems(ui.Center).TextColor(c.Theme().TextMuted).Children(func() {
-				icon(c, "folder")
-				ui.Text(c, s.Project).FontSize(11).SingleLine().MinWidth(0).Tooltip(s.Workspace)
-			})
+			if !(s.AgentID != "" && strings.HasPrefix(s.Project, "agent-")) {
+				ui.Row(c).MaxWidth(160).MinWidth(0).Gap(5).AlignItems(ui.Center).TextColor(c.Theme().TextMuted).Children(func() {
+					icon(c, "folder")
+					ui.Text(c, s.Project).FontSize(11).SingleLine().MinWidth(0).Tooltip(s.Workspace)
+				})
+			}
 		})
 		if phoneClient && a.livePermission() == "完全权限" {
 			ui.Text(c, "完全权限").FontSize(11).TextColor(c.Theme().Warning)

@@ -20,6 +20,20 @@ func bundledExpertTemplates() []nativeExpertTemplate {
 }
 
 func (a *preview) expertTemplates() []nativeExpertTemplate { return bundledExpertTemplates() }
+
+func (a *preview) sessionSpeakerName(s *session) string {
+	if s != nil {
+		if s.AgentID != "" && a.Live != nil {
+			if name := a.businessAgentName(s.AgentID); name != "" && name != s.AgentID {
+				return name
+			}
+		}
+		if s.TeamName != "" {
+			return s.TeamName
+		}
+	}
+	return "EasyAgent"
+}
 func (a *preview) expertInstalled() map[string]bool {
 	installed := map[string]bool{}
 	for _, r := range businessDecode[[]nativeExpertInstallRecord](object(a.Live.Data["expert-market"])["installed"]) {
@@ -37,7 +51,11 @@ func (a *preview) refreshExpertMarket() { a.loadExpertMarket() }
 func (a *preview) installExpertTemplate(t nativeExpertTemplate) {
 	s := &a.Settings.Business
 	a.operation("expert-install-"+t.ID, "POST", "/experts/bundled/install", map[string]any{"id": t.ID, "kind": t.Kind, "templates": bundledExpertTemplates()}, func(v any) {
-		a.Settings.message("已安装「" + t.Name.Zh + "」；权限与说明将在下次执行时生效。")
+		msg := "已安装「" + t.Name.Zh + "」；权限与说明将在下次执行时生效。"
+		if t.ID == "knowledge-assistant" {
+			msg = "已安装「" + t.Name.Zh + "」；请点击「去查看 → 编辑」勾选要授权的知识来源，保存后新开会话即可检索。"
+		}
+		a.Settings.message(msg)
 		s.ExpertHint = ""
 		a.refreshBusiness()
 		a.refreshTeams()
