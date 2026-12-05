@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+## [v0.62.0] - 2026-12-05
+
+### Added
+- 桌面端新增「直连」卡片，支持其他设备直接连接当前电脑的本地核心。
+- 个人管家升级（预设 v4）：新增 `host_session_send` 工具支持向已有任务会话追发指令；由管家 `host_session_create` 派发的任务会话自动加入 `/work` 任务跟进。
+- 桌面端管家会话顶部新增「待你拍板」实时回流条，集中展示待审批、执行失败、等待回答与待验收项，支持一键「去处理」与「让管家汇总」。
+- 桌面端输入框 `@` 补全升级为同时匹配「专家 + 技能」：在管家会话中选专家自动带入 `agent_id` 供精准派发，选技能自动插入 `@技能名`。
+
+### Changed
+- Android 正式客户端统一收敛至原生 Kotlin `mobile-native/`（`easyagent-android.apk` + `easyagent-android.zip`），自 `v0.62.0` 起退役并行分发的 MyGo Android APK（`easyagent-mygo-android.apk`）。
+- 升级 `docs/DESKTOP.md`、`docs/README.md` 与 `docs/SECURITY_MODEL.md`，补齐动态工作流、专家市场、知识库语义检索、`/handoff` 跨主机代码接力、macOS TTS 与可选模型请求凭证脱敏说明。
+
 ## [v0.61.1] - 2026-12-05
 
 ### Added
