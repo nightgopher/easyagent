@@ -25,6 +25,8 @@ type liveState struct {
 	WorkflowNext                                                           time.Time
 	WorkflowSelected                                                       string
 	ShowWorkflowSessions                                                   bool
+	Handoff                                                                nativeHandoffState
+	PendingHandoff                                                         *pendingHandoff
 	EasyCode                                                               nativeEasyCodeState
 	Codex                                                                  nativeCodexState
 	MCPStatus                                                              nativeMCPStatus
@@ -550,6 +552,7 @@ func (a *preview) connectLive() {
 			a.resource("business-agents", "/agents")
 			a.resource("workflows", "/dynamic-workflows")
 			a.refreshModels()
+			a.consumePendingHandoff()
 			if a.Settings.Open {
 				a.loadSettingsPage()
 			}

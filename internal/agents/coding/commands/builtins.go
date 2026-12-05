@@ -18,6 +18,7 @@ import (
 // RegisterBuiltins registers coding-agent slash commands into the shared framework registry.
 func RegisterBuiltins(registry *slashcmd.Registry) {
 	registerWorkflow(registry)
+	registerHandoff(registry)
 	registry.Register(slashcmd.Command{Name: "watch", Description: "打开飞书看门狗设置", Handler: func(slashcmd.Context, string) (slashcmd.CommandResult, error) {
 		return slashcmd.CommandResult{Output: "请在交互式终端中使用 /watch"}, nil
 	}})
