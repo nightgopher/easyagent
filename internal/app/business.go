@@ -43,6 +43,20 @@ func (a *App) stewardDispatcher() stewardtools.Dispatcher {
 	defer a.cfgMu.Unlock()
 	return a.stewardDispatch
 }
+
+// SetStewardSend binds the server-side follow-up sender the steward's
+// host_session_send tool calls through.
+func (a *App) SetStewardSend(send stewardtools.Sender) {
+	a.cfgMu.Lock()
+	defer a.cfgMu.Unlock()
+	a.stewardSend = send
+}
+
+func (a *App) stewardSender() stewardtools.Sender {
+	a.cfgMu.Lock()
+	defer a.cfgMu.Unlock()
+	return a.stewardSend
+}
 func (a *App) readWork(ctx context.Context, query, view string, offset int) (any, error) {
 	a.cfgMu.Lock()
 	reader := a.workReader
@@ -187,9 +201,9 @@ func (a *App) SessionSetup(ctx context.Context, application, agentID string, cfg
 		if err != nil || currentWorkspace != workspace {
 			return nil, fmt.Errorf("agent workspace changed; start a new session")
 		}
-		return business.Application{Definition: current, Config: a.Config(), Store: store, Sessions: a.sessionMgr, WorkReader: a.readWork, Dispatch: a.stewardDispatcher(), Authorize: checkPrivate, ModelResolver: resolveModel}, nil
+		return business.Application{Definition: current, Config: a.Config(), Store: store, Sessions: a.sessionMgr, WorkReader: a.readWork, Dispatch: a.stewardDispatcher(), Send: a.stewardSender(), Authorize: checkPrivate, ModelResolver: resolveModel}, nil
 	}
-	deps.Application = business.Application{Definition: definition, Config: cfg, Store: store, Sessions: a.sessionMgr, WorkReader: a.readWork, Dispatch: a.stewardDispatcher(), Authorize: checkPrivate, ModelResolver: resolveModel}
+	deps.Application = business.Application{Definition: definition, Config: cfg, Store: store, Sessions: a.sessionMgr, WorkReader: a.readWork, Dispatch: a.stewardDispatcher(), Send: a.stewardSender(), Authorize: checkPrivate, ModelResolver: resolveModel}
 	deps.ToolDiscoveryPolicy = func() (agent.ToolSearchMode, uint64) {
 		mode, revision := a.toolDiscoveryPolicy()
 		current, err := store.GetAgent(context.Background(), agentID)

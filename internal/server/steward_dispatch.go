@@ -94,5 +94,67 @@ func (s *Server) dispatchStewardSession(ctx context.Context, req stewardtools.Di
 	if req.Title != "" {
 		_ = s.app.SessionManager().UpdatePreferences(sessionID, sessionmgr.PreferencePatch{Title: &req.Title})
 	}
+	// Automatically enroll steward-spawned task sessions in /work so live
+	// run_state and attention items (approvals, failures, questions) surface
+	// immediately in the steward attention feed and host_work_search.
+	if store := s.app.Agents(); store != nil {
+		workTitle := strings.TrimSpace(req.Title)
+		if workTitle == "" {
+			if p := strings.TrimSpace(req.Prompt); p != "" {
+				runes := []rune(strings.ReplaceAll(p, "\n", " "))
+				if len(runes) > 48 {
+					workTitle = string(runes[:48]) + "…"
+				} else {
+					workTitle = string(runes)
+				}
+			} else {
+				workTitle = "管家派发任务"
+			}
+		}
+		workspace := req.Cwd
+		if ws, _ := s.app.SessionManager().Metadata(sessionID); ws != "" {
+			workspace = ws
+		}
+		_, _ = store.TrackWork(ctx, agentdata.WorkItem{
+			SessionID:   sessionID,
+			AgentID:     req.AgentID,
+			Application: application,
+			Workspace:   workspace,
+			WorkUpdate:  agentdata.WorkUpdate{Title: workTitle},
+		})
+	}
 	return sessionID, queued, nil
+}
+
+// sendStewardSession implements stewardtools.Sender: enqueue a follow-up prompt
+// into an existing non-archived, non-steward task session on this host.
+func (s *Server) sendStewardSession(ctx context.Context, sessionID, prompt string) (bool, error) {
+	sessionID = strings.TrimSpace(sessionID)
+	prompt = strings.TrimSpace(prompt)
+	if sessionID == "" || strings.ContainsAny(sessionID, `/\`) {
+		return false, fmt.Errorf("invalid session_id")
+	}
+	if prompt == "" {
+		return false, fmt.Errorf("prompt is required")
+	}
+	if !s.app.SessionManager().Exists(sessionID) {
+		return false, fmt.Errorf("session not found: %s", sessionID)
+	}
+	if agentID, err := s.app.SessionManager().AgentID(sessionID); err == nil && agentID == agentdata.StewardID {
+		return false, fmt.Errorf("the steward cannot send follow-up prompts to itself")
+	}
+	if infos, err := s.app.SessionManager().List(ctx); err == nil {
+		for _, info := range infos {
+			if info.ID == sessionID && info.Archived {
+				return false, fmt.Errorf("cannot send follow-up prompt to archived session: %s", sessionID)
+			}
+		}
+	}
+	buf := make([]byte, 8)
+	_, _ = rand.Read(buf)
+	mutation := queueMutation{Action: "add", ID: "steward-send-" + hex.EncodeToString(buf), Prompt: prompt}
+	if _, err := s.changeQueue(sessionID, mutation); err != nil {
+		return false, nil
+	}
+	return true, nil
 }
