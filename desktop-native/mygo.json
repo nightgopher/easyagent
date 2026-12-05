@@ -1,7 +1,7 @@
 {
   "name": "EasyAgent",
   "identifier": "com.hwj.easyagent",
-  "version": "0.60.1",
+  "version": "0.61.0",
   "out": "build.noindex",
   "macos": {
     "icon": "tools/macos-icon/icon.icns",
