@@ -129,6 +129,7 @@ func (a *preview) loadSettingsPage() {
 		a.loadMCPStatus(false)
 	case "capabilities":
 		a.refreshSkillLists()
+		a.resource("companions", "/companions")
 	case "feishu":
 		a.resource("feishu", "/settings/feishu")
 		a.resource("permissions", "/settings/permissions")
@@ -1042,9 +1043,24 @@ func (a *preview) liveConnectionSettings(c *ui.Context) {
 		a.note(c, "管理本机与远程连接。会话、文件和工具保存在各自主机上。")
 	}
 	for index, h := range l.Config.Hosts {
-		ui.Row(c.Key(h.ID)).Gap(10).AlignItems(ui.Center).Padding(16, 0).BorderWidth(0, 0, 1, 0).BorderColor(c.Theme().Border).Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				a.text(c, h.Name).Bold()
+		active := h.ID == l.Config.ActiveHost
+		borderColor := c.Theme().Border
+		if active {
+			borderColor = c.Theme().Accent.Alpha(.30)
+		}
+		hostIcon := "globe"
+		if h.Local {
+			hostIcon = "laptop"
+		}
+		ui.Row(c.Key(h.ID)).Gap(12).AlignItems(ui.Center).Padding(14, 16).Margin(4, 0).Radius(10).Background(c.Theme().Surface.Alpha(.88)).Border(1, borderColor).Children(func() {
+			a.expertIconTile(c, hostIcon)
+			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+				ui.Row(c).Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
+					a.text(c, h.Name).Bold()
+					if active {
+						a.accentBadge(c, "当前主机")
+					}
+				})
 				value := h.URL
 				if h.Local {
 					value = "应用管理的本地核心"
@@ -1054,7 +1070,7 @@ func (a *preview) liveConnectionSettings(c *ui.Context) {
 				a.note(c, value)
 			})
 			label := "连接"
-			if h.ID == l.Config.ActiveHost {
+			if active {
 				label = a.connectionLabel()
 			}
 			a.action(c, label).Disabled(l.Connecting).OnClick(func() { a.selectLiveHost(index) })
@@ -1382,6 +1398,7 @@ func (a *preview) liveCapabilitySettings(c *ui.Context) {
 				a.searchMarket()
 			} else {
 				a.refreshSkillLists()
+				a.resource("companions", "/companions")
 			}
 		})
 	})
@@ -1390,6 +1407,7 @@ func (a *preview) liveCapabilitySettings(c *ui.Context) {
 		return
 	}
 	a.liveLocalSkills(c)
+	a.companionStrip(c)
 }
 func sortedKeys(m map[string]any) []string {
 	keys := make([]string, 0, len(m))

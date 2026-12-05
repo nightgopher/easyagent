@@ -11,7 +11,7 @@ func TestBundledExpertMarketLayouts(t *testing.T) {
 	a.Settings.Business.ExpertTab = "market"
 	a.openSettings("agents")
 	tt := ui.NewTester(a.View, 1240, 820)
-	for _, want := range []string{"编程助手", "负责人 + 1 名成员", "搜索专家市场"} {
+	for _, want := range []string{"编程助手", "知识库助手", "搜索专家市场"} {
 		if !tt.HasText(want) {
 			t.Fatalf("expert market missing %q", want)
 		}

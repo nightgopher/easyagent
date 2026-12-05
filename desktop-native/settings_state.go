@@ -227,6 +227,7 @@ func (a *preview) openSettings(tab string) {
 	// Preserve older internal links while keeping a single settings entry.
 	if legacyTeams {
 		tab = "agents"
+		a.Settings.Business.ExpertTab = "teams"
 	}
 	if tab == "skillMarket" {
 		tab = "capabilities"
@@ -246,7 +247,7 @@ func (a *preview) openSettings(tab string) {
 			a.Settings.Business.ExpertTab = "market"
 			a.Settings.Business.ExpertQuery, a.Settings.Business.ExpertKind, a.Settings.Business.ExpertCategory, a.Settings.Business.ExpertDetail, a.Settings.Business.ExpertHint = "", "", "", "", ""
 		} else if strings.Contains(s, "专家团") || strings.Contains(s, "团队") {
-			a.Settings.Business.ExpertTab = "mine"
+			a.Settings.Business.ExpertTab = "teams"
 		}
 	}
 	if a.Live != nil && a.Settings.Open && a.Settings.Tab != tab && a.settingsFormDirty() {

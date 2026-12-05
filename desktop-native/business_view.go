@@ -67,7 +67,7 @@ func (a *preview) businessSettings(c *ui.Context) {
 		return
 	}
 	ui.Row(c).Gap(4).Children(func() {
-		for _, tab := range []businessChoice{{"mine", "我的 Agent 与团队"}, {"market", "专家市场"}} {
+		for _, tab := range []businessChoice{{"mine", "我的 Agent"}, {"teams", "专家团"}, {"market", "专家市场"}} {
 			selected := (s.ExpertTab == "" && tab.ID == "mine") || s.ExpertTab == tab.ID
 			btn := a.action(c, tab.Label)
 			if selected {
@@ -93,10 +93,13 @@ func (a *preview) businessSettings(c *ui.Context) {
 		a.expertMarketView(c)
 		return
 	}
+	if s.ExpertTab == "teams" {
+		a.heading(c, "专家团")
+		a.teamSettings(c)
+		return
+	}
 	a.heading(c, "业务 Agent")
 	a.businessAgentList(c)
-	a.heading(c, "专家团")
-	a.teamSettings(c)
 }
 
 func (a *preview) businessAgentList(c *ui.Context) {
@@ -116,28 +119,56 @@ func (a *preview) businessAgentList(c *ui.Context) {
 			continue
 		}
 		count++
-		ui.Column(c.Key(v.ID)).Label("业务 Agent："+v.Name).Padding(16, 0).Gap(8).BorderWidth(0, 0, 1, 0).BorderColor(c.Theme().Border).Children(func() {
-			ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, v.Name).FontSize(15).FontWeight(600).Grow(1).MinWidth(0)
-				if v.Disabled {
-					a.businessBadge(c, "已停用")
-				}
+		isSteward := v.ID == desktopStewardID
+		iconName := "user"
+		borderColor := c.Theme().Border
+		if isSteward {
+			iconName = "sparkle"
+			borderColor = c.Theme().Accent.Alpha(.30)
+		} else if strings.Contains(v.Name, "知识") || strings.Contains(v.Name, "笔记") {
+			iconName = "book"
+		} else if strings.Contains(v.Name, "编程") || strings.Contains(v.Name, "代码") || strings.Contains(v.Name, "审查") {
+			iconName = "code"
+		}
+		summary := v.Instructions
+		if isSteward && strings.HasPrefix(strings.TrimSpace(v.Instructions), "你是用户的个人管家") {
+			summary = "常驻统筹入口：理解目标、拆解并派发独立任务会话，持续跟踪进度与结果。"
+		}
+		ui.Column(c.Key(v.ID)).Label("业务 Agent："+v.Name).Padding(14, 16).Gap(8).Margin(4, 0).Radius(10).Background(c.Theme().Surface.Alpha(.88)).Border(1, borderColor).Children(func() {
+			ui.Row(c).Wrap().Gap(10).AlignItems(ui.Center).Children(func() {
+				a.expertIconTile(c, iconName)
+				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+					ui.Row(c).Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, v.Name).FontSize(15).FontWeight(600)
+						if isSteward {
+							a.accentBadge(c, "常驻入口")
+						}
+						if v.Disabled {
+							a.businessBadge(c, "已停用")
+						}
+					})
+				})
 				a.action(c, "编辑").Label("编辑 Agent：" + v.Name).OnClick(func() { a.editBusinessAgent(v) })
-				if v.ID == desktopStewardID {
+				if isSteward {
 					// 管家会话唯一且受管：从这里进入与侧栏等价。
 					a.primary(c, "打开管家会话").Label("打开管家会话").Disabled(v.Disabled || !a.Live.Connected || a.Live.Loading["steward"]).OnClick(a.openSteward)
 				} else {
 					a.primary(c, "开始会话").Label("开始会话：" + v.Name).Disabled(v.Disabled || !a.Live.Connected || a.Live.Loading["create-session"]).OnClick(func() { a.startBusinessSession(v.ID) })
 				}
 			})
-			ui.Text(c, v.Instructions).FontSize(12).TextColor(c.Theme().TextMuted).MaxLines(2).LineHeight(1.6)
-			ui.Row(c).Wrap().Gap(8).Children(func() {
-				a.businessBadge(c, fmt.Sprintf("%d 个知识来源", len(v.Knowledge)))
-				a.businessBadge(c, fmt.Sprintf("%d 项工具 · %d 个技能", len(v.Tools), len(v.Skills)))
+			ui.Text(c, summary).FontSize(12).TextColor(c.Theme().TextMuted).MaxLines(2).LineHeight(1.6)
+			ui.Row(c).Wrap().Gap(6).Children(func() {
+				if len(v.Knowledge) > 0 {
+					a.accentBadge(c, fmt.Sprintf("%d 个知识来源", len(v.Knowledge)))
+				}
+				if len(v.Tools) > 0 {
+					a.businessBadge(c, fmt.Sprintf("%d 项工具", len(v.Tools)))
+				}
+				if len(v.Skills) > 0 {
+					a.businessBadge(c, fmt.Sprintf("%d 个技能", len(v.Skills)))
+				}
 				if v.MemoryEnabled {
-					a.businessBadge(c, "独立记忆已开启")
-				} else {
-					a.businessBadge(c, "独立记忆未开启")
+					a.businessBadge(c, "独立记忆")
 				}
 			})
 		})
@@ -329,17 +360,17 @@ func (a *preview) memoryKnowledgeSettings(c *ui.Context) {
 		a.note(c, "把主机上的一个目录作为知识库，Agent 绑定后可以检索其中的 Markdown 文档；原文始终保留在原处。")
 		a.action(c, "了解绑定方式").AlignSelf(ui.Start).OnClick(func() { a.openSettings("agents") })
 		a.quietFoldersImportSection(c)
-		a.companionStrip(c)
 		return
 	}
 	for _, v := range sources {
-		ui.Column(c.Key(v.ID)).Label("知识来源："+v.Name).Padding(16, 0).Gap(8).BorderWidth(0, 0, 1, 0).BorderColor(c.Theme().Border).Children(func() {
-			ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Column(c.Key(v.ID)).Label("知识来源："+v.Name).Padding(14, 16).Gap(8).Margin(4, 0).Radius(10).Background(c.Theme().Surface.Alpha(.88)).Border(1, c.Theme().Border).Children(func() {
+			ui.Row(c).Wrap().Gap(10).AlignItems(ui.Center).Children(func() {
+				a.expertIconTile(c, "book")
 				ui.Text(c, v.Name).FontSize(15).FontWeight(600).Grow(1).MinWidth(0)
 				if v.Disabled {
 					a.businessBadge(c, "已停用")
 				} else if v.Available {
-					a.businessBadge(c, "目录可用")
+					a.accentBadge(c, "目录可用")
 				} else {
 					a.businessBadge(c, "目录不可用")
 				}
@@ -354,7 +385,6 @@ func (a *preview) memoryKnowledgeSettings(c *ui.Context) {
 		})
 	}
 	a.quietFoldersImportSection(c)
-	a.companionStrip(c)
 }
 func (a *preview) sourceEditor(c *ui.Context) {
 	s := &a.Settings.Business
@@ -400,7 +430,7 @@ func (a *preview) sourceBrowser(c *ui.Context) {
 	}
 	for _, raw := range hits {
 		h := object(raw)
-		ui.Column(c.Key(str(h["path"]))).Padding(12, 0).Gap(5).BorderWidth(0, 0, 1, 0).BorderColor(c.Theme().Border).Children(func() {
+		ui.Column(c.Key(str(h["path"]))).Padding(12, 14).Gap(6).Margin(4, 0).Radius(10).Background(c.Theme().Surface.Alpha(.88)).Border(1, c.Theme().Border).Children(func() {
 			flatButton(c, "file", str(h["title"])).Justify(ui.Start).OnClick(func() { a.readSourceDocument(str(h["path"])) })
 			ui.Text(c, str(h["snippet"])).FontSize(12).TextColor(c.Theme().TextMuted).MaxLines(3)
 			a.note(c, str(h["path"]))
@@ -465,14 +495,14 @@ func (a *preview) agentMemorySettings(c *ui.Context) {
 		a.note(c, "还没有匹配的记忆。可以手动添加，或在对话中明确告诉这个 Agent 需要记住的事实。")
 	}
 	for _, m := range memories {
-		ui.Column(c.Key(m.ID)).Label("记忆："+m.Key).Padding(14, 0).Gap(7).BorderWidth(0, 0, 1, 0).BorderColor(c.Theme().Border).Children(func() {
+		ui.Column(c.Key(m.ID)).Label("记忆："+m.Key).Padding(14, 16).Gap(7).Margin(4, 0).Radius(10).Background(c.Theme().Surface.Alpha(.88)).Border(1, c.Theme().Border).Children(func() {
 			ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, m.Key).FontSize(14).FontWeight(600).Grow(1).MinWidth(0)
 				scope := "此 Agent 通用"
 				if m.Scope == "workspace" {
 					scope = "工作区记忆"
 				}
-				a.businessBadge(c, scope)
+				a.accentBadge(c, scope)
 				if m.Expired {
 					a.businessBadge(c, "已过期")
 				}

@@ -40,14 +40,17 @@ func TestCompanionsQuietImportAndCuratedKnowledgeExpert(t *testing.T) {
 		},
 	}
 
-	// 1. Knowledge sources tab renders Quiet.md import & companion strip.
+	// 1. Knowledge sources tab renders Quiet.md import panel, NOT the cross-capability companions strip.
 	a.Settings.Open = true
 	a.Settings.Tab = "memory-knowledge"
 	tt := ui.NewTester(a.View, 1100, 900)
-	for _, want := range []string{"从 Quiet.md 导入知识来源", "推荐本地搭档", "导入 Quiet.md 目录：Quiet.md"} {
+	for _, want := range []string{"从 Quiet.md 导入知识来源", "导入 Quiet.md 目录：Quiet.md"} {
 		if _, ok := tt.Find(want); !ok {
 			t.Fatalf("expected %q in knowledge sources view", want)
 		}
+	}
+	if _, ok := tt.Find("推荐本地搭档"); ok {
+		t.Fatal("expected 推荐本地搭档 to live under Skills page, not Memory & Knowledge")
 	}
 	a.importQuietFolder(a.quietFoldersList()[0])
 	select {
@@ -59,7 +62,15 @@ func TestCompanionsQuietImportAndCuratedKnowledgeExpert(t *testing.T) {
 		t.Fatal("timed out waiting for Quiet.md folder import request")
 	}
 
-	// 2. Curated knowledge assistant is bundled in expert market catalog.
+	// 2. Skills (capabilities) page renders 推荐本地搭档.
+	a.Settings.Tab = "capabilities"
+	a.Settings.CapabilityTab = "mine"
+	tt = ui.NewTester(a.View, 1100, 900)
+	if _, ok := tt.Find("推荐本地搭档"); !ok {
+		t.Fatal("expected 推荐本地搭档 on Skills page")
+	}
+
+	// 3. Curated knowledge assistant is bundled in expert market catalog.
 	a.Settings.Tab = "agents"
 	a.Settings.Business.ExpertTab = "market"
 	tt = ui.NewTester(a.View, 1100, 900)
