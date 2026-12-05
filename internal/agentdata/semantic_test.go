@@ -3,6 +3,7 @@ package agentdata
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -97,14 +98,27 @@ func TestSemanticSearchRejectsOversizedSourceBeforeSending(t *testing.T) {
 	store := New(t.TempDir())
 	store.embeddingHTTPClient = service.Client()
 	root := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(root, "big.md"), []byte(strings.Repeat("x", 400001)), 0600))
+	chunk := "# Big Doc\nquery " + strings.Repeat("x", 900*1024)
+	for i := 0; i < 5; i++ {
+		require.NoError(t, os.WriteFile(filepath.Join(root, fmt.Sprintf("big-%d.md", i)), []byte(chunk), 0600))
+	}
 	source, err := store.SaveSource(ctx, KnowledgeSource{Name: "Large", Path: root})
 	require.NoError(t, err)
 	agent, err := store.SaveAgent(ctx, Agent{Name: "test", Instructions: "role", Knowledge: []KnowledgeBinding{{SourceID: source.ID, Access: "read"}}})
 	require.NoError(t, err)
-	require.NoError(t, store.SaveEmbeddingConfig(ctx, EmbeddingConfig{Enabled: true, Endpoint: service.URL, Model: "test", APIKey: "key"}))
-	_, err = store.SearchAgentKnowledge(ctx, agent.ID, "query")
-	require.ErrorContains(t, err, "400 KB")
+	cfg := EmbeddingConfig{Enabled: true, Endpoint: service.URL, Model: "test", APIKey: "key"}
+	require.NoError(t, store.SaveEmbeddingConfig(ctx, cfg))
+
+	// Direct semanticKnowledge enforces the limit without sending any bytes.
+	require.NoError(t, store.IndexSource(ctx, source.ID))
+	_, err = store.semanticKnowledge(ctx, source, "query", 10, cfg)
+	require.ErrorIs(t, err, ErrSemanticSourceLimit)
+	require.Equal(t, 0, calls)
+
+	// SearchAgentKnowledge gracefully falls back to keyword hits without failing.
+	hits, err := store.SearchAgentKnowledge(ctx, agent.ID, "query")
+	require.NoError(t, err)
+	require.Len(t, hits, 5)
 	require.Equal(t, 0, calls)
 }
 

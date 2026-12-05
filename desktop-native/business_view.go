@@ -590,7 +590,7 @@ func (a *preview) embeddingSettings(c *ui.Context) {
 	s := &a.Settings.Business
 	a.settingsCard(c, "embedding-settings-card", func() {
 		a.heading(c, "向量模型")
-		a.note(c, "启用后，Agent 检索知识时会将已授权的知识内容和查询发送到所配置的服务。请先确认服务商和可能产生的费用。每个知识来源最多 200 个文档、400 KB 和 100 万个向量数值；首次检索需要建立索引。")
+		a.note(c, "启用后，Agent 检索知识时会将已授权的知识内容和查询发送到所配置的服务。请先确认服务商和可能产生的费用。每个知识来源最多 500 个文档、4 MB 和 400 万个向量数值；超限来源自动回退为关键词检索；首次检索需要建立索引。")
 		if !s.EmbeddingLoaded {
 			if errText := a.Live.ResourceErrors["embedding-load"]; errText != "" {
 				a.note(c, "读取向量模型配置失败："+errText)

@@ -525,22 +525,27 @@ func (s *Store) SearchAgentKnowledge(ctx context.Context, agentID, query string)
 			}
 			semantic, err := s.semanticKnowledge(ctx, source, query, perSourceLimit, config)
 			if err != nil {
-				return nil, fmt.Errorf("semantic knowledge search failed: %w", err)
-			}
-			seen := map[string]bool{}
-			merged := make([]KnowledgeHit, 0, perSourceLimit)
-			// Reserve four slots for semantic matches when keywords already fill the list.
-			combined := append(append(append([]KnowledgeHit{}, found[:min(6, len(found))]...), semantic...), found[min(6, len(found)):]...)
-			for _, hit := range combined {
-				if !seen[hit.Path] {
-					seen[hit.Path] = true
-					merged = append(merged, hit)
+				if !errors.Is(err, ErrSemanticSourceLimit) {
+					return nil, fmt.Errorf("semantic knowledge search failed: %w", err)
 				}
-				if len(merged) == perSourceLimit {
-					break
-				}
+				semantic = nil
 			}
-			found = merged
+			if len(semantic) > 0 {
+				seen := map[string]bool{}
+				merged := make([]KnowledgeHit, 0, perSourceLimit)
+				// Reserve four slots for semantic matches when keywords already fill the list.
+				combined := append(append(append([]KnowledgeHit{}, found[:min(6, len(found))]...), semantic...), found[min(6, len(found)):]...)
+				for _, hit := range combined {
+					if !seen[hit.Path] {
+						seen[hit.Path] = true
+						merged = append(merged, hit)
+					}
+					if len(merged) == perSourceLimit {
+						break
+					}
+				}
+				found = merged
+			}
 		}
 		hits = append(hits, found...)
 		if len(hits) >= totalLimit {
