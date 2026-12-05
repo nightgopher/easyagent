@@ -60,7 +60,7 @@ func (a *preview) liveWorkflowSettings(c *ui.Context) {
 				continue
 			}
 			selected := l.WorkflowSelected == id
-			ui.Row(c.Key("wf-run-"+id)).Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
+			ui.Row(c.Key("wf-run-" + id)).Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
 				btn := a.action(c, name+" · "+workflowStatus(status))
 				if selected {
 					btn.Background(c.Theme().Accent.Alpha(.15)).Border(1, c.Theme().Accent.Alpha(.34)).TextColor(c.Theme().Accent)
@@ -95,6 +95,9 @@ func (a *preview) liveWorkflowSettings(c *ui.Context) {
 			a.heading(c, str(detail["name"]))
 			a.workflowStatusBadge(c, status)
 			ui.Spacer(c)
+			a.action(c, "在工作区侧栏打开").OnClick(func() {
+				a.openWorkflowWorkbench(l.WorkflowSelected)
+			})
 			if finalResult != "" {
 				a.action(c, "复制结果").OnClick(func() {
 					c.WriteClipboard(finalResult)
@@ -112,53 +115,10 @@ func (a *preview) liveWorkflowSettings(c *ui.Context) {
 			ui.Text(c, e).FontSize(12).TextColor(c.Theme().Danger)
 		}
 		if len(stages) > 0 {
-			ui.ScrollHorizontal(c.Key("wf-settings-graph")).FillWidth().Padding(8, 10).Radius(8).Background(c.Theme().Background.Alpha(.45)).Border(1, c.Theme().Border).Children(func() {
-				ui.Column(c).Gap(3).Children(func() {
-					workflowGraph(c, stages, relations)
-					ui.Row(c).Gap(8).AlignItems(ui.Start).Children(func() {
-						for _, stage := range stages {
-							st := stage
-							ui.Column(c.Key("wf-stage-"+st.ID)).MinWidth(200).MaxWidth(280).Gap(6).Children(func() {
-								ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
-									ui.Text(c, "●").FontSize(9).TextColor(workflowColor(c, st.Status))
-									ui.Text(c, st.Name).FontSize(12).FontWeight(600).MinWidth(0).SingleLine().Tooltip(st.Name)
-								})
-								ui.Text(c, workflowDisplayStatus(st.Status, status)).FontSize(11).TextColor(c.Theme().TextMuted)
-								for _, actor := range st.Actors {
-									ac := actor
-									label := ac.Name
-									if label == "" {
-										label = "角色"
-									}
-									display := label
-									if ac.Status != "" {
-										display += " · " + workflowDisplayStatus(ac.Status, status)
-									}
-									button := flatButton(c.Key("wf-actor-"+ac.SessionID+label), "user", display).Label("打开角色会话：" + label).Justify(ui.Start).FontSize(11).MaxWidth(260).Disabled(ac.SessionID == "" || !internalLinkID.MatchString(ac.SessionID))
-									button.OnClick(func() {
-										a.Settings.Open = false
-										a.openSessionSearchHit(sessionSearchHit{SessionID: ac.SessionID})
-									})
-								}
-							})
-						}
-					})
-				})
+			workflowTimeline(c, "wf-settings", stages, relations, status, func(ac workflowActor) {
+				a.Settings.Open = false
+				a.openSessionSearchHit(sessionSearchHit{SessionID: ac.SessionID})
 			})
-			if len(relations) > 0 {
-				parts := make([]string, 0, len(relations))
-				for _, edge := range relations[:min(len(relations), 6)] {
-					part := edge.From + " → " + edge.To
-					if edge.Certainty == "maybe" {
-						part += "（可能）"
-					}
-					parts = append(parts, part)
-				}
-				if len(relations) > 6 {
-					parts = append(parts, fmt.Sprintf("另有 %d 条", len(relations)-6))
-				}
-				a.note(c, "流转关系 · "+strings.Join(parts, "  ·  "))
-			}
 		} else if len(actors) > 0 {
 			ui.Row(c).Wrap().Gap(6).Children(func() {
 				for _, name := range sortedKeys(actors) {
@@ -174,9 +134,7 @@ func (a *preview) liveWorkflowSettings(c *ui.Context) {
 		}
 		if finalResult != "" {
 			a.heading(c, "最终结果")
-			ui.Scroll(c.Key("wf-final-result")).MaxHeight(360).Padding(12, 14).Radius(8).Background(c.Theme().Background.Alpha(.55)).Border(1, c.Theme().Border).Children(func() {
-				renderMarkdown(c, finalResult)
-			})
+			renderWorkflowPayload(c, "wf-final-result", finalResult, 360)
 		}
 	})
 
@@ -227,9 +185,7 @@ func (a *preview) liveWorkflowSettings(c *ui.Context) {
 								previewText = string(runes[:180]) + "…"
 							}
 							nativeDisclosure(c, fmt.Sprintf("wf-node-result-%d", idx), "查看步骤输出", func() {
-								ui.Scroll(c.Key(fmt.Sprintf("wf-node-scroll-%d", idx))).MaxHeight(240).Padding(10, 12).Radius(6).Background(c.Theme().Background.Alpha(.55)).Border(1, c.Theme().Border).Children(func() {
-									renderMarkdown(c, nodeResult)
-								})
+								renderWorkflowPayload(c, fmt.Sprintf("wf-node-scroll-%d", idx), nodeResult, 240)
 							})
 							a.note(c, previewText)
 						}

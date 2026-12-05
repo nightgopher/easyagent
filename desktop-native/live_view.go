@@ -233,8 +233,15 @@ func (a *preview) liveSidebar(c *ui.Context) {
 			groups := []string{}
 			byGroup := map[string][]*session{}
 			emptyByGroup := map[string]bool{}
+			workflowActors := a.workflowActorSessionMap()
+			hiddenWorkflow := 0
+			activeSession := a.current()
 			for _, s := range a.Sessions {
 				if s.Archived != a.Archived {
+					continue
+				}
+				if _, isActor := workflowActors[s.RemoteID]; isActor && s != activeSession && !l.ShowWorkflowSessions {
+					hiddenWorkflow++
 					continue
 				}
 				group := s.Workspace
@@ -360,6 +367,17 @@ func (a *preview) liveSidebar(c *ui.Context) {
 			if len(groups) == 0 {
 				a.note(c, "没有匹配的会话")
 			}
+			if hiddenWorkflow > 0 || l.ShowWorkflowSessions {
+				label := fmt.Sprintf("已折叠 %d 个工作流角色会话", hiddenWorkflow)
+				if l.ShowWorkflowSessions {
+					label = "隐藏工作流角色会话"
+				}
+				ui.Row(c).Padding(8, 4, 4, 4).Children(func() {
+					flatButton(c, "activity", label).FontSize(11).TextColor(c.Theme().TextMuted).OnClick(func() {
+						l.ShowWorkflowSessions = !l.ShowWorkflowSessions
+					})
+				})
+			}
 		})
 		ui.Column(c).Padding(12).Gap(6).BorderWidth(1, 0, 0, 0).BorderColor(c.Theme().Border).Children(func() {
 			ui.Row(c).Gap(10).Children(func() {
@@ -380,6 +398,15 @@ func (a *preview) liveToolbar(c *ui.Context) {
 		}
 		ui.Row(c).Grow(1).MinWidth(0).Gap(14).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, s.Title).FontSize(14).FontWeight(500).MinWidth(0).SingleLine()
+			if actorMeta, ok := a.workflowActorSessionMap()[s.RemoteID]; ok && actorMeta.RunID != "" {
+				wfLabel := "工作流"
+				if actorMeta.RunName != "" {
+					wfLabel = "工作流：" + actorMeta.RunName
+				}
+				flatButton(c, "activity", wfLabel).FontSize(11).TextColor(c.Theme().Accent).Background(c.Theme().Accent.Alpha(.1)).Border(1, c.Theme().Accent.Alpha(.28)).OnClick(func() {
+					a.openWorkflowWorkbench(actorMeta.RunID)
+				})
+			}
 			if s.ParentSessionID != "" {
 				for _, parent := range a.Sessions {
 					if parent.RemoteID == s.ParentSessionID {

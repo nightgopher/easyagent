@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -120,6 +121,11 @@ func (a *preview) refreshWorkbench() {
 		}
 	case "background":
 		a.loadBackgroundTasks(s)
+	case "workflow":
+		a.resource("workflows", "/dynamic-workflows")
+		if l.WorkflowSelected != "" {
+			a.resource("workflow-detail", "/dynamic-workflows/"+url.PathEscape(l.WorkflowSelected))
+		}
 	case "skills":
 		if s.RemoteID != "" {
 			a.resource("capabilities", sessionPath(s.RemoteID)+"/capabilities")
@@ -163,7 +169,7 @@ func (a *preview) refreshWorkbench() {
 }
 
 var workbenchTabs = []struct{ id, label, icon string }{
-	{"inbox", "收件箱", "file"}, {"artifact", "成果草稿", "file"}, {"review", "审查", "git-branch"}, {"files", "文件", "folder"}, {"plan", "计划", "file"}, {"tasks", "任务", "check"}, {"background", "后台", "terminal"}, {"kb", "知识库", "book"}, {"profile", "记忆", "user"}, {"skills", "技能", "code"}, {"context", "上下文", "activity"}, {"tools", "工具", "wrench"},
+	{"inbox", "收件箱", "file"}, {"artifact", "成果草稿", "file"}, {"review", "审查", "git-branch"}, {"files", "文件", "folder"}, {"workflow", "工作流", "activity"}, {"plan", "计划", "file"}, {"tasks", "任务", "check"}, {"background", "后台", "terminal"}, {"kb", "知识库", "book"}, {"profile", "记忆", "user"}, {"skills", "技能", "code"}, {"context", "上下文", "activity"}, {"tools", "工具", "wrench"},
 }
 
 func (a *preview) liveWorkbench(c *ui.Context) {
@@ -216,6 +222,8 @@ func (a *preview) liveWorkbench(c *ui.Context) {
 				a.tasksWorkbench(c)
 			case "background":
 				a.backgroundWorkbench(c)
+			case "workflow":
+				a.workflowWorkbench(c)
 			case "context":
 				a.contextWorkbench(c)
 			case "tools":
@@ -230,7 +238,7 @@ func (a *preview) liveWorkbench(c *ui.Context) {
 			}
 		})
 		ui.Column(c).Width(44).Padding(6, 4).Gap(2).BorderWidth(0, 0, 0, 1).BorderColor(c.Theme().Border).Children(func() {
-			for _, tab := range workbenchTabs[:8] {
+			for _, tab := range workbenchTabs[:9] {
 				button := iconButton(c.Key(tab.id), tab.icon, tab.label).Size(36, 34).OnClick(func() { a.openResource(tab.id) })
 				if w.Tab == tab.id {
 					button.TextColor(c.Theme().Accent).Background(c.Theme().SurfaceHover)

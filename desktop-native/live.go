@@ -24,6 +24,7 @@ type liveResult struct {
 type liveState struct {
 	WorkflowNext                                                           time.Time
 	WorkflowSelected                                                       string
+	ShowWorkflowSessions                                                   bool
 	EasyCode                                                               nativeEasyCodeState
 	Codex                                                                  nativeCodexState
 	MCPStatus                                                              nativeMCPStatus
@@ -290,7 +291,7 @@ func (a *preview) liveTick() bool {
 	a.tickMCPStatus()
 	a.tickWork()
 	a.tickConversationWorkflows()
-	if a.Settings.Open && a.Settings.Tab == "workflows" && l.Client != nil && time.Now().After(l.WorkflowNext) && !l.Loading["workflows"] {
+	if ((a.Settings.Open && a.Settings.Tab == "workflows") || (a.Workbench && l.Workbench.Tab == "workflow")) && l.Client != nil && time.Now().After(l.WorkflowNext) && !l.Loading["workflows"] {
 		l.WorkflowNext = time.Now().Add(3 * time.Second)
 		a.resource("workflows", "/dynamic-workflows")
 		if l.WorkflowSelected != "" && !l.Loading["workflow-detail"] {
@@ -547,6 +548,7 @@ func (a *preview) connectLive() {
 			l.Connecting = false
 			a.refreshLiveSessions("")
 			a.resource("business-agents", "/agents")
+			a.resource("workflows", "/dynamic-workflows")
 			a.refreshModels()
 			if a.Settings.Open {
 				a.loadSettingsPage()
@@ -1157,6 +1159,7 @@ func (a *preview) switchLiveModel(name string) {
 		}
 	})
 }
+
 // setSessionThinking applies the picker's 思考强度 level to the current
 // session: unsaved sessions keep it locally for the create request, existing
 // sessions POST it and re-read the resolved override.

@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/url"
 	"regexp"
 	"strings"
@@ -280,7 +279,7 @@ func workflowGraph(c *ui.Context, stages []workflowStage, edges []workflowRelati
 	if len(edges) == 0 {
 		return
 	}
-	const pitch float32 = 162
+	const pitch float32 = 192
 	shown := min(len(edges), 6)
 	height := float32(15 + shown*9)
 	index := map[string]int{}
@@ -288,7 +287,7 @@ func workflowGraph(c *ui.Context, stages []workflowStage, edges []workflowRelati
 		index[stage.ID] = i
 	}
 	color := c.Theme().Accent.Alpha(.6)
-	ui.Box(c).Width(float32(len(stages)-1)*pitch + 154).Height(height).Label("工作流依赖关系图").Draw(func(p *ui.Painter, r ui.Rect) {
+	ui.Box(c).Width(float32(len(stages)-1)*pitch + 164).Height(height).Label("工作流依赖关系图").Draw(func(p *ui.Painter, r ui.Rect) {
 		for i, edge := range edges[:shown] {
 			from, ok1 := index[edge.FromID]
 			to, ok2 := index[edge.ToID]
@@ -350,11 +349,16 @@ func (a *preview) conversationWorkflow(c *ui.Context, s *session, m *message) {
 				statusLabel = "未连接 · 最后状态 " + statusLabel
 			}
 			ui.Text(c, "● "+statusLabel).FontSize(11).TextColor(workflowColor(c, status)).Role(ui.RoleStatus)
+			if verified {
+				iconButton(c, "external-link", "在工作区侧栏查看详情").Size(26, 26).OnClick(func() {
+					a.openWorkflowWorkbench(id)
+				})
+			}
 		})
 		if len(stages) == 0 {
 			text := "正在准备运行，等待工作流状态…"
 			if m.Status == "完成" && id == "" {
-				text = "该运行没有可关联的记录，可在动态工作流设置中查看历史。"
+				text = "该运行没有可关联的记录，可在右侧工作流面板或设置中查看历史。"
 			}
 			if m.Status == "失败" {
 				text = "工作流未能启动，请展开工作过程查看原因。"
@@ -364,78 +368,35 @@ func (a *preview) conversationWorkflow(c *ui.Context, s *session, m *message) {
 			}
 			ui.Text(c, text).FontSize(12).TextColor(c.Theme().TextMuted).MaxLines(2)
 		} else {
-			ui.ScrollHorizontal(c).FillWidth().Children(func() {
-				ui.Column(c).Gap(3).Children(func() {
-					workflowGraph(c, stages, relations)
-					ui.Row(c).Gap(8).AlignItems(ui.Start).Children(func() {
-						for _, stage := range stages {
-							ui.Column(c.Key(stage.ID)).Width(154).Gap(6).Children(func() {
-								ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
-									ui.Text(c, "●").FontSize(9).TextColor(workflowColor(c, stage.Status))
-									ui.Text(c, stage.Name).FontSize(12).FontWeight(600).MinWidth(0).SingleLine().Tooltip(stage.Name)
-								})
-								ui.Text(c, workflowDisplayStatus(stage.Status, status)).FontSize(11).TextColor(c.Theme().TextMuted)
-								for _, actor := range stage.Actors {
-									actor := actor
-									label := actor.Name
-									if label == "" {
-										label = "角色"
-									}
-									display := label
-									if actor.Status != "" {
-										display += " · " + workflowDisplayStatus(actor.Status, status)
-									}
-									button := flatButton(c.Key(actor.SessionID+label), "user", display).Label("打开角色会话：" + label).Justify(ui.Start).FontSize(11).MaxWidth(150).Disabled(actor.SessionID == "" || !internalLinkID.MatchString(actor.SessionID))
-									button.OnClick(func() { a.openSessionSearchHit(sessionSearchHit{SessionID: actor.SessionID}) })
-								}
-							})
-						}
-					})
-				})
+			workflowTimeline(c, "wf-card-"+id, stages, relations, status, func(ac workflowActor) {
+				a.openSessionSearchHit(sessionSearchHit{SessionID: ac.SessionID})
 			})
-		}
-		if len(relations) > 0 {
-			parts := make([]string, 0, len(relations))
-			for _, edge := range relations[:min(len(relations), 6)] {
-				part := edge.From + " → " + edge.To
-				if edge.Certainty == "maybe" {
-					part += "（可能）"
-				}
-				parts = append(parts, part)
-			}
-			if len(relations) > 6 {
-				parts = append(parts, fmt.Sprintf("另有 %d 条", len(relations)-6))
-			}
-			ui.Text(c, "关系 · "+strings.Join(parts, "  ·  ")).FontSize(11).TextColor(c.Theme().TextMuted).MaxLines(3)
 		}
 		graph, state := object(run["graph"]), object(run["state"])
 		if len(list(graph["phases"])) > 64 || len(list(graph["steps"])) > 256 || (len(list(graph["phases"])) == 0 && len(list(graph["steps"])) > 64) || len(list(state["actors"])) > 128 {
-			ui.Text(c, "工作流较大，此处仅展示部分阶段和角色；运行详情提供节点记录。").FontSize(11).TextColor(c.Theme().TextMuted)
+			ui.Text(c, "工作流较大，此处仅展示部分阶段和角色；右侧详情面板提供完整节点记录。").FontSize(11).TextColor(c.Theme().TextMuted)
 		}
 		if err := str(run["error"]); err != "" {
 			ui.Text(c, err).FontSize(12).TextColor(c.Theme().Danger).MaxLines(3)
 		}
-		if result := run["result"]; result != nil {
-			var text string
-			if v, ok := result.(string); ok {
-				text = v
-			} else {
-				data, _ := json.Marshal(result)
-				text = string(data)
-			}
-			if len([]rune(text)) > 240 {
-				text = string([]rune(text)[:240]) + "…"
-			}
-			if text != "" && text != "null" {
-				ui.Text(c, "结果 · "+text).FontSize(12).MaxLines(4)
-			}
+		if snippet := workflowResultSnippet(run["result"]); snippet != "" {
+			strip := ui.ButtonBase(c.Key("wf-card-artifact-"+id)).Label("查看工作流产物与结果").FillWidth().Padding(8, 10).Gap(8).Radius(7).Background(c.Theme().Background.Alpha(.55)).Border(1, c.Theme().Border).Disabled(!verified)
+			strip.Children(func() {
+				icon(c, "file")
+				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+					ui.Text(c, "产物与结果").FontSize(11).FontWeight(600).TextColor(c.Theme().Accent)
+					ui.Text(c, snippet).FontSize(11).TextColor(c.Theme().TextMuted).MaxLines(2)
+				})
+				icon(c, "chevron-right")
+			})
+			strip.OnClick(func() {
+				a.openWorkflowWorkbench(id)
+			})
 		}
 		if verified {
 			ui.Row(c).Gap(8).Children(func() {
-				flatButton(c, "external-link", "运行详情").FontSize(11).OnClick(func() {
-					a.Live.WorkflowSelected = id
-					a.openSettings("workflows")
-					a.resource("workflow-detail", "/dynamic-workflows/"+url.PathEscape(id))
+				flatButton(c, "columns", "侧栏详情").FontSize(11).OnClick(func() {
+					a.openWorkflowWorkbench(id)
 				})
 				if status == "running" {
 					flatButton(c, "stop", "取消运行").FontSize(11).OnClick(func() {
