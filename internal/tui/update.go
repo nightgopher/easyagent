@@ -516,7 +516,12 @@ func (m *TuiModel) startPrompt(ctx context.Context, input string, result chan<- 
 		Content:   input,
 		Timestamp: time.Now(),
 	})
+	return m.startPromptStream(ctx, input, result)
+}
 
+// startPromptStream starts the agent stream without appending another user
+// message (used when an async slash command already echoed the user's input).
+func (m *TuiModel) startPromptStream(ctx context.Context, input string, result chan<- error) (tea.Model, tea.Cmd) {
 	// Start agent streaming
 	m.streaming = false
 	m.agentBusy = true
@@ -769,7 +774,16 @@ func (m *TuiModel) runSlashCommandAsync(input string) (tea.Model, tea.Cmd) {
 			err = fmt.Errorf("cancelled")
 			result = slashcmd.CommandResult{}
 		}
-		done := SlashCmdDoneMsg{Input: input, Output: result.Output, Err: err, StreamID: id}
+		done := SlashCmdDoneMsg{
+			Input:           input,
+			Output:          result.Output,
+			ShouldQuery:     result.ShouldQuery,
+			QueryPrompt:     result.QueryPrompt,
+			SessionSwitchTo: result.SessionSwitchTo,
+			ClearScreen:     result.ClearScreen,
+			Err:             err,
+			StreamID:        id,
+		}
 		if program != nil {
 			program.Send(done)
 			return nil

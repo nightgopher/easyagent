@@ -1206,8 +1206,14 @@ func (s *AgentSession) AccessMode() string {
 }
 
 func (s *AgentSession) ContextUsage(ctx context.Context) (agent.ContextUsage, error) {
+	if s == nil {
+		return agent.ContextUsage{}, nil
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	if s.agent == nil {
+		return agent.ContextUsage{}, nil
+	}
 	return s.agent.ContextUsage(ctx)
 }
 

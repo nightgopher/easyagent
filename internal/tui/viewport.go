@@ -287,8 +287,13 @@ func (v *MessageViewport) renderMessage(msg ChatMessage, messageIndex, baseRow i
 			}
 		}
 	case "assistant":
-		// Assistant content: full Markdown rendering via glamour
-		rendered := v.md.Render(msg.Content)
+		// Assistant content: full Markdown rendering via glamour; pretty-print
+		// standalone JSON replies (such as workflow actor structured outputs).
+		content := msg.Content
+		if formatted, ok := prettyJSONString(content); ok {
+			content = "```json\n" + formatted + "\n```"
+		}
+		rendered := v.md.Render(content)
 		lines = append(lines, strings.Split(rendered, "\n")...)
 	case "system":
 		// System content: italic dim text

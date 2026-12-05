@@ -398,6 +398,27 @@ func (a *preview) liveToolbar(c *ui.Context) {
 		}
 		ui.Row(c).Grow(1).MinWidth(0).Gap(14).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, s.Title).FontSize(14).FontWeight(500).MinWidth(0).SingleLine()
+			if s.AgentID != "" {
+				agentName := a.businessAgentName(s.AgentID)
+				if agentName != "" {
+					pillIcon := "user"
+					if s.AgentID == desktopStewardID {
+						pillIcon = "sparkle"
+					}
+					flatButton(c, pillIcon, agentName).Label("当前专家："+agentName).Tooltip("点击编辑「"+agentName+"」的知识来源、工具与说明").FontSize(11).TextColor(c.Theme().Accent).Background(c.Theme().Accent.Alpha(.12)).Border(1, c.Theme().Accent.Alpha(.30)).OnClick(func() {
+						a.openSettings("agents")
+						a.Settings.Business.ExpertTab = "agents"
+						for _, ag := range a.businessAgents() {
+							if ag.ID == s.AgentID {
+								a.editBusinessAgent(ag)
+								break
+							}
+						}
+					})
+				}
+			} else if s.TeamID != "" && s.TeamName != "" {
+				a.accentBadge(c, "团队："+s.TeamName)
+			}
 			if actorMeta, ok := a.workflowActorSessionMap()[s.RemoteID]; ok && actorMeta.RunID != "" {
 				wfLabel := "工作流"
 				if actorMeta.RunName != "" {
@@ -417,10 +438,12 @@ func (a *preview) liveToolbar(c *ui.Context) {
 					}
 				}
 			}
-			ui.Row(c).MaxWidth(160).MinWidth(0).Gap(5).AlignItems(ui.Center).TextColor(c.Theme().TextMuted).Children(func() {
-				icon(c, "folder")
-				ui.Text(c, s.Project).FontSize(11).SingleLine().MinWidth(0).Tooltip(s.Workspace)
-			})
+			if !(s.AgentID != "" && strings.HasPrefix(s.Project, "agent-")) {
+				ui.Row(c).MaxWidth(160).MinWidth(0).Gap(5).AlignItems(ui.Center).TextColor(c.Theme().TextMuted).Children(func() {
+					icon(c, "folder")
+					ui.Text(c, s.Project).FontSize(11).SingleLine().MinWidth(0).Tooltip(s.Workspace)
+				})
+			}
 		})
 		if phoneClient && a.livePermission() == "完全权限" {
 			ui.Text(c, "完全权限").FontSize(11).TextColor(c.Theme().Warning)
@@ -443,6 +466,12 @@ func (a *preview) liveToolbar(c *ui.Context) {
 		more := iconButton(c, "menu", "会话操作").OnClick(func() { a.toggleMenu(&a.MoreMenu) })
 		a.menuPanel(c, more, &a.MoreMenu, func() {
 			menuOption(c, "", "重命名会话", false).Disabled(s.RemoteID == "").OnClick(func() { a.renameNativeSession(s) })
+			menuOption(c, "file", "生成交接单 (/handoff)", false).Disabled(s.RemoteID == "" || s.Running).OnClick(func() {
+				a.MoreMenu = false
+				s.Draft = "/handoff"
+				a.submitLive()
+			})
+			menuOption(c, "external-link", "接力到其他主机…", false).OnClick(func() { a.openHandoffModal("") })
 			if len(s.AutoApprove) > 0 {
 				menuOption(c, "shield", "撤销本会话的自动批准", false).OnClick(func() { s.AutoApprove = nil; a.MoreMenu = false; a.Live.Notice = "已撤销本会话的自动批准" })
 			}
@@ -950,11 +979,12 @@ func (a *preview) liveModals(c *ui.Context) {
 		})
 	})
 	a.workspacePathDialog(c)
+	a.handoffModal(c)
 }
 
 type nativeCommand struct{ Name, Description string }
 
-var nativeCommands = []nativeCommand{{"/help", "使用帮助"}, {"/new", "新建会话"}, {"/model", "切换模型"}, {"/sessions", "历史会话"}, {"/tools", "可用工具"}, {"/skills", "本项目技能"}, {"/workflow", "多角色动态工作流"}, {"/context", "检查上下文"}, {"/compact", "压缩上下文"}, {"/clear", "清空上下文（同一会话，不保留历史）"}, {"/stop", "停止任务"}, {"/mcp", "MCP 工具"}, {"/settings", "工作区设置"}}
+var nativeCommands = []nativeCommand{{"/help", "使用帮助"}, {"/new", "新建会话"}, {"/model", "切换模型"}, {"/sessions", "历史会话"}, {"/tools", "可用工具"}, {"/skills", "本项目技能"}, {"/workflow", "多角色动态工作流"}, {"/handoff", "生成交接文档，便于跨设备或新会话继续"}, {"/context", "检查上下文"}, {"/compact", "压缩上下文"}, {"/clear", "清空上下文（同一会话，不保留历史）"}, {"/stop", "停止任务"}, {"/mcp", "MCP 工具"}, {"/settings", "工作区设置"}}
 
 func (a *preview) commandMatches(text string) []nativeCommand {
 	if !strings.HasPrefix(text, "/") {

@@ -15,6 +15,16 @@ import (
 	"github.com/nightgopher/easyagent/internal/embeddings"
 )
 
+const (
+	maxSemanticDocs         = 500
+	maxSemanticBytes        = 4 * 1024 * 1024
+	maxSemanticVectorValues = 4_000_000
+)
+
+// ErrSemanticSourceLimit indicates a knowledge source exceeds semantic indexing
+// bounds; callers may fall back to keyword search without sending source bytes.
+var ErrSemanticSourceLimit = errors.New("semantic search source limit exceeded")
+
 type semanticDocument struct {
 	id                                 int64
 	path, title, body, stamp, modified string
@@ -41,8 +51,8 @@ func (s *Store) semanticKnowledge(ctx context.Context, source KnowledgeSource, q
 	if err = db.QueryRowContext(ctx, `SELECT count(*),coalesce(sum(length(CAST(body AS BLOB))),0) FROM knowledge_documents WHERE source_id=?`, source.ID).Scan(&docCount, &totalBytes); err != nil {
 		return nil, err
 	}
-	if docCount > 200 || totalBytes > 400000 {
-		return nil, errors.New("semantic search supports up to 200 documents and 400 KB per source; narrow the source directories")
+	if docCount > maxSemanticDocs || totalBytes > maxSemanticBytes {
+		return nil, fmt.Errorf("%w: semantic search supports up to %d documents and 4 MB per source; narrow the source directories", ErrSemanticSourceLimit, maxSemanticDocs)
 	}
 	rows, err := db.QueryContext(ctx, `SELECT id,path,title,body,stamp,modified FROM knowledge_documents WHERE source_id=? ORDER BY id`, source.ID)
 	if err != nil {
@@ -111,8 +121,8 @@ func (s *Store) semanticKnowledge(ctx context.Context, source KnowledgeSource, q
 	for _, p := range preparedDocs {
 		totalChunks += len(p.chunks)
 	}
-	if len(queryVector) > 0 && totalChunks > 1000000/len(queryVector) {
-		return nil, errors.New("semantic index would exceed one million vector values; narrow the source or use a smaller model")
+	if len(queryVector) > 0 && totalChunks > maxSemanticVectorValues/len(queryVector) {
+		return nil, fmt.Errorf("%w: semantic index would exceed 4 million vector values; narrow the source or use a smaller model", ErrSemanticSourceLimit)
 	}
 	for offset := 0; offset < len(missingTexts); offset += 32 {
 		var active bool

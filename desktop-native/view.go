@@ -748,7 +748,7 @@ func (a *preview) conversationMessage(key *ui.Context, s *session, i int, m *mes
 		ui.Column(key).Gap(10).MinWidth(0).Children(func() {
 			ui.Row(key).Gap(8).AlignItems(ui.Center).Children(func() {
 				ui.Text(key, "ea·").Label("回复作者").TextColor(c.Theme().Accent).FontSize(19).FontWeight(600)
-				ui.Text(key, "EasyAgent").FontSize(11).TextColor(c.Theme().TextMuted)
+				ui.Text(key, a.sessionSpeakerName(s)).FontSize(11).TextColor(c.Theme().TextMuted)
 			})
 			if m.Text == "" {
 				label := "正在生成…"
@@ -776,6 +776,7 @@ func (a *preview) conversationMessage(key *ui.Context, s *session, i int, m *mes
 						if a.Live != nil {
 							iconButton(key, "plus", fmt.Sprintf("选择回复 %d 整理", i)).OnClick(func() { a.collectMaterial(m.Text, "session:"+s.RemoteID+"/entry:"+m.EntryID) })
 							iconButton(key, "file", fmt.Sprintf("保存回复 %d 为成果", i)).OnClick(func() { a.prepareArtifact(s, m) })
+							iconButton(key, "external-link", fmt.Sprintf("将回复 %d 接力到其他主机", i)).Tooltip("接力到其他主机或新会话").OnClick(func() { a.openHandoffModal(m.Text) })
 						}
 						iconButton(key, "copy", fmt.Sprintf("复制回复 %d", i)).OnClick(func() { c.WriteClipboard(m.Text); c.Toast("已复制回复") })
 						iconButton(key, "git-branch", fmt.Sprintf("从回复 %d 创建分支", i)).Tooltip("从此回复创建分支（包含完整工具结果）；当前轮次请等待完成").Disabled(a.Live != nil && !s.canForkMessage(m)).OnClick(func() { a.fork(i) })
