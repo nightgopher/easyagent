@@ -118,7 +118,7 @@ func (a *preview) liveWorkflowSettings(c *ui.Context) {
 					ui.Row(c).Gap(8).AlignItems(ui.Start).Children(func() {
 						for _, stage := range stages {
 							st := stage
-							ui.Column(c.Key("wf-stage-"+st.ID)).Width(154).Gap(6).Children(func() {
+							ui.Column(c.Key("wf-stage-"+st.ID)).MinWidth(200).MaxWidth(280).Gap(6).Children(func() {
 								ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
 									ui.Text(c, "●").FontSize(9).TextColor(workflowColor(c, st.Status))
 									ui.Text(c, st.Name).FontSize(12).FontWeight(600).MinWidth(0).SingleLine().Tooltip(st.Name)
@@ -134,7 +134,7 @@ func (a *preview) liveWorkflowSettings(c *ui.Context) {
 									if ac.Status != "" {
 										display += " · " + workflowDisplayStatus(ac.Status, status)
 									}
-									button := flatButton(c.Key("wf-actor-"+ac.SessionID+label), "user", display).Label("打开角色会话：" + label).Justify(ui.Start).FontSize(11).MaxWidth(150).Disabled(ac.SessionID == "" || !internalLinkID.MatchString(ac.SessionID))
+									button := flatButton(c.Key("wf-actor-"+ac.SessionID+label), "user", display).Label("打开角色会话：" + label).Justify(ui.Start).FontSize(11).MaxWidth(260).Disabled(ac.SessionID == "" || !internalLinkID.MatchString(ac.SessionID))
 									button.OnClick(func() {
 										a.Settings.Open = false
 										a.openSessionSearchHit(sessionSearchHit{SessionID: ac.SessionID})
@@ -174,8 +174,8 @@ func (a *preview) liveWorkflowSettings(c *ui.Context) {
 		}
 		if finalResult != "" {
 			a.heading(c, "最终结果")
-			ui.Scroll(c.Key("wf-final-result")).MaxHeight(320).Padding(10, 12).Radius(8).Background(c.Theme().Background.Alpha(.55)).Border(1, c.Theme().Border).Children(func() {
-				ui.Text(c, finalResult).FontSize(12).LineHeight(1.65).Selectable()
+			ui.Scroll(c.Key("wf-final-result")).MaxHeight(360).Padding(12, 14).Radius(8).Background(c.Theme().Background.Alpha(.55)).Border(1, c.Theme().Border).Children(func() {
+				renderMarkdown(c, finalResult)
 			})
 		}
 	})
@@ -227,8 +227,8 @@ func (a *preview) liveWorkflowSettings(c *ui.Context) {
 								previewText = string(runes[:180]) + "…"
 							}
 							nativeDisclosure(c, fmt.Sprintf("wf-node-result-%d", idx), "查看步骤输出", func() {
-								ui.Scroll(c.Key(fmt.Sprintf("wf-node-scroll-%d", idx))).MaxHeight(220).Padding(8, 10).Radius(6).Background(c.Theme().Background.Alpha(.55)).Border(1, c.Theme().Border).Children(func() {
-									ui.Text(c, nodeResult).FontSize(12).LineHeight(1.6).Selectable()
+								ui.Scroll(c.Key(fmt.Sprintf("wf-node-scroll-%d", idx))).MaxHeight(240).Padding(10, 12).Radius(6).Background(c.Theme().Background.Alpha(.55)).Border(1, c.Theme().Border).Children(func() {
+									renderMarkdown(c, nodeResult)
 								})
 							})
 							a.note(c, previewText)
