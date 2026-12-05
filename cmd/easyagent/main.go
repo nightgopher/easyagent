@@ -27,6 +27,15 @@ import (
 // version is the build version, injected via -ldflags during release builds.
 var version = "dev"
 
+// listenList 让同一个标志可以重复出现（flag.Value）。
+type listenList []string
+
+func (l *listenList) String() string { return strings.Join(*l, ",") }
+func (l *listenList) Set(value string) error {
+	*l = append(*l, strings.TrimSpace(value))
+	return nil
+}
+
 func main() {
 	if len(os.Args) == 2 && (os.Args[1] == "--version" || os.Args[1] == "-version") {
 		fmt.Printf("easyagent %s\n", version)
@@ -160,6 +169,8 @@ func main() {
 	}
 	modeFlag := flag.String("mode", inferredDefaultMode(args), "run, chat, or serve (default: chat; prompt flags select run)")
 	listen := flag.String("listen", fmt.Sprintf("%s:%d", cfg.Host, cfg.Port), "HTTP listen address")
+	var alsoListen listenList
+	flag.Var(&alsoListen, "also-listen", "additional best-effort listen address (repeatable; retried until available, never blocks -listen)")
 	input := "hello"
 	flag.StringVar(&input, "prompt", input, "prompt for run mode")
 	flag.StringVar(&input, "p", input, "short form of -prompt")
@@ -286,7 +297,7 @@ func main() {
 		cmds := buildSlashRegistry(application.LoopManager())
 		srv := mode.NewServeMode(application, cmds)
 		slog.Info("starting easyagent server", "listen", *listen)
-		if err := srv.Run(*listen); err != nil {
+		if err := srv.Run(*listen, alsoListen...); err != nil {
 			slog.Error("server failed", "error", err)
 			os.Exit(1)
 		}

@@ -24,8 +24,9 @@ func NewServeMode(application *app.App, slashCmds *slashcmd.Registry) *ServeMode
 	}
 }
 
-// Run starts the HTTP server.
-func (m *ServeMode) Run(listenAddr string) error {
+// Run starts the HTTP server. alsoListen holds additional best-effort
+// listen addresses; the server keeps serving listenAddr when they are unavailable.
+func (m *ServeMode) Run(listenAddr string, alsoListen ...string) error {
 	srv := server.New(m.app, m.slashCmds)
 	srv.SetVersion(Version)
 	// Enable API key auth if configured
@@ -37,7 +38,7 @@ func (m *ServeMode) Run(listenAddr string) error {
 	} else {
 		slog.Info("auth: default posture — loopback requests allowed, remote requests require EA_API_KEY")
 	}
-	return srv.ListenAndServe(listenAddr)
+	return srv.ListenAndServe(listenAddr, alsoListen...)
 }
 
 // Version is set by main via SetVersion.

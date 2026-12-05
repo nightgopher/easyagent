@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net"
 	"net/http"
 	"os/signal"
@@ -98,7 +99,10 @@ func writeDeploymentJSON(w http.ResponseWriter, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-func (s *Server) serveUntilSignal(addr string) error {
+// optionalListenRetry 是额外监听地址暂不可用时的重试间隔。
+var optionalListenRetry = 3 * time.Second
+
+func (s *Server) serveUntilSignal(addr string, also []string) error {
 	if h, err := s.remoteAccess(); err == nil {
 		defer h.Close()
 	} else {
@@ -108,8 +112,10 @@ func (s *Server) serveUntilSignal(addr string) error {
 	defer stop()
 	defer s.cancel()
 	srv := &http.Server{Addr: addr, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { return s.ctx }}
-	exited := make(chan error, 1)
-	go func() { exited <- srv.ListenAndServe() }()
+	exited, err := serveListeners(s.ctx, srv, addr, also)
+	if err != nil {
+		return err
+	}
 	go s.runSchedules()
 	select {
 	case err := <-exited:
@@ -139,9 +145,57 @@ func (s *Server) serveUntilSignal(addr string) error {
 		case <-ticker.C:
 		}
 	}
-	err := <-exited
+	err = <-exited
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
 	return err
+}
+
+// serveListeners 在 addr 上监听并由 srv 提供服务，同时尽力监听 also 中的每个
+// 地址。addr 绑定失败时返回错误；also 中的地址暂不可用（如网卡尚未就绪）时
+// 持续重试，直到绑定成功或 ctx 结束，不影响 addr。返回的通道只报告 addr 的
+// 服务结果；srv.Shutdown 会一并关闭全部监听。
+func serveListeners(ctx context.Context, srv *http.Server, addr string, also []string) (<-chan error, error) {
+	if addr == "" {
+		addr = ":http" // 与 http.Server.ListenAndServe 的空地址语义一致
+	}
+	primary, err := net.Listen("tcp", addr)
+	if err != nil {
+		return nil, err
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- srv.Serve(primary) }()
+	for _, extra := range also {
+		go func() {
+			listener := listenWhenReady(ctx, extra, optionalListenRetry)
+			if listener == nil {
+				return
+			}
+			_ = srv.Serve(listener)
+		}()
+	}
+	return exited, nil
+}
+
+// listenWhenReady 反复尝试监听 addr，直到成功或 ctx 结束；返回 nil 表示已取消。
+// 首次失败与最终成功各记一条日志，中间的重试不刷屏。
+func listenWhenReady(ctx context.Context, addr string, every time.Duration) net.Listener {
+	for warned := false; ; warned = true {
+		listener, err := net.Listen("tcp", addr)
+		if err == nil {
+			if warned {
+				slog.Info("additional listener bound", "listen", addr)
+			}
+			return listener
+		}
+		if !warned {
+			slog.Warn("additional listener unavailable, retrying", "listen", addr, "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(every):
+		}
+	}
 }
