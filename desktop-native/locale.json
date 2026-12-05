@@ -18,7 +18,7 @@
   "保存向量模型": "Save embedding model",
   "向量模型配置已保存。": "Embedding settings saved.",
   "向量检索已停用，密钥已清除。": "Semantic search is disabled and the key cleared.",
-  "启用后，Agent 检索知识时会将已授权的知识内容和查询发送到所配置的服务。请先确认服务商和可能产生的费用。每个知识来源最多 200 个文档、400 KB 和 100 万个向量数值；首次检索需要建立索引。": "When enabled, agent searches send authorized knowledge and queries to the configured service. Check its terms and pricing. Each source is limited to 200 documents, 400 KB and one million vector values. The first search builds an index.",
+  "启用后，Agent 检索知识时会将已授权的知识内容和查询发送到所配置的服务。请先确认服务商和可能产生的费用。每个知识来源最多 500 个文档、4 MB 和 400 万个向量数值；超限来源自动回退为关键词检索；首次检索需要建立索引。": "When enabled, agent searches send authorized knowledge and queries to the configured service. Check its terms and pricing. Each source is limited to 500 documents, 4 MB and 4 million vector values; larger sources fall back to keyword search. The first search builds an index.",
   "将重置以下项：\n• 配色主题恢复为「青夜 (dark)」\n• 背景恢复为纯色并移除导入的图片": "This resets:\n• Color theme to Qingye (dark)\n• Wallpaper to solid color and removes the imported copy",
   "请填写 Base URL": "Please enter a Base URL",
   "网关运行中": "Gateway running",
