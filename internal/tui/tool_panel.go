@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"sort"
@@ -49,6 +50,11 @@ func (tp *ToolPanel) Render() []string {
 		duration = " · " + formatDuration(tp.info.EndTime.Sub(tp.info.StartTime))
 	}
 	summary := strings.Join(strings.Fields(formatToolArgs(tp.info.Args)), " ")
+	if tp.info.Name == "create_workflow" {
+		if wf := workflowToolSummary(tp.info.Args, tp.info.Result); wf != "" {
+			summary = wf
+		}
+	}
 	header := fmt.Sprintf("  %s %s %s%s  %s", arrow, status, tp.info.Name, duration, summary)
 	style := tp.theme.ToolHeader
 	if tp.info.IsError {
@@ -66,12 +72,18 @@ func (tp *ToolPanel) Render() []string {
 		}
 	}
 	appendText("Arguments:")
-	appendText(tp.info.Args)
+	if formatted, ok := prettyJSONString(tp.info.Args); ok {
+		appendText(formatted)
+	} else {
+		appendText(tp.info.Args)
+	}
 	appendText("Output:")
 	if tp.info.Result != "" {
 		result := tp.info.Result
 		if isEditTool(tp.info.Name) {
 			result = strings.Join(RenderDiff(result, tp.theme), "\n")
+		} else if formatted, ok := prettyJSONString(result); ok {
+			result = formatted
 		}
 		appendText(result)
 	} else if tp.info.Streaming {
@@ -80,6 +92,62 @@ func (tp *ToolPanel) Render() []string {
 		appendText("(no output)")
 	}
 	return lines
+}
+
+func prettyJSONString(raw string) (string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if len(trimmed) < 2 || (trimmed[0] != '{' && trimmed[0] != '[') {
+		return "", false
+	}
+	if !json.Valid([]byte(trimmed)) {
+		return "", false
+	}
+	var buf bytes.Buffer
+	if err := json.Indent(&buf, []byte(trimmed), "", "  "); err != nil {
+		return "", false
+	}
+	return buf.String(), true
+}
+
+func workflowToolSummary(args, result string) string {
+	var name, runID, status string
+	var parsedArgs map[string]any
+	if json.Unmarshal([]byte(strings.TrimSpace(args)), &parsedArgs) == nil {
+		if v, ok := parsedArgs["name"].(string); ok {
+			name = strings.TrimSpace(v)
+		}
+	}
+	trimmedResult := strings.TrimSpace(result)
+	var parsedResult map[string]any
+	if json.Unmarshal([]byte(trimmedResult), &parsedResult) == nil {
+		if v, ok := parsedResult["name"].(string); ok && name == "" {
+			name = strings.TrimSpace(v)
+		}
+		if v, ok := parsedResult["run_id"].(string); ok {
+			runID = strings.TrimSpace(v)
+		}
+		if v, ok := parsedResult["status"].(string); ok {
+			status = strings.TrimSpace(v)
+		}
+	} else if fields := strings.Fields(trimmedResult); len(fields) >= 4 && fields[0] == "工作流" && fields[2] == "·" {
+		runID = fields[1]
+		status = strings.Join(fields[3:], " ")
+	}
+	var parts []string
+	if name != "" {
+		parts = append(parts, name)
+	}
+	if status != "" {
+		parts = append(parts, status)
+	}
+	if runID != "" {
+		short := runID
+		if len(short) > 12 {
+			short = short[:12] + "…"
+		}
+		parts = append(parts, short)
+	}
+	return strings.Join(parts, " · ")
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────────

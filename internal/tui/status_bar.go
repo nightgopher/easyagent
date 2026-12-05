@@ -78,6 +78,13 @@ func (sb *StatusBar) Render(
 		content += sep + sb.theme.StatusAccent.Render(ansi.Truncate(terminalText(label), remaining, "…"))
 	}
 	var metadata []string
+	if len(detail) > 1 {
+		for _, extra := range detail[1:] {
+			if extra != "" {
+				metadata = append(metadata, terminalText(extra))
+			}
+		}
+	}
 	if workspace != "" {
 		metadata = append(metadata, terminalText(filepath.Base(workspace)))
 	}
@@ -86,7 +93,15 @@ func (sb *StatusBar) Render(
 	}
 	for _, part := range metadata {
 		if lipgloss.Width(content+sep+part) <= width {
-			content += sep + sb.theme.StatusDim.Render(part)
+			style := sb.theme.StatusDim
+			if strings.HasPrefix(part, "ctx ") && strings.HasSuffix(part, "%") {
+				// Highlight high context usage (>= 80%) so user knows when to /compact.
+				var pct int
+				if _, err := fmt.Sscanf(part, "ctx %d%%", &pct); err == nil && pct >= 80 {
+					style = sb.theme.StatusBusy
+				}
+			}
+			content += sep + style.Render(part)
 		}
 	}
 	content += strings.Repeat(" ", max(0, width-lipgloss.Width(content)))
