@@ -85,8 +85,10 @@ def android_assets(tag):
 
 
 def mygo_android_assets(tag):
-    # MyGo 单代码库的 Android 客户端从 v0.51.0 起与 Kotlin APK 并存分发。
-    if version_key(tag) >= version_key("v0.51.0-alpha.1"):
+    # MyGo Android 客户端在 v0.51.0–v0.61.x 期间与 Kotlin APK 并存分发；
+    # v0.62.0 起退役，Android 统一收敛至原生 Kotlin mobile-native/。
+    key = version_key(tag)
+    if version_key("v0.51.0-alpha.1") <= key < version_key("v0.62.0-alpha.1"):
         return ("easyagent-mygo-android.apk",)
     return ()
 

@@ -44,6 +44,7 @@ type App struct {
 	discoveryRevision uint64
 	workReader        func(context.Context, string, string, int) (any, error)
 	stewardDispatch   stewardtools.Dispatcher
+	stewardSend       stewardtools.Sender
 	skillDirs         []string
 	sessionMgr        *sessionmgr.Manager
 	registry          *providers.Registry

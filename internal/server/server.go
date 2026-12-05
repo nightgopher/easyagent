@@ -149,9 +149,10 @@ func New(application *app.App, slashCmds *slashcmd.Registry) *Server {
 	application.SetWorkReader(func(ctx context.Context, query, view string, offset int) (any, error) {
 		return srv.readWorkItems(ctx, query, view, "", 20, offset)
 	})
-	// The steward's host_session_create tool spawns sessions through the
-	// server so the optional first prompt rides the session queue.
+	// The steward's host_session_create and host_session_send tools operate
+	// through the server so prompts ride the session queue.
 	application.SetStewardDispatch(srv.dispatchStewardSession)
+	application.SetStewardSend(srv.sendStewardSession)
 
 	// Wire loop trigger: when a /loop fires, inject the prompt into the target session
 	if application.LoopManager() != nil {

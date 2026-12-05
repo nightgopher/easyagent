@@ -27,6 +27,12 @@ func expertQuery(text string) (string, bool) {
 	return m[1], true
 }
 
+type atMentionItem struct {
+	Kind string // "expert" or "skill"
+	ID   string
+	Name string
+}
+
 func (a *preview) expertMatches(s *session) []nativeBusinessAgent {
 	query, open := expertQuery(s.Draft)
 	if !open || s.MentionDismissed == s.Draft || !a.Live.Connected {
@@ -44,38 +50,108 @@ func (a *preview) expertMatches(s *session) []nativeBusinessAgent {
 	return matches
 }
 
+func (a *preview) atMentionMatches(s *session) []atMentionItem {
+	query, open := expertQuery(s.Draft)
+	if !open || s.MentionDismissed == s.Draft || !a.Live.Connected {
+		return nil
+	}
+	lowerQ := strings.ToLower(query)
+	var items []atMentionItem
+	for _, expert := range a.expertMatches(s) {
+		items = append(items, atMentionItem{Kind: "expert", ID: expert.ID, Name: expert.Name})
+	}
+	if a.Live.Data["mention-skills"] == nil && !a.Live.Loading["mention-skills"] && a.Live.ResourceErrors["mention-skills"] == "" {
+		a.resource("mention-skills", "/skills/local")
+	}
+	seenSkill := map[string]bool{}
+	collectSkills := func(rawList []any) {
+		for _, raw := range rawList {
+			m := object(raw)
+			if m == nil {
+				continue
+			}
+			if enabled, ok := m["enabled"].(bool); ok && !enabled {
+				continue
+			}
+			name := strings.TrimSpace(str(m["name"]))
+			if name == "" || seenSkill[strings.ToLower(name)] {
+				continue
+			}
+			desc := strings.ToLower(str(m["description"]))
+			if lowerQ == "" || strings.Contains(strings.ToLower(name), lowerQ) || strings.Contains(desc, lowerQ) {
+				seenSkill[strings.ToLower(name)] = true
+				items = append(items, atMentionItem{Kind: "skill", ID: name, Name: name})
+				if len(items) >= 16 {
+					return
+				}
+			}
+		}
+	}
+	if len(items) < 16 {
+		collectSkills(list(object(a.Live.Data["composer-skills/"+s.RemoteID])["skills"]))
+	}
+	if len(items) < 16 {
+		if raw := a.Live.Data["mention-skills"]; raw != nil {
+			if skills := list(object(raw)["skills"]); len(skills) > 0 {
+				collectSkills(skills)
+			} else {
+				collectSkills(list(raw))
+			}
+		}
+	}
+	return items
+}
+
 func (a *preview) completeExpert(s *session) {
-	matches := a.expertMatches(s)
+	matches := a.atMentionMatches(s)
 	if len(matches) == 0 {
 		return
 	}
-	expert := matches[(s.MentionIndex%len(matches)+len(matches))%len(matches)]
+	chosen := matches[(s.MentionIndex%len(matches)+len(matches))%len(matches)]
+	prefix := s.Draft
 	if at := strings.LastIndex(s.Draft, "@"); at >= 0 {
-		s.Draft = s.Draft[:at]
+		prefix = s.Draft[:at]
 	}
-	s.SelectedExpertID, s.SelectedExpertName = expert.ID, expert.Name
+	switch chosen.Kind {
+	case "skill":
+		s.Draft = prefix + "@" + chosen.Name + " "
+	default:
+		if s.AgentID == desktopStewardID {
+			s.Draft = prefix + "@" + chosen.Name + "（agent_id: " + chosen.ID + "） "
+		} else {
+			s.Draft = prefix
+			s.SelectedExpertID, s.SelectedExpertName = chosen.ID, chosen.Name
+		}
+	}
 	a.ReturnToComposer = true
 }
 
 func (a *preview) promptExpertMentions(c *ui.Context, anchor ui.Element, s *session) {
 	_, open := expertQuery(s.Draft)
 	open = open && s.MentionDismissed != s.Draft && a.Live.Connected
-	matches := a.expertMatches(s)
+	matches := a.atMentionMatches(s)
 	popup := a.menuPanel(c, anchor, &open, func() {
-		menuCaption(c, "选择专家 · Enter/Tab 选择")
-		if a.Live.Loading["business-agents"] {
-			a.note(c, "正在加载专家…")
+		menuCaption(c, "引用专家或技能 · Enter/Tab 选择")
+		if a.Live.Loading["business-agents"] && len(matches) == 0 {
+			a.note(c, "正在加载专家与技能…")
 		}
-		if err := a.Live.ResourceErrors["business-agents"]; err != "" {
+		if err := a.Live.ResourceErrors["business-agents"]; err != "" && len(matches) == 0 {
 			a.note(c, err)
 			a.action(c, "重试加载专家").OnClick(func() { delete(a.Live.ResourceErrors, "business-agents"); delete(a.Live.Data, "business-agents") })
 		}
 		if len(matches) == 0 && !a.Live.Loading["business-agents"] && a.Live.ResourceErrors["business-agents"] == "" {
-			a.note(c, "没有匹配的专家")
+			a.note(c, "没有匹配的专家或技能")
 		}
-		ui.Scroll(c).Label("专家列表").MaxHeight(260).Children(func() {
-			for i, expert := range matches {
-				row := menuOption(c.Key(expert.ID), "", expert.Name, i == s.MentionIndex%len(matches)).OnClick(func() { s.MentionIndex = i; a.completeExpert(s) })
+		ui.Scroll(c).Label("专家与技能列表").MaxHeight(260).Children(func() {
+			for i, item := range matches {
+				iconName := "user"
+				label := "专家 · " + item.Name
+				if item.Kind == "skill" {
+					iconName = "sparkle"
+					label = "技能 · " + item.Name
+				}
+				idx := i
+				row := menuOption(c.Key(item.Kind+":"+item.ID), iconName, label, i == s.MentionIndex%len(matches)).OnClick(func() { s.MentionIndex = idx; a.completeExpert(s) })
 				if s.MentionJump && i == s.MentionIndex%len(matches) {
 					row.ScrollIntoView()
 				}

@@ -31,6 +31,7 @@ type Application struct {
 	// regular business agents and for runs without a server (CLI/TUI); the
 	// tool whitelist still gates the steward's use of it.
 	Dispatch      stewardtools.Dispatcher
+	Send          stewardtools.Sender
 	Authorize     func(context.Context) error
 	ModelResolver func(ai.Model) ai.Model
 }
@@ -106,6 +107,9 @@ func (a Application) BuildTools(o runtime.ToolBuildOptions) []agent.Tool {
 	}
 	if a.Dispatch != nil {
 		list = append(list, stewardtools.Tools(a.Dispatch)...)
+	}
+	if a.Send != nil {
+		list = append(list, stewardtools.SendTools(a.Send)...)
 	}
 	list = append(list, o.ExtensionTools...)
 	tracked := false

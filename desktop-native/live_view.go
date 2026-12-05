@@ -632,7 +632,7 @@ func (a *preview) liveComposer(c *ui.Context) {
 							s.clearComposerHistory()
 						}
 						if _, mention := expertQuery(s.Draft); mention && s.MentionDismissed != s.Draft {
-							matches := a.expertMatches(s)
+							matches := a.atMentionMatches(s)
 							if ev.Key == ui.KeyEscape {
 								s.MentionDismissed = s.Draft
 								return true
