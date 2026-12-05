@@ -137,11 +137,14 @@ func (b *backendClient) upload(ctx context.Context, sid, filename string) (map[s
 	if err != nil {
 		return nil, err
 	}
+	return b.uploadBytes(ctx, sid, filepath.Base(filename), data)
+}
+func (b *backendClient) uploadBytes(ctx context.Context, sid, name string, data []byte) (map[string]any, error) {
 	if len(data) == 0 || len(data) > 4<<20 {
 		return nil, errors.New("单个附件必须为 1 字节至 4 MiB")
 	}
 	var result map[string]any
-	err = b.request(ctx, "POST", sessionPath(sid)+"/attachments", map[string]any{"name": filepath.Base(filename), "data": base64.StdEncoding.EncodeToString(data)}, &result)
+	err := b.request(ctx, "POST", sessionPath(sid)+"/attachments", map[string]any{"name": name, "data": base64.StdEncoding.EncodeToString(data)}, &result)
 	return result, err
 }
 

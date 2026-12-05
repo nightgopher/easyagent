@@ -40,7 +40,7 @@ func buildHandoffPrompt(ctx slashcmd.Context, args string, now time.Time) string
 	if workspace != "" {
 		fmt.Fprintf(&b, "、原工作区 `%s`", workspace)
 	}
-	b.WriteString("，并明确提醒下一任 Agent：「以下事实仅在生成时成立，目标设备路径或远端状态可能已变化，动手前必须先核实当前分支、git status、文件与 PR/Issue 状态」。\n")
+	b.WriteString("，并明确提醒下一任 Agent：「以下事实仅在生成时成立，目标设备路径或远端状态可能已变化，动手前必须先核实当前分支、git status、文件与 PR/Issue 状态」。若当前存在未推送（unpushed）的本地提交或未提交改动，必须显式注明这些变更目前仅存在于来源主机，跨设备继续前需先 push 或通过 git bundle / patch 迁移。\n")
 	b.WriteString("2. **只引用不重复**：已在代码、Commit、PR、Issue、文档或 diff 中的内容只写路径、Commit Hash 或 URL，不要把大段日志或代码原文再抄一遍。\n")
 	b.WriteString("3. **严格脱敏**：隐藏或移除所有 API Key、Token、密码、内部凭据和个人隐私信息，绝不输出明文密钥。\n")
 	b.WriteString("4. **建议技能**：增加「建议加载技能」一节，列出下一任会话建议使用的技能名称（如无则注明无）。\n")
