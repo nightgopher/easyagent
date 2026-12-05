@@ -756,8 +756,14 @@ func (a *preview) conversationMessage(key *ui.Context, s *session, i int, m *mes
 					label = fmt.Sprintf("正在生成… · 已等待 %d 秒", int(time.Since(m.WaitingSince).Seconds()))
 				}
 				a.text(key, label).TextColor(c.Theme().TextMuted)
+			} else if !(s.Running && i == len(s.Messages)-1) {
+				if formatted, summary, isJSON := prettyJSONMessage(m.Text); isJSON {
+					a.renderStructuredJSONCard(key, fmt.Sprintf("msg-json-%d", i), formatted, summary)
+				} else {
+					a.renderSessionMarkdown(key, &m.Markdown, m.Text, s, "", false)
+				}
 			} else {
-				a.renderSessionMarkdown(key, &m.Markdown, m.Text, s, "", s.Running && i == len(s.Messages)-1)
+				a.renderSessionMarkdown(key, &m.Markdown, m.Text, s, "", true)
 			}
 			if !(s.Running && i == len(s.Messages)-1) {
 				// The latest reply keeps its actions visible: copying or forking the
