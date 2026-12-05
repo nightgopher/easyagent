@@ -238,3 +238,31 @@ func TestASRYAMLAndEnvDoNotMixPairs(t *testing.T) {
 	assert.Equal(t, "https://env.test", c.ASRBaseURL)
 	assert.Equal(t, "yaml-model", c.ASRModel)
 }
+
+func TestPrivacyMaskingConfigPrecedence(t *testing.T) {
+	t.Setenv("EA_PRIVACY_MASKING", "")
+	cfg := Default()
+	if cfg.PrivacyMasking {
+		t.Fatal("privacy must default off")
+	}
+	file := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(file, []byte("privacy_masking: true\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.LoadFromYAML(file); err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.PrivacyMasking {
+		t.Fatal("yaml did not enable privacy")
+	}
+	t.Setenv("EA_PRIVACY_MASKING", "0")
+	cfg.LoadFromEnv()
+	if cfg.PrivacyMasking {
+		t.Fatal("environment did not override yaml")
+	}
+	t.Setenv("EA_PRIVACY_MASKING", "1")
+	cfg.LoadFromEnv()
+	if !cfg.PrivacyMasking {
+		t.Fatal("environment did not enable privacy")
+	}
+}
