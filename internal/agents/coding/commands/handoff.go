@@ -33,12 +33,12 @@ func buildHandoffPrompt(ctx slashcmd.Context, args string, now time.Time) string
 	var b strings.Builder
 	b.WriteString("请把当前会话整理成一份高密度、可直接交给另一台设备或新会话继续执行的「交接文档（Handoff Document）」，直接用 Markdown 输出正文（不要写入工作区文件）。\n\n")
 	b.WriteString("严格遵守以下要求：\n")
-	b.WriteString(fmt.Sprintf("1. **开头注明生成时间与来源环境**：写明时间 `%s`", now.Format("2006-01-02 15:04 MST")))
+	fmt.Fprintf(&b, "1. **开头注明生成时间与来源环境**：写明时间 `%s`", now.Format("2006-01-02 15:04 MST"))
 	if host != "" {
-		b.WriteString(fmt.Sprintf("、来源主机 `%s`", host))
+		fmt.Fprintf(&b, "、来源主机 `%s`", host)
 	}
 	if workspace != "" {
-		b.WriteString(fmt.Sprintf("、原工作区 `%s`", workspace))
+		fmt.Fprintf(&b, "、原工作区 `%s`", workspace)
 	}
 	b.WriteString("，并明确提醒下一任 Agent：「以下事实仅在生成时成立，目标设备路径或远端状态可能已变化，动手前必须先核实当前分支、git status、文件与 PR/Issue 状态」。\n")
 	b.WriteString("2. **只引用不重复**：已在代码、Commit、PR、Issue、文档或 diff 中的内容只写路径、Commit Hash 或 URL，不要把大段日志或代码原文再抄一遍。\n")
