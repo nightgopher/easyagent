@@ -86,10 +86,12 @@ func (a *preview) liveWorkflowSettings(c *ui.Context) {
 	}
 	status := str(detail["status"])
 	finalResult := formatWorkflowPayload(detail["result"])
+	stages, relations := projectWorkflow(detail)
 	actors := object(detail["sessions"])
 
 	a.settingsCard(c, "workflow-detail-card", func() {
 		ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+			icon(c, "activity")
 			a.heading(c, str(detail["name"]))
 			a.workflowStatusBadge(c, status)
 			ui.Spacer(c)
@@ -109,12 +111,66 @@ func (a *preview) liveWorkflowSettings(c *ui.Context) {
 		if e := str(detail["error"]); e != "" {
 			ui.Text(c, e).FontSize(12).TextColor(c.Theme().Danger)
 		}
-		if len(actors) > 0 {
-			var parts []string
-			for _, name := range sortedKeys(actors) {
-				parts = append(parts, fmt.Sprintf("角色 %s · 会话 %s", name, str(actors[name])))
+		if len(stages) > 0 {
+			ui.ScrollHorizontal(c.Key("wf-settings-graph")).FillWidth().Padding(8, 10).Radius(8).Background(c.Theme().Background.Alpha(.45)).Border(1, c.Theme().Border).Children(func() {
+				ui.Column(c).Gap(3).Children(func() {
+					workflowGraph(c, stages, relations)
+					ui.Row(c).Gap(8).AlignItems(ui.Start).Children(func() {
+						for _, stage := range stages {
+							st := stage
+							ui.Column(c.Key("wf-stage-"+st.ID)).Width(154).Gap(6).Children(func() {
+								ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
+									ui.Text(c, "●").FontSize(9).TextColor(workflowColor(c, st.Status))
+									ui.Text(c, st.Name).FontSize(12).FontWeight(600).MinWidth(0).SingleLine().Tooltip(st.Name)
+								})
+								ui.Text(c, workflowDisplayStatus(st.Status, status)).FontSize(11).TextColor(c.Theme().TextMuted)
+								for _, actor := range st.Actors {
+									ac := actor
+									label := ac.Name
+									if label == "" {
+										label = "角色"
+									}
+									display := label
+									if ac.Status != "" {
+										display += " · " + workflowDisplayStatus(ac.Status, status)
+									}
+									button := flatButton(c.Key("wf-actor-"+ac.SessionID+label), "user", display).Label("打开角色会话：" + label).Justify(ui.Start).FontSize(11).MaxWidth(150).Disabled(ac.SessionID == "" || !internalLinkID.MatchString(ac.SessionID))
+									button.OnClick(func() {
+										a.Settings.Open = false
+										a.openSessionSearchHit(sessionSearchHit{SessionID: ac.SessionID})
+									})
+								}
+							})
+						}
+					})
+				})
+			})
+			if len(relations) > 0 {
+				parts := make([]string, 0, len(relations))
+				for _, edge := range relations[:min(len(relations), 6)] {
+					part := edge.From + " → " + edge.To
+					if edge.Certainty == "maybe" {
+						part += "（可能）"
+					}
+					parts = append(parts, part)
+				}
+				if len(relations) > 6 {
+					parts = append(parts, fmt.Sprintf("另有 %d 条", len(relations)-6))
+				}
+				a.note(c, "流转关系 · "+strings.Join(parts, "  ·  "))
 			}
-			a.note(c, strings.Join(parts, "  |  "))
+		} else if len(actors) > 0 {
+			ui.Row(c).Wrap().Gap(6).Children(func() {
+				for _, name := range sortedKeys(actors) {
+					sid := str(actors[name])
+					n := name
+					btn := flatButton(c.Key("wf-sess-"+sid), "user", n).Label("打开角色会话：" + n).FontSize(11).Disabled(sid == "" || !internalLinkID.MatchString(sid))
+					btn.OnClick(func() {
+						a.Settings.Open = false
+						a.openSessionSearchHit(sessionSearchHit{SessionID: sid})
+					})
+				}
+			})
 		}
 		if finalResult != "" {
 			a.heading(c, "最终结果")
