@@ -39,6 +39,7 @@ func (a *preview) installExpertTemplate(t nativeExpertTemplate) {
 	a.operation("expert-install-"+t.ID, "POST", "/experts/bundled/install", map[string]any{"id": t.ID, "kind": t.Kind, "templates": bundledExpertTemplates()}, func(v any) {
 		a.Settings.message("已安装「" + t.Name.Zh + "」；权限与说明将在下次执行时生效。")
 		s.ExpertHint = ""
+		a.refreshBusiness()
 		a.refreshTeams()
 		a.loadExpertMarket()
 		if missing := businessDecode[[]string](object(v)["missing_skills"]); len(missing) > 0 {
@@ -109,14 +110,13 @@ func (a *preview) expertMarketView(c *ui.Context) {
 	l := a.Live
 	ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
 		ui.TextInput(c, &s.ExpertQuery).Label("搜索专家市场").Placeholder("搜索名称、描述或标签…").Grow(1).Basis(200).MinWidth(0).OnSubmit(func() {})
-		ui.Spacer(c)
 	})
 	ui.Row(c).Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
 		categories := append([]businessChoice{{"", "全部"}}, expertCategories...)
 		for _, choice := range categories {
 			cat := choice
 			selected := s.ExpertCategory == cat.ID
-			btn := flatButton(c.Key("cat-"+cat.ID), "", a.tr(cat.Label)).Label("按分类筛选：" + cat.Label).Padding(5, 10)
+			btn := flatButton(c.Key("cat-"+cat.ID), "", a.tr(cat.Label)).Label("按分类筛选："+cat.Label).Padding(5, 10)
 			if selected {
 				btn.Background(c.Theme().Accent.Alpha(.12)).TextColor(c.Theme().Accent)
 			}
@@ -160,7 +160,15 @@ func (a *preview) expertMarketView(c *ui.Context) {
 					a.accentBadge(c, "已安装")
 				}
 				a.action(c, "详情").Label("查看模板：" + t.Name.Zh).OnClick(func() { s.ExpertDetail = t.ID })
-				a.primary(c, "安装").Label("安装模板：" + t.Name.Zh).Disabled(!l.Connected || l.Loading["expert-install-"+t.ID]).OnClick(func() { a.installExpertTemplate(t) })
+				if installed[t.ID] {
+					a.action(c, "去查看").Label("查看已安装模板：" + t.Name.Zh).OnClick(func() {
+						s.ExpertDetail = ""
+						s.ExpertTab = "agents"
+						a.refreshBusiness()
+					})
+				} else {
+					a.primary(c, "安装").Label("安装模板：" + t.Name.Zh).Disabled(!l.Connected || l.Loading["expert-install-"+t.ID]).OnClick(func() { a.installExpertTemplate(t) })
+				}
 			})
 			ui.Text(c, t.Description.Zh).FontSize(12).TextColor(c.Theme().TextMuted).MaxLines(2).LineHeight(1.6)
 			if len(t.Tags) > 0 {
@@ -191,8 +199,20 @@ func (a *preview) expertMarketDetail(c *ui.Context, t nativeExpertTemplate, byID
 			} else {
 				a.businessBadge(c, "专家")
 			}
+			if installed {
+				a.accentBadge(c, "已安装")
+			}
 			a.action(c, "返回列表").AlignSelf(ui.Center).OnClick(func() { s.ExpertDetail = "" })
-			a.primary(c, "安装").Label("安装模板：" + t.Name.Zh).Disabled(!l.Connected || l.Loading["expert-install-"+t.ID]).OnClick(func() { a.installExpertTemplate(t) })
+			if installed {
+				a.action(c, "去我的 Agent").OnClick(func() {
+					s.ExpertDetail = ""
+					s.ExpertTab = "agents"
+					a.refreshBusiness()
+				})
+				a.action(c, "再装一份").Label("再次安装模板：" + t.Name.Zh).Disabled(!l.Connected || l.Loading["expert-install-"+t.ID]).OnClick(func() { a.installExpertTemplate(t) })
+			} else {
+				a.primary(c, "安装").Label("安装模板：" + t.Name.Zh).Disabled(!l.Connected || l.Loading["expert-install-"+t.ID]).OnClick(func() { a.installExpertTemplate(t) })
+			}
 		})
 		if installed {
 			a.note(c, "此前已从市场安装过该模板；再次安装会创建新的 Agent，不会覆盖已有的。")
