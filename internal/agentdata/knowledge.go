@@ -409,6 +409,31 @@ func (s *Store) SearchKnowledge(ctx context.Context, sourceID, query string, lim
 	order := " ORDER BY modified DESC,path"
 
 	terms := strings.Fields(query)
+	hits := []KnowledgeHit{}
+	seen := map[string]bool{}
+	appendRows := func(stmt string, qArgs []any) error {
+		rows, err := db.QueryContext(ctx, stmt, qArgs...)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			hit := KnowledgeHit{SourceID: sourceID, SourceName: source.Name}
+			if err := rows.Scan(&hit.Path, &hit.Title, &hit.Snippet, &hit.Modified); err != nil {
+				return err
+			}
+			if seen[hit.Path] {
+				continue
+			}
+			seen[hit.Path] = true
+			hits = append(hits, hit)
+			if len(hits) >= limit {
+				break
+			}
+		}
+		return rows.Err()
+	}
+
 	useFTS := len(terms) > 0
 	for _, term := range terms {
 		if utf8.RuneCountInString(term) < 3 {
@@ -416,35 +441,57 @@ func (s *Store) SearchKnowledge(ctx context.Context, sourceID, query string, lim
 		}
 	}
 	if useFTS {
-		statement = `SELECT d.path,d.title,snippet(knowledge_fts,1,'','',' … ',48),d.modified FROM knowledge_fts JOIN knowledge_documents d ON d.id=knowledge_fts.rowid WHERE d.source_id=? AND knowledge_fts MATCH ?`
+		ftsStmt := `SELECT d.path,d.title,snippet(knowledge_fts,1,'','',' … ',48),d.modified FROM knowledge_fts JOIN knowledge_documents d ON d.id=knowledge_fts.rowid WHERE d.source_id=? AND knowledge_fts MATCH ? ORDER BY rank,d.path LIMIT ?`
 		quoted := make([]string, 0, len(terms))
 		for _, term := range terms {
 			quoted = append(quoted, `"`+strings.ReplaceAll(term, `"`, `""`)+`"`)
 		}
-		args = append(args, strings.Join(quoted, " AND "))
-		order = " ORDER BY rank,d.path"
-	} else {
-		for _, term := range terms {
-			statement += " AND instr(lower(title || ' ' || body),lower(?))>0"
-			args = append(args, term)
-		}
-	}
-	statement += order + " LIMIT ?"
-	args = append(args, limit)
-	rows, err := db.QueryContext(ctx, statement, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	hits := []KnowledgeHit{}
-	for rows.Next() {
-		hit := KnowledgeHit{SourceID: sourceID, SourceName: source.Name}
-		if err := rows.Scan(&hit.Path, &hit.Title, &hit.Snippet, &hit.Modified); err != nil {
+		if err := appendRows(ftsStmt, []any{sourceID, strings.Join(quoted, " AND "), limit}); err != nil {
 			return nil, err
 		}
-		hits = append(hits, hit)
 	}
-	return hits, rows.Err()
+	// Exact AND match including path (covers short terms, CJK substrings, and
+	// directory/filename queries like "issues" that FTS title/body misses).
+	if len(hits) < limit {
+		andStmt := statement
+		andArgs := append([]any{}, args...)
+		for _, term := range terms {
+			andStmt += " AND instr(lower(path || ' ' || title || ' ' || body),lower(?))>0"
+			andArgs = append(andArgs, term)
+		}
+		andStmt += order + " LIMIT ?"
+		andArgs = append(andArgs, limit)
+		if err := appendRows(andStmt, andArgs); err != nil {
+			return nil, err
+		}
+	}
+	// Multi-term OR fallback ranked by matched-term count so queries like
+	// "学习路线 总结" or "索引 目录 导航" still return relevant hits when no
+	// single document contains every term.
+	if len(terms) > 1 && len(hits) < limit {
+		scoreExprs := make([]string, 0, len(terms))
+		orConds := make([]string, 0, len(terms))
+		scoreArgs := make([]any, 0, len(terms))
+		condArgs := make([]any, 0, len(terms))
+		for _, term := range terms {
+			scoreExprs = append(scoreExprs, "(CASE WHEN instr(lower(path || ' ' || title || ' ' || body),lower(?))>0 THEN 1 ELSE 0 END)")
+			orConds = append(orConds, "instr(lower(path || ' ' || title || ' ' || body),lower(?))>0")
+			scoreArgs = append(scoreArgs, term)
+			condArgs = append(condArgs, term)
+		}
+		orStmt := `SELECT path,title,substr(body,1,700),modified FROM knowledge_documents WHERE source_id=? AND (` +
+			strings.Join(orConds, " OR ") +
+			`) ORDER BY (` + strings.Join(scoreExprs, " + ") + `) DESC, modified DESC, path LIMIT ?`
+		orArgs := make([]any, 0, 1+len(condArgs)+len(scoreArgs)+1)
+		orArgs = append(orArgs, sourceID)
+		orArgs = append(orArgs, condArgs...)
+		orArgs = append(orArgs, scoreArgs...)
+		orArgs = append(orArgs, limit)
+		if err := appendRows(orStmt, orArgs); err != nil {
+			return nil, err
+		}
+	}
+	return hits, nil
 }
 
 // SearchAgentKnowledge bounds both source scope and total context returned.
@@ -456,12 +503,14 @@ func (s *Store) SearchAgentKnowledge(ctx context.Context, agentID, query string)
 	if a.Disabled {
 		return nil, ErrDisabled
 	}
+	const perSourceLimit = 10
+	const totalLimit = 25
 	hits := []KnowledgeHit{}
 	for _, binding := range a.Knowledge {
 		if _, err := s.AgentSource(ctx, agentID, binding.SourceID, false); err != nil {
 			return nil, err
 		}
-		found, err := s.SearchKnowledge(ctx, binding.SourceID, query, 5)
+		found, err := s.SearchKnowledge(ctx, binding.SourceID, query, perSourceLimit)
 		if err != nil {
 			return nil, err
 		}
@@ -474,28 +523,28 @@ func (s *Store) SearchAgentKnowledge(ctx context.Context, agentID, query string)
 			if err != nil {
 				return nil, err
 			}
-			semantic, err := s.semanticKnowledge(ctx, source, query, 5, config)
+			semantic, err := s.semanticKnowledge(ctx, source, query, perSourceLimit, config)
 			if err != nil {
 				return nil, fmt.Errorf("semantic knowledge search failed: %w", err)
 			}
 			seen := map[string]bool{}
-			merged := make([]KnowledgeHit, 0, 5)
-			// Reserve two slots for semantic matches when keywords already fill the list.
-			combined := append(append(append([]KnowledgeHit{}, found[:min(3, len(found))]...), semantic...), found[min(3, len(found)):]...)
+			merged := make([]KnowledgeHit, 0, perSourceLimit)
+			// Reserve four slots for semantic matches when keywords already fill the list.
+			combined := append(append(append([]KnowledgeHit{}, found[:min(6, len(found))]...), semantic...), found[min(6, len(found)):]...)
 			for _, hit := range combined {
 				if !seen[hit.Path] {
 					seen[hit.Path] = true
 					merged = append(merged, hit)
 				}
-				if len(merged) == 5 {
+				if len(merged) == perSourceLimit {
 					break
 				}
 			}
 			found = merged
 		}
 		hits = append(hits, found...)
-		if len(hits) >= 20 {
-			return hits[:20], nil
+		if len(hits) >= totalLimit {
+			return hits[:totalLimit], nil
 		}
 	}
 	return hits, nil
