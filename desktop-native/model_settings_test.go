@@ -89,7 +89,11 @@ func TestUnifiedModelSettingsNavigation(t *testing.T) {
 		t.Fatal("ASR settings missing")
 	}
 	click(t, tt, "TTS 语音朗读")
-	if !tt.HasText("当前设备暂不支持朗读。") {
+	if platformSpeechAvailable() {
+		if !tt.HasText("语音朗读") {
+			t.Fatal("TTS settings missing on supported platform")
+		}
+	} else if !tt.HasText("当前设备暂不支持朗读。") {
 		t.Fatal("unsupported desktop TTS must be explicit")
 	}
 	click(t, tt, "Embedding 向量")

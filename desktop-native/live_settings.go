@@ -1320,20 +1320,22 @@ func (a *preview) liveComputerSettings(c *ui.Context) {
 		a.note(c, "正在读取电脑控制状态，请连接主机后刷新。")
 		return
 	}
-	a.note(c, "开关对新会话生效。实际权限由当前运行主机的系统管理。")
-	enabled := boolean(m["enabled"])
-	a.preferenceRow(c, "启用电脑控制", "允许新会话使用电脑控制工具。", func() {
-		if ui.Switch(c, &enabled).Label("启用电脑控制").Disabled(l.Loading["computer-save"]).Changed() {
-			a.operation("computer-save", "POST", "/computer/settings", map[string]any{"enabled": enabled}, func(v any) { l.Data["computer"] = v })
-		}
-	})
-	a.preferenceRow(c, "审批策略", "普通操作可自动执行；高风险操作仍会询问。", func() {
-		ui.Row(c).Gap(8).Children(func() {
-			for _, choice := range []struct{ key, label string }{{"ask", "逐批询问"}, {"auto", "自动执行"}} {
-				selectedButton(c, a.action(c, choice.label), str(m["approval_policy"]) == choice.key).Disabled(l.Loading["computer-save"]).OnClick(func() {
-					a.operation("computer-save", "POST", "/computer/settings", map[string]any{"approval_policy": choice.key}, func(v any) { l.Data["computer"] = v })
-				})
+	a.settingsCard(c, "computer-control-card", func() {
+		a.note(c, "开关对新会话生效。实际权限由当前运行主机的系统管理。")
+		enabled := boolean(m["enabled"])
+		a.preferenceRow(c, "启用电脑控制", "允许新会话使用电脑控制工具。", func() {
+			if ui.Switch(c, &enabled).Label("启用电脑控制").Disabled(l.Loading["computer-save"]).Changed() {
+				a.operation("computer-save", "POST", "/computer/settings", map[string]any{"enabled": enabled}, func(v any) { l.Data["computer"] = v })
 			}
+		})
+		a.preferenceRow(c, "审批策略", "普通操作可自动执行；高风险操作仍会询问。", func() {
+			ui.Row(c).Gap(8).Children(func() {
+				for _, choice := range []struct{ key, label string }{{"ask", "逐批询问"}, {"auto", "自动执行"}} {
+					selectedButton(c, a.action(c, choice.label), str(m["approval_policy"]) == choice.key).Disabled(l.Loading["computer-save"]).OnClick(func() {
+						a.operation("computer-save", "POST", "/computer/settings", map[string]any{"approval_policy": choice.key}, func(v any) { l.Data["computer"] = v })
+					})
+				}
+			})
 		})
 	})
 	availability, permissions, lease := "不可用（需要 macOS 14+ 桌面组件）", "当前主机未提供电脑控制组件", str(m["lease_holder"])

@@ -347,169 +347,208 @@ func (a *preview) liveFeishuSettings(c *ui.Context) {
 	}
 	m := object(l.Data["feishu"])
 	managed := boolean(m["managed"])
-	if !managed {
-		a.heading(c, "扫码绑定飞书机器人")
-		a.note(c, "使用飞书扫码授权应用；完成后确认保存凭据，再启动本机桥接。")
-		if len(l.QRImage) > 0 {
-			ui.Image(c, l.QRBitmap).Size(200, 200)
-			if !time.Now().Before(l.QRExpires) {
-				ui.Text(c, "二维码已过期，请重新生成").TextColor(c.Theme().Warning).FontSize(12)
-			} else {
-				a.note(c, "有效期至 "+l.QRExpires.Local().Format("15:04:05"))
-			}
-			if l.QRUserCode != "" {
-				a.note(c, l.QRUserCode)
-			}
-		}
-		ui.Row(c).Gap(8).Wrap().Children(func() {
-			a.action(c, "生成授权二维码").Disabled(l.Loading["qr-begin"]).OnClick(a.beginQR)
-			if l.QRURL != "" {
-				a.action(c, "打开授权页面").OnClick(func() {
-					if safeMarkdownLink(l.QRURL) {
-						go mygo.Shell.OpenExternal(l.QRURL)
-					}
-				})
-				a.action(c, "复制链接").OnClick(func() { c.WriteClipboard(l.QRURL); c.Toast("已复制链接") })
-			}
-			if l.QRCode != "" {
-				a.action(c, "取消扫码").OnClick(a.cancelQR)
-			}
-			if l.QRAuthorized {
-				a.primary(c, "确认保存授权").Disabled(l.Loading["qr-confirm"] || !time.Now().Before(l.QRExpires)).OnClick(func() {
-					code, generation := l.QRCode, l.QRGeneration
-					a.operation("qr-confirm", "POST", "/settings/feishu/qr/confirm", map[string]any{"device_code": code}, func(any) {
-						if generation != l.QRGeneration {
-							return
-						}
-						l.QRCode = ""
-						l.QRImage = nil
-						l.QRAuthorized = false
-						a.loadSettingsPage()
-						l.Notice = "飞书凭据已保存。"
-					})
-				})
-			}
-		})
-	}
-	a.heading(c, "桥接状态")
 	bridge := object(m["bridge"])
-	a.preferenceRow(c, "当前应用", str(m["app_id"]), func() {})
-	a.preferenceRow(c, "应用密钥", map[bool]string{true: "已配置", false: "未配置"}[boolean(m["secret_configured"])], func() {})
-	status := "已停止"
-	if boolean(bridge["running"]) {
-		status = "进程运行中"
-	}
-	if managed {
-		status = "由运行主机管理"
-	}
-	a.note(c, "当前状态："+status)
-	if started := str(bridge["started_at"]); started != "" {
-		a.note(c, "启动时间："+started)
-	}
-	if boolean(m["paired"]) {
-		a.note(c, "已完成用户配对")
-	} else if boolean(m["pairing_unavailable"]) {
-		a.note(c, "当前运行主机无法生成配对码")
-	} else {
-		a.note(c, "尚未完成用户配对")
-	}
-	for _, name := range sortedKeys(object(m["services"])) {
-		service := object(object(m["services"])[name])
-		a.preferenceRow(c, name, feishuServiceState(str(service["state"]))+" · "+feishuAutostart(str(service["autostart"])), func() {})
-	}
-	if linger := str(m["linger"]); linger != "" {
-		a.note(c, "用户常驻服务："+linger)
-	}
-	if err := str(bridge["error"]); err != "" {
-		ui.Text(c, err).TextColor(c.Theme().Danger)
-	}
-	if !managed {
-		a.primary(c, "启动 / 重启桥接").AlignSelf(ui.Start).Disabled(l.Loading["bridge"] || !boolean(m["secret_configured"])).OnClick(func() {
-			a.operation("bridge", "POST", "/settings/feishu/bridge/restart", map[string]any{}, func(v any) { l.Data["feishu"] = v })
-		})
-	}
-	if !phoneClient && a.Settings.host().Local {
-		a.heading(c, "收件箱看门狗（本机）")
-		a.note(c, "用 lark-cli 用户身份低频巡查主人单聊及指定群，发现新消息自动唤醒当前主机的会话处理并转达；没事不叫醒 Agent。前提：lark-cli 已 auth login 且用户身份授权 im:chat:read、im:message:readonly。")
-		a.input(c, "指定巡查的群会话 ID", &a.Settings.Preferences.LarkWatchGroups, "例如 oc_xxx，多个用英文逗号分隔", false)
-		a.note(c, "仅巡查填写的群；首次启用或重启时以现有消息为基线。群消息会要求管家只汇报，不向群内回复。")
-		a.action(c, "保存巡查群").Disabled(l.Loading["larkwatch"]).OnClick(func() { a.toggleLarkWatch(a.Settings.Preferences.LarkWatch) })
-		on := a.Settings.Preferences.LarkWatch
-		_, running, detail := l.Core.LarkWatchStatus()
-		status := "已关闭"
-		if on {
-			status = "未运行"
-			if running {
-				status = "运行中"
+	secretConfigured := boolean(m["secret_configured"])
+	renderCredentialsForm := func() {
+		if !managed {
+			a.note(c, "扫码自动授权或手动填写自建应用凭据（二选一，配置的是同一份飞书机器人凭据）。")
+			if len(l.QRImage) > 0 {
+				ui.Image(c, l.QRBitmap).Size(200, 200)
+				if !time.Now().Before(l.QRExpires) {
+					ui.Text(c, "二维码已过期，请重新生成").TextColor(c.Theme().Warning).FontSize(12)
+				} else {
+					a.note(c, "有效期至 "+l.QRExpires.Local().Format("15:04:05"))
+				}
+				if l.QRUserCode != "" {
+					a.note(c, l.QRUserCode)
+				}
 			}
-		}
-		a.note(c, "当前状态："+status)
-		if detail != "" {
-			ui.Text(c, detail).FontSize(12).TextColor(c.Theme().Danger)
-		}
-		if l.Loading["larkwatch"] {
-			a.note(c, "正在应用…")
-		} else if !on {
-			a.primary(c, "开启看门狗").OnClick(func() { a.toggleLarkWatch(true) })
-		} else {
-			a.action(c, "关闭看门狗").OnClick(func() { a.toggleLarkWatch(false) })
-		}
-		a.heading(c, "判断观察记录（本机）")
-		a.note(c, "仅显示本机桌面托管看门狗的脱敏判断结果，不改变消息转发；记录仅在当前进程内存中滚动保留，不持久化到磁盘，停止或重启看门狗后清空。无记录不代表没有消息。")
-		a.action(c, "刷新观察记录").OnClick(func() { s.Notice = "已刷新本机观察记录。" })
-		observations := l.Core.LarkWatchObservations()
-		if len(observations) == 0 {
-			a.note(c, "暂无可显示的观察记录。")
-		}
-		for _, line := range observations {
-			a.note(c, line)
-		}
-	} else {
-		a.note(c, "判断观察记录仅可在托管看门狗的本机桌面查看，手机及远程主机不可在此查看。")
-	}
-	a.heading(c, "自建应用凭据"+a.dirtySuffix())
-	if managed && str(m["app_id"]) != "" {
-		s.AppID = str(m["app_id"])
-	}
-	idField := a.input(c, "App ID", &s.AppID, str(m["app_id"]), false)
-	if managed && str(m["app_id"]) != "" {
-		idField.Disabled(true)
-	}
-	a.input(c, "App Secret", &s.AppSecret, "填写后保存；留空保留服务端凭据", true)
-	ui.Row(c).Gap(8).Children(func() {
-		a.primary(c, "保存并重启桥接").Disabled(l.Loading["feishu-save"]).OnClick(func() {
-			id := s.AppID
-			if id == "" || managed && str(m["app_id"]) != "" {
-				id = str(m["app_id"])
-			}
-			if managed {
-				a.operation("feishu-save", "PUT", "/settings/feishu", map[string]any{"app_id": id, "app_secret": s.AppSecret}, func(v any) { s.AppSecret = ""; l.Data["feishu"] = v })
-			} else {
-				a.saveLocalFeishu(id, s.AppSecret)
-			}
-		})
-		if a.settingsFormDirty() {
-			a.action(c, "放弃修改").OnClick(a.discardSettingsForms)
-		}
-	})
-	if managed {
-		a.action(c, "获取配对码").AlignSelf(ui.Start).Disabled(l.Loading["pairing"] || boolean(m["paired"]) || boolean(m["pairing_unavailable"])).OnClick(func() { a.resource("pairing", "/settings/feishu/pairing") })
-		if command := str(object(l.Data["pairing"])["command"]); command != "" {
-			a.note(c, command)
-			valid := validFeishuPairing(object(l.Data["pairing"]), time.Now())
-			if expiry, err := time.Parse(time.RFC3339, str(object(l.Data["pairing"])["expires"])); err == nil {
-				a.note(c, "有效期至 "+expiry.Local().Format("01-02 15:04:05"))
-			}
-			if !valid {
-				ui.Text(c, "配对码已过期，请重新获取").FontSize(12).TextColor(c.Theme().Warning)
-			}
-			a.action(c, "复制配对命令").AlignSelf(ui.Start).Disabled(!valid).OnClick(func() {
-				if validFeishuPairing(object(l.Data["pairing"]), time.Now()) {
-					c.WriteClipboard(command)
+			ui.Row(c).Gap(8).Wrap().Children(func() {
+				a.action(c, "扫码绑定（生成二维码）").Disabled(l.Loading["qr-begin"]).OnClick(a.beginQR)
+				if l.QRURL != "" {
+					a.action(c, "打开授权页面").OnClick(func() {
+						if safeMarkdownLink(l.QRURL) {
+							go mygo.Shell.OpenExternal(l.QRURL)
+						}
+					})
+					a.action(c, "复制链接").OnClick(func() { c.WriteClipboard(l.QRURL); c.Toast("已复制链接") })
+				}
+				if l.QRCode != "" {
+					a.action(c, "取消扫码").OnClick(a.cancelQR)
+				}
+				if l.QRAuthorized {
+					a.primary(c, "确认保存授权").Disabled(l.Loading["qr-confirm"] || !time.Now().Before(l.QRExpires)).OnClick(func() {
+						code, generation := l.QRCode, l.QRGeneration
+						a.operation("qr-confirm", "POST", "/settings/feishu/qr/confirm", map[string]any{"device_code": code}, func(any) {
+							if generation != l.QRGeneration {
+								return
+							}
+							l.QRCode = ""
+							l.QRImage = nil
+							l.QRAuthorized = false
+							a.loadSettingsPage()
+							l.Notice = "飞书凭据已保存。"
+						})
+					})
 				}
 			})
-			a.action(c, "隐藏配对码").OnClick(func() { delete(l.Data, "pairing") })
 		}
+		if managed && str(m["app_id"]) != "" {
+			s.AppID = str(m["app_id"])
+		}
+		idField := a.input(c, "App ID", &s.AppID, str(m["app_id"]), false)
+		if managed && str(m["app_id"]) != "" {
+			idField.Disabled(true)
+		}
+		a.input(c, "App Secret", &s.AppSecret, "填写后保存；留空保留服务端凭据", true)
+		ui.Row(c).Gap(8).Children(func() {
+			a.action(c, "保存凭据并重启桥接").Disabled(l.Loading["feishu-save"]).OnClick(func() {
+				id := s.AppID
+				if id == "" || managed && str(m["app_id"]) != "" {
+					id = str(m["app_id"])
+				}
+				if managed {
+					a.operation("feishu-save", "PUT", "/settings/feishu", map[string]any{"app_id": id, "app_secret": s.AppSecret}, func(v any) { s.AppSecret = ""; l.Data["feishu"] = v })
+				} else {
+					a.saveLocalFeishu(id, s.AppSecret)
+				}
+			})
+			if a.settingsFormDirty() {
+				a.action(c, "放弃修改").OnClick(a.discardSettingsForms)
+			}
+		})
+	}
+	a.settingsCard(c, "feishu-bridge-card", func() {
+		status := "已停止"
+		running := boolean(bridge["running"])
+		if running {
+			status = "进程运行中"
+		}
+		if managed {
+			status = "由运行主机管理"
+		}
+		ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+			a.heading(c, "飞书机器人与桥接")
+			ui.Spacer(c)
+			if running || managed {
+				a.accentBadge(c, status)
+			} else {
+				a.businessBadge(c, status)
+			}
+		})
+		appLabel := str(m["app_id"])
+		if appLabel == "" {
+			appLabel = "未配置"
+		}
+		secretLabel := "未配置"
+		if secretConfigured {
+			secretLabel = "已配置"
+		}
+		pairLabel := "尚未完成用户配对"
+		if boolean(m["paired"]) {
+			pairLabel = "已完成用户配对"
+		} else if boolean(m["pairing_unavailable"]) {
+			pairLabel = "当前运行主机无法生成配对码"
+		}
+		a.note(c, "当前应用："+appLabel+" · 应用密钥："+secretLabel+" · "+pairLabel)
+		if started := str(bridge["started_at"]); started != "" {
+			a.note(c, "启动时间："+started)
+		}
+		for _, name := range sortedKeys(object(m["services"])) {
+			service := object(object(m["services"])[name])
+			a.preferenceRow(c, name, feishuServiceState(str(service["state"]))+" · "+feishuAutostart(str(service["autostart"])), func() {})
+		}
+		if linger := str(m["linger"]); linger != "" {
+			a.note(c, "用户常驻服务："+linger)
+		}
+		if err := str(bridge["error"]); err != "" {
+			ui.Text(c, err).TextColor(c.Theme().Danger)
+		}
+		if !managed {
+			a.primary(c, "启动 / 重启桥接").AlignSelf(ui.Start).Disabled(l.Loading["bridge"] || !secretConfigured).OnClick(func() {
+				a.operation("bridge", "POST", "/settings/feishu/bridge/restart", map[string]any{}, func(v any) { l.Data["feishu"] = v })
+			})
+		}
+		if managed {
+			a.action(c, "获取配对码").AlignSelf(ui.Start).Disabled(l.Loading["pairing"] || boolean(m["paired"]) || boolean(m["pairing_unavailable"])).OnClick(func() { a.resource("pairing", "/settings/feishu/pairing") })
+			if command := str(object(l.Data["pairing"])["command"]); command != "" {
+				a.note(c, command)
+				valid := validFeishuPairing(object(l.Data["pairing"]), time.Now())
+				if expiry, err := time.Parse(time.RFC3339, str(object(l.Data["pairing"])["expires"])); err == nil {
+					a.note(c, "有效期至 "+expiry.Local().Format("01-02 15:04:05"))
+				}
+				if !valid {
+					ui.Text(c, "配对码已过期，请重新获取").FontSize(12).TextColor(c.Theme().Warning)
+				}
+				ui.Row(c).Gap(8).Wrap().Children(func() {
+					a.action(c, "复制配对命令").Disabled(!valid).OnClick(func() {
+						if validFeishuPairing(object(l.Data["pairing"]), time.Now()) {
+							c.WriteClipboard(command)
+						}
+					})
+					a.action(c, "隐藏配对码").OnClick(func() { delete(l.Data, "pairing") })
+				})
+			}
+		}
+		if secretConfigured && !a.settingsFormDirty() && len(l.QRImage) == 0 && l.QRCode == "" {
+			nativeDisclosure(c, "feishu-credentials-disclosure", "修改 / 重新绑定飞书凭据", renderCredentialsForm)
+		} else {
+			a.heading(c, "配置飞书凭据"+a.dirtySuffix())
+			renderCredentialsForm()
+		}
+	})
+	if !phoneClient && a.Settings.host().Local {
+		a.settingsCard(c, "feishu-watch-card", func() {
+			on := a.Settings.Preferences.LarkWatch
+			_, watchRunning, detail := l.Core.LarkWatchStatus()
+			watchStatus := "已关闭"
+			if on {
+				watchStatus = "未运行"
+				if watchRunning {
+					watchStatus = "运行中"
+				}
+			}
+			ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+				a.heading(c, "收件箱看门狗（本机）")
+				ui.Spacer(c)
+				if watchRunning {
+					a.accentBadge(c, watchStatus)
+				} else {
+					a.businessBadge(c, watchStatus)
+				}
+			})
+			a.note(c, "用 lark-cli 用户身份低频巡查主人单聊及指定群，发现新消息自动唤醒当前主机的会话处理并转达；没事不叫醒 Agent。前提：lark-cli 已 auth login 且用户身份授权 im:chat:read、im:message:readonly。")
+			a.input(c, "指定巡查的群会话 ID", &a.Settings.Preferences.LarkWatchGroups, "例如 oc_xxx，多个用英文逗号分隔", false)
+			a.note(c, "支持多个群 ID（用英文逗号分隔）；仅巡查填写的群，首次启用或重启时以现有消息为基线。群消息会要求管家只汇报，不向群内回复。")
+			a.note(c, "当前状态："+watchStatus)
+			if detail != "" {
+				ui.Text(c, detail).FontSize(12).TextColor(c.Theme().Danger)
+			}
+			ui.Row(c).Gap(8).Wrap().Children(func() {
+				a.action(c, "保存巡查群").Disabled(l.Loading["larkwatch"]).OnClick(func() { a.toggleLarkWatch(a.Settings.Preferences.LarkWatch) })
+				if l.Loading["larkwatch"] {
+					a.note(c, "正在应用…")
+				} else if !on {
+					a.primary(c, "开启看门狗").OnClick(func() { a.toggleLarkWatch(true) })
+				} else {
+					a.action(c, "关闭看门狗").OnClick(func() { a.toggleLarkWatch(false) })
+				}
+			})
+		})
+		a.settingsCard(c, "feishu-observe-card", func() {
+			a.heading(c, "判断观察记录（本机）")
+			a.note(c, "仅显示本机桌面托管看门狗的脱敏判断结果，不改变消息转发；记录仅在当前进程内存中滚动保留，不持久化到磁盘，停止或重启看门狗后清空。无记录不代表没有消息。")
+			a.action(c, "刷新观察记录").AlignSelf(ui.Start).OnClick(func() { s.Notice = "已刷新本机观察记录。" })
+			observations := l.Core.LarkWatchObservations()
+			if len(observations) == 0 {
+				a.note(c, "暂无可显示的观察记录。")
+			}
+			for _, line := range observations {
+				a.note(c, line)
+			}
+		})
+	} else {
+		a.note(c, "判断观察记录仅可在托管看门狗的本机桌面查看，手机及远程主机不可在此查看。")
 	}
 }
 func (a *preview) beginQR() {
