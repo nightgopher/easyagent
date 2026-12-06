@@ -91,7 +91,7 @@ type businessSettingsState struct {
 	Source                                                          nativeKnowledgeSource
 	Memory                                                          nativeAgentMemory
 	Baseline, ExtraTools, SkillNames, Directories                   string
-	Tab, AgentQuery, MemoryAgentID, MemoryQuery, AppliedMemoryQuery string
+	Tab, AgentQuery, AgentEditorTab, MemoryAgentID, MemoryQuery, AppliedMemoryQuery string
 	MemoryOffset                                                    int
 	BrowseSourceID, KnowledgeQuery, DocumentPath                    string
 	PublishSourceID, PublishDirectory, PublishTitle, PublishContent string
@@ -123,6 +123,10 @@ func businessLines(v string) []string {
 func (s *businessSettingsState) snapshot() string {
 	var v any
 	switch {
+	case s.MemoryEditor:
+		v = s.Memory
+	case s.Publishing:
+		v = []string{s.PublishSourceID, s.PublishDirectory, s.PublishTitle, s.PublishContent}
 	case s.AgentEditor:
 		v = struct {
 			Agent         nativeBusinessAgent
@@ -133,10 +137,6 @@ func (s *businessSettingsState) snapshot() string {
 			Source      nativeKnowledgeSource
 			Directories string
 		}{s.Source, s.Directories}
-	case s.MemoryEditor:
-		v = s.Memory
-	case s.Publishing:
-		v = []string{s.PublishSourceID, s.PublishDirectory, s.PublishTitle, s.PublishContent}
 	}
 	b, _ := json.Marshal(v)
 	return string(b)
@@ -158,10 +158,20 @@ func (s *businessSettingsState) closeEditors() {
 	s.EmbeddingLoaded = false
 	s.EmbeddingBaseline = ""
 	s.AgentEditor = false
+	s.AgentEditorTab = ""
 	s.SourceEditor = false
 	s.MemoryEditor = false
 	s.Publishing = false
 	s.Baseline = ""
+}
+func (s *businessSettingsState) closeMemorySubEditor() {
+	s.MemoryEditor = false
+	s.Publishing = false
+	if s.AgentEditor {
+		s.Baseline = s.snapshot()
+	} else {
+		s.Baseline = ""
+	}
 }
 func (a *preview) businessNavigate(next func()) {
 	if a.Live.Loading["business-save"] {
@@ -197,6 +207,7 @@ func (a *preview) editBusinessAgent(v nativeBusinessAgent) {
 	s := &a.Settings.Business
 	s.closeEditors()
 	s.AgentEditor = true
+	s.AgentEditorTab = "basic"
 	s.Advanced = false
 	if v.ID == "" {
 		v.Tools = slices.Clone(businessDefaultTools)
@@ -214,6 +225,83 @@ func (a *preview) editBusinessAgent(v nativeBusinessAgent) {
 	s.SkillNames = strings.Join(v.Skills, "\n")
 	s.Baseline = s.snapshot()
 	a.loadLocalSkills()
+}
+func (a *preview) editBusinessAgentMemory(v nativeBusinessAgent) {
+	a.editBusinessAgent(v)
+	a.openAgentEditorMemoryTab()
+}
+func (a *preview) openAgentEditorMemoryTab() {
+	s := &a.Settings.Business
+	if !s.AgentEditor || s.Agent.ID == "" {
+		return
+	}
+	s.AgentEditorTab = "memory"
+	s.MemoryEditor = false
+	s.Publishing = false
+	s.MemoryAgentID = s.Agent.ID
+	s.MemoryQuery = ""
+	s.AppliedMemoryQuery = ""
+	s.MemoryOffset = 0
+	s.Baseline = s.snapshot()
+	delete(a.Live.Data, "agent-memories")
+	a.loadAgentMemories()
+}
+func (a *preview) switchAgentEditorTab(tab string) {
+	s := &a.Settings.Business
+	if !s.AgentEditor || s.Agent.ID == "" {
+		return
+	}
+	current := s.AgentEditorTab
+	if current == "" {
+		current = "basic"
+	}
+	if current == tab {
+		return
+	}
+	if tab == "memory" {
+		if s.dirty() {
+			saved := s.Agent
+			for _, ag := range a.businessAgents() {
+				if ag.ID == s.Agent.ID {
+					saved = ag
+					break
+				}
+			}
+			a.Live.Confirm = &nativeConfirmation{"放弃未保存的修改？", "当前修改尚未保存，继续将丢弃这些修改。", func() {
+				a.editBusinessAgentMemory(saved)
+			}}
+			return
+		}
+		a.openAgentEditorMemoryTab()
+		return
+	}
+	if s.MemoryEditor || s.Publishing {
+		if s.dirty() {
+			a.Live.Confirm = &nativeConfirmation{"放弃未保存的修改？", "当前修改尚未保存，继续将丢弃这些修改。", func() {
+				s.closeMemorySubEditor()
+				s.AgentEditorTab = "basic"
+			}}
+			return
+		}
+		s.closeMemorySubEditor()
+	}
+	s.AgentEditorTab = "basic"
+	s.Baseline = s.snapshot()
+}
+func (a *preview) cancelBusinessEditor() {
+	s := &a.Settings.Business
+	if s.AgentEditor && s.AgentEditorTab == "memory" && (s.MemoryEditor || s.Publishing) {
+		if a.Live.Loading["business-save"] {
+			return
+		}
+		if s.dirty() {
+			a.Live.Confirm = &nativeConfirmation{"放弃未保存的修改？", "当前修改尚未保存，继续将丢弃这些修改。", func() { s.closeMemorySubEditor() }}
+			return
+		}
+		s.closeMemorySubEditor()
+		return
+	}
+	a.businessNavigate(func() { s.closeEditors() })
 }
 func (a *preview) saveBusinessAgent() {
 	s := &a.Settings.Business
@@ -304,7 +392,11 @@ func (a *preview) selectMemoryAgent(id string) {
 func (a *preview) editAgentMemory(v nativeAgentMemory) {
 	delete(a.Live.ResourceErrors, "business-save")
 	s := &a.Settings.Business
-	s.closeEditors()
+	if s.AgentEditor && s.AgentEditorTab == "memory" {
+		s.closeMemorySubEditor()
+	} else {
+		s.closeEditors()
+	}
 	s.MemoryEditor = true
 	if v.Scope == "" {
 		v.Scope = "agent"
@@ -322,7 +414,7 @@ func (a *preview) saveAgentMemory() {
 		path += "/" + url.PathEscape(m.ID)
 	}
 	body := map[string]any{"key": m.Key, "content": m.Content, "scope": m.Scope, "expires_at": m.ExpiresAt, "version": m.Version}
-	a.operation("business-save", method, path, body, func(any) { s.closeEditors(); a.Settings.message("记忆已保存。"); a.loadAgentMemories() })
+	a.operation("business-save", method, path, body, func(any) { s.closeMemorySubEditor(); a.Settings.message("记忆已保存。"); a.loadAgentMemories() })
 }
 func (a *preview) deleteAgentMemory(m nativeAgentMemory) {
 	id := a.Settings.Business.MemoryAgentID
@@ -365,7 +457,11 @@ func (a *preview) writableMemorySources() []nativeKnowledgeSource {
 func (a *preview) prepareMemoryPublication(m nativeAgentMemory) {
 	delete(a.Live.ResourceErrors, "business-save")
 	s := &a.Settings.Business
-	s.closeEditors()
+	if s.AgentEditor && s.AgentEditorTab == "memory" {
+		s.closeMemorySubEditor()
+	} else {
+		s.closeEditors()
+	}
 	s.Publishing = true
 	s.Memory = m
 	s.PublishTitle = m.Key
@@ -383,7 +479,7 @@ func (a *preview) publishAgentMemory() {
 	s := &a.Settings.Business
 	body := map[string]any{"source_id": s.PublishSourceID, "directory": s.PublishDirectory, "title": s.PublishTitle, "content": s.PublishContent, "version": s.Memory.Version}
 	a.operation("business-save", "POST", "/agents/"+url.PathEscape(s.MemoryAgentID)+"/memories/"+url.PathEscape(s.Memory.ID)+"/publish", body, func(v any) {
-		s.closeEditors()
+		s.closeMemorySubEditor()
 		m := object(v)
 		a.Settings.message("已保存知识文档：" + str(m["path"]))
 		if warning := str(m["warning"]); warning != "" {
