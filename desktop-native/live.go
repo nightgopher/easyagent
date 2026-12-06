@@ -553,6 +553,7 @@ func (a *preview) connectLive() {
 			a.refreshLiveSessions("")
 			a.resource("business-agents", "/agents")
 			a.resource("workflows", "/dynamic-workflows")
+			a.resource("permissions", "/settings/permissions")
 			a.refreshModels()
 			a.consumePendingHandoff()
 			if a.Settings.Open {
@@ -1254,7 +1255,12 @@ drained:
 }
 
 func (a *preview) livePermission() string {
-	if a.current().AccessMode == "full" {
+	s := a.current()
+	mode := s.AccessMode
+	if mode == "" && s.RemoteID == "" && a.Live != nil {
+		mode = str(object(a.Live.Data["permissions"])["default_mode"])
+	}
+	if mode == "full" {
 		return "完全权限"
 	}
 	return "每次询问"

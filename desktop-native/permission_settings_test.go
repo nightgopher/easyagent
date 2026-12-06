@@ -90,3 +90,32 @@ func TestSessionPollingDiscoversFeishuWithoutLosingDraft(t *testing.T) {
 		t.Fatal("polling not throttled")
 	}
 }
+
+func TestInitialDraftSessionUsesHostDefaultPermission(t *testing.T) {
+	a := alignmentPreview(t)
+	s := a.current()
+	s.RemoteID, s.AccessMode = "", ""
+
+	// Before host default is loaded, falls back to ask.
+	if got := a.livePermission(); got != "每次询问" {
+		t.Fatalf("expected 每次询问 before default loads, got %q", got)
+	}
+
+	// Once host default_mode=full is loaded, initial draft reflects 完全权限.
+	a.Live.Data["permissions"] = map[string]any{"default_mode": "full", "feishu_mode": "full"}
+	if got := a.livePermission(); got != "完全权限" {
+		t.Fatalf("expected 完全权限 from host default, got %q", got)
+	}
+
+	// Explicit override on initial draft takes precedence over host default.
+	a.switchLivePermission("每次询问")
+	if got := a.livePermission(); got != "每次询问" || s.AccessMode != "ask" {
+		t.Fatalf("expected explicit ask override, got label=%q mode=%q", got, s.AccessMode)
+	}
+
+	// Existing remote session does not inherit host default when AccessMode is empty.
+	s.RemoteID, s.AccessMode = "remote-1", ""
+	if got := a.livePermission(); got != "每次询问" {
+		t.Fatalf("expected remote session without full mode to stay 每次询问, got %q", got)
+	}
+}
