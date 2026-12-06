@@ -45,7 +45,7 @@ func (a *preview) businessBadge(c *ui.Context, text string) {
 func (a *preview) businessFooter(c *ui.Context, label string, valid bool, save func()) {
 	ui.Row(c).Wrap().Gap(8).Padding(14, 0, 0, 0).Children(func() {
 		a.primary(c, label).Disabled(!valid || !a.Live.Connected || a.Live.Loading["business-save"]).OnClick(save)
-		a.action(c, "取消").Disabled(a.Live.Loading["business-save"]).OnClick(func() { a.businessNavigate(func() { a.Settings.Business.closeEditors() }) })
+		a.action(c, "取消").Disabled(a.Live.Loading["business-save"]).OnClick(a.cancelBusinessEditor)
 	})
 	if err := a.Live.ResourceErrors["business-save"]; err != "" {
 		ui.Text(c, err).FontSize(12).TextColor(c.Theme().Danger).Role(ui.RoleStatus)
@@ -148,6 +148,7 @@ func (a *preview) businessAgentList(c *ui.Context) {
 						}
 					})
 				})
+				a.action(c, "记忆").Label("查看记忆：" + v.Name).OnClick(func() { a.editBusinessAgentMemory(v) })
 				a.action(c, "编辑").Label("编辑 Agent：" + v.Name).OnClick(func() { a.editBusinessAgent(v) })
 				if isSteward {
 					// 管家会话唯一且受管：从这里进入与侧栏等价。
@@ -188,8 +189,32 @@ func (a *preview) businessAgentEditor(c *ui.Context) {
 	title := "创建 Agent"
 	if v.ID != "" {
 		title = "编辑 Agent"
+		if name := strings.TrimSpace(v.Name); name != "" {
+			title = "编辑 Agent · " + name
+		}
 	}
 	a.heading(c, title)
+	if v.ID != "" {
+		ui.Row(c).Gap(4).Children(func() {
+			for _, tab := range []businessChoice{{"basic", "基本配置"}, {"memory", "独立记忆"}} {
+				selected := (s.AgentEditorTab == "" && tab.ID == "basic") || s.AgentEditorTab == tab.ID
+				btn := a.action(c, tab.Label)
+				if selected {
+					btn.Background(c.Theme().Accent.Alpha(.12)).TextColor(c.Theme().Accent)
+				}
+				btn.OnClick(func() { a.switchAgentEditorTab(tab.ID) })
+			}
+		})
+	}
+	if v.ID != "" && s.AgentEditorTab == "memory" {
+		a.renderAgentMemoryPanel(c, false)
+		if !s.MemoryEditor && !s.Publishing {
+			ui.Row(c).Padding(12, 0, 0, 0).Children(func() {
+				a.action(c, "返回 Agent 列表").OnClick(func() { a.businessNavigate(func() { s.closeEditors() }) })
+			})
+		}
+		return
+	}
 	a.input(c, "Agent 名称", &v.Name, "例如：客户反馈助手", false)
 	a.multiline(c, "角色说明", &v.Instructions, 4, 10)
 	a.note(c, "说明它的职责、处理方式和边界。它会使用自己的记忆与知识授权。")
@@ -207,6 +232,8 @@ func (a *preview) businessAgentEditor(c *ui.Context) {
 	sources := a.knowledgeSources()
 	if len(sources) == 0 {
 		a.note(c, "尚未配置来源。先在“记忆与知识”中添加目录，再回来绑定。")
+	} else {
+		a.note(c, "默认只读检索；如需写入或人工发布，请先在「记忆与知识」中开启对应来源的「允许人工发布知识文档」。")
 	}
 	known := map[string]bool{}
 	for _, source := range sources {
@@ -448,6 +475,9 @@ func (a *preview) readSourceDocument(path string) {
 	a.resource("knowledge-document", "/knowledge/sources/"+url.PathEscape(s.BrowseSourceID)+"/document"+query(map[string]string{"path": path}))
 }
 func (a *preview) agentMemorySettings(c *ui.Context) {
+	a.renderAgentMemoryPanel(c, true)
+}
+func (a *preview) renderAgentMemoryPanel(c *ui.Context, showAgentPicker bool) {
 	s := &a.Settings.Business
 	if s.MemoryEditor {
 		a.memoryEditor(c)
@@ -459,26 +489,40 @@ func (a *preview) agentMemorySettings(c *ui.Context) {
 	}
 	choices := []businessChoice{}
 	enabled := false
+	found := false
 	for _, v := range a.businessAgents() {
 		choices = append(choices, businessChoice{v.ID, v.Name})
 		if v.ID == s.MemoryAgentID {
 			enabled = v.MemoryEnabled && !v.Disabled
+			found = true
 		}
 	}
-	if len(choices) == 0 {
-		a.note(c, "先创建一个业务 Agent，再为它保存记忆。")
-		a.action(c, "管理业务 Agent").AlignSelf(ui.Start).OnClick(func() { a.openSettings("agents") })
-		return
+	if !found && s.AgentEditor && s.Agent.ID == s.MemoryAgentID {
+		enabled = s.Agent.MemoryEnabled && !s.Agent.Disabled
 	}
-	selected := s.MemoryAgentID
-	ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-		if a.businessSelect(c, "选择记忆所属 Agent", &selected, choices).Changed() {
-			a.selectMemoryAgent(selected)
+	if showAgentPicker {
+		if len(choices) == 0 {
+			a.note(c, "先创建一个业务 Agent，再为它保存记忆。")
+			a.action(c, "管理业务 Agent").AlignSelf(ui.Start).OnClick(func() { a.openSettings("agents") })
+			return
 		}
-		ui.Spacer(c)
-		a.primary(c, "添加记忆").Disabled(!enabled || !a.Live.Connected).OnClick(func() { a.editAgentMemory(nativeAgentMemory{}) })
-		a.action(c, "刷新").Disabled(s.MemoryAgentID == "").OnClick(a.loadAgentMemories)
-	})
+		selected := s.MemoryAgentID
+		ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+			if a.businessSelect(c, "选择记忆所属 Agent", &selected, choices).Changed() {
+				a.selectMemoryAgent(selected)
+			}
+			ui.Spacer(c)
+			a.primary(c, "添加记忆").Disabled(!enabled || !a.Live.Connected).OnClick(func() { a.editAgentMemory(nativeAgentMemory{}) })
+			a.action(c, "刷新").Disabled(s.MemoryAgentID == "").OnClick(a.loadAgentMemories)
+		})
+	} else {
+		ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+			a.note(c, "管理此 Agent 的独立记忆，支持手动添加、修正、删除或整理为知识文档。")
+			ui.Spacer(c)
+			a.primary(c, "添加记忆").Disabled(!enabled || !a.Live.Connected).OnClick(func() { a.editAgentMemory(nativeAgentMemory{}) })
+			a.action(c, "刷新").Disabled(s.MemoryAgentID == "").OnClick(a.loadAgentMemories)
+		})
+	}
 	if s.MemoryAgentID == "" {
 		a.note(c, "请选择一个 Agent 查看记忆。")
 		return
@@ -573,7 +617,7 @@ func (a *preview) memoryPublicationEditor(c *ui.Context) {
 	}
 	if len(sources) == 0 {
 		a.note(c, "此 Agent 尚未绑定可写知识来源。请先在来源中允许人工发布，再在 Agent 中选择“检索与人工发布”。")
-		a.action(c, "返回记忆").AlignSelf(ui.Start).OnClick(func() { a.businessNavigate(func() { s.closeEditors() }) })
+		a.action(c, "返回记忆").AlignSelf(ui.Start).OnClick(a.cancelBusinessEditor)
 		return
 	}
 	if a.businessSelect(c, "发布到知识来源", &s.PublishSourceID, choices).Changed() {
