@@ -48,6 +48,18 @@ func (s *Server) knowledgeSources(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"sources": result})
 		return
 	}
+	if r.Method == http.MethodDelete {
+		if id == "" {
+			writeError(w, 400, "source id is required")
+			return
+		}
+		if err := store.DeleteSource(r.Context(), id); err != nil {
+			agentDataError(w, err)
+			return
+		}
+		writeJSON(w, map[string]any{"deleted": true, "id": id})
+		return
+	}
 	var source agentdata.KnowledgeSource
 	if !decodeAgentJSON(w, r, &source) {
 		return

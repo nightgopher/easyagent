@@ -50,3 +50,40 @@ func TestKnowledgeSourceAPIAndReferenceScope(t *testing.T) {
 	s.SetAPIKey("owner")
 	businessRequest(t, s, "GET", "/knowledge/sources", nil, 401)
 }
+
+func TestDeleteKnowledgeSourceCleansBindingsAndPreventsLegacyResurrection(t *testing.T) {
+	s, _, _ := newRunTestServer(t)
+	ctx := context.Background()
+	root := t.TempDir()
+	docPath := filepath.Join(root, "note.md")
+	require.NoError(t, os.WriteFile(docPath, []byte("# Note\n内容"), 0600))
+
+	w := businessRequest(t, s, "POST", "/knowledge/sources", map[string]any{"name": "待移除库", "path": root}, 201)
+	var source agentdata.KnowledgeSource
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &source))
+
+	ag, err := s.app.Agents().SaveAgent(ctx, agentdata.Agent{
+		Name:         "助手",
+		Instructions: "助手",
+		Knowledge:    []agentdata.KnowledgeBinding{{SourceID: source.ID, Access: "read"}},
+	})
+	require.NoError(t, err)
+
+	// Delete custom source.
+	businessRequest(t, s, "DELETE", "/knowledge/sources/"+source.ID, nil, 200)
+	businessRequest(t, s, "GET", "/knowledge/sources/"+source.ID, nil, 404)
+	businessRequest(t, s, "DELETE", "/knowledge/sources/"+source.ID, nil, 404)
+
+	// Agent binding is cleaned up automatically, while disk file remains intact.
+	reloaded, err := s.app.Agents().GetAgent(ctx, ag.ID)
+	require.NoError(t, err)
+	require.Empty(t, reloaded.Knowledge)
+	_, err = os.Stat(docPath)
+	require.NoError(t, err)
+
+	// Deleting legacy-agent-lessons must not be resurrected by subsequent GET /knowledge/sources.
+	businessRequest(t, s, "GET", "/knowledge/sources", nil, 200)
+	businessRequest(t, s, "DELETE", "/knowledge/sources/legacy-agent-lessons", nil, 200)
+	w = businessRequest(t, s, "GET", "/knowledge/sources", nil, 200)
+	require.NotContains(t, w.Body.String(), "legacy-agent-lessons")
+}

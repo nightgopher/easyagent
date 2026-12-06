@@ -269,6 +269,23 @@ func (a *preview) saveKnowledgeSource() {
 		a.refreshBusiness()
 	})
 }
+func (a *preview) deleteKnowledgeSource(id string) {
+	if id == "" {
+		return
+	}
+	s := &a.Settings.Business
+	a.operation("business-delete-source", "DELETE", "/knowledge/sources/"+url.PathEscape(id), nil, func(any) {
+		if s.Source.ID == id {
+			s.closeEditors()
+		}
+		if s.BrowseSourceID == id {
+			s.BrowseSourceID = ""
+			s.DocumentPath = ""
+		}
+		a.Settings.message("已移除知识来源（原始目录与文件未改动）。")
+		a.refreshBusiness()
+	})
+}
 func (a *preview) loadAgentMemories() {
 	s := &a.Settings.Business
 	if s.MemoryAgentID == "" {
