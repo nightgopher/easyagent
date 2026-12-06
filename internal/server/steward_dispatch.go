@@ -23,7 +23,7 @@ func (s *Server) createSessionRecord(ctx context.Context, application, agentID, 
 	}
 	if model != "" {
 		switch cfg.Provider {
-		case "openai", "deepv":
+		case "openai", "openai-responses", "deepv":
 			cfg.OpenAIModel = model
 		case "anthropic":
 			cfg.AnthropicModel = model

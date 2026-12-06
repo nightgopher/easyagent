@@ -437,7 +437,7 @@ func validatedModel(cfg modelConfig) (modelConfig, error) {
 		}
 		return cfg, nil
 	}
-	if !isModelOverride(cfg) || (cfg.Provider != "openai" && cfg.Provider != "anthropic") {
+	if !isModelOverride(cfg) || (cfg.Provider != "openai" && cfg.Provider != "openai-responses" && cfg.Provider != "anthropic") {
 		return cfg, errors.New("请选择有效的模型服务类型")
 	}
 	b, err := newBackendClient(cfg.BaseURL, "")

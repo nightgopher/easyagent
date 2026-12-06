@@ -24,7 +24,7 @@ type cliDefaultModel struct {
 func cliDefaultModelPath(home string) string { return filepath.Join(home, "cli-default-model.json") }
 func validCLIChoice(choice cliDefaultModel) bool {
 	switch choice.Provider {
-	case "openai", "anthropic", "codex":
+	case "openai", "openai-responses", "anthropic", "codex":
 	default:
 		return false
 	}
@@ -90,7 +90,7 @@ func applyCLIDefault(cfg *config.Config, home, mode, explicitProvider, explicitM
 	}
 	cfg.Provider = choice.Provider
 	switch choice.Provider {
-	case "openai":
+	case "openai", "openai-responses":
 		if explicitModel != "" {
 			cfg.OpenAIModel = explicitModel
 		} else {

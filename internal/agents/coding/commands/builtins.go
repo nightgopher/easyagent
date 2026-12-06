@@ -287,6 +287,27 @@ func RegisterBuiltins(registry *slashcmd.Registry) {
 	})
 
 	registry.Register(slashcmd.Command{
+		Name:        "login",
+		Description: "Show how to log in or switch model provider (Codex / DeepSeek / OpenAI / Claude / Custom)",
+		Handler: func(ctx slashcmd.Context, args string) (slashcmd.CommandResult, error) {
+			provider, modelID := "", ""
+			if ctx.Session != nil {
+				provider, modelID = ctx.Session.ModelInfo()
+			}
+			var b strings.Builder
+			if provider != "" {
+				fmt.Fprintf(&b, "当前模型：%s\n\n", modelLabel(provider, modelID))
+			}
+			b.WriteString("切换模型服务或重新登录，请退出 TUI（Ctrl+C / /exit）后运行：\n")
+			b.WriteString("  easyagent login          # 交互式选择：ChatGPT (Codex) / DeepSeek / OpenAI / Claude / 智谱 / Kimi / 自定义\n")
+			b.WriteString("  easyagent codex login    # 直接使用 ChatGPT (Codex) OAuth 登录\n\n")
+			b.WriteString("支持三种通用 API 协议：OpenAI Chat Completions (openai)、OpenAI Responses (openai-responses)、Anthropic Messages (anthropic)。\n")
+			b.WriteString("如果只需在当前服务商下切换模型，可直接运行 /model <模型 ID> 或 /models。")
+			return slashcmd.CommandResult{Output: b.String()}, nil
+		},
+	})
+
+	registry.Register(slashcmd.Command{
 		Name:        "profiles",
 		Description: "List all available profiles",
 		Handler: func(ctx slashcmd.Context, args string) (slashcmd.CommandResult, error) {

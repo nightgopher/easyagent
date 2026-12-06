@@ -136,7 +136,7 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 	// Apply model override if provided
 	if req.Model != "" {
 		switch cfg.Provider {
-		case "openai", "deepv":
+		case "openai", "openai-responses", "deepv":
 			cfg.OpenAIModel = req.Model
 		case "anthropic":
 			cfg.AnthropicModel = req.Model
@@ -481,7 +481,7 @@ func (s *Server) setDefaultModel(w http.ResponseWriter, r *http.Request) {
 	provider := cfg.Provider
 	modelID := ""
 	switch provider {
-	case "openai", "deepv":
+	case "openai", "openai-responses", "deepv":
 		modelID = cfg.OpenAIModel
 	case "anthropic":
 		modelID = cfg.AnthropicModel

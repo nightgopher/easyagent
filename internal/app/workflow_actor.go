@@ -26,7 +26,7 @@ func (r actorConfig) apply(cfg *config.Config) {
 	cfg.Workspace = r.Workspace
 	cfg.Provider = r.Provider
 	switch r.Provider {
-	case "openai", "deepv":
+	case "openai", "openai-responses", "deepv":
 		cfg.OpenAIModel = r.Model
 	case "codex":
 		cfg.CodexModel = r.Model

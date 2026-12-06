@@ -89,6 +89,10 @@ func main() {
 	}
 	_ = os.Setenv("EA_DESKTOP_ACCOUNT_HOME", desktopAccountHome)
 	_ = os.Setenv("EA_SHARED_ACCOUNT_HOME", sharedAccountHome)
+	if len(os.Args) >= 2 && os.Args[1] == "login" {
+		runLoginCLI(os.Args[2:])
+		return
+	}
 	if len(os.Args) >= 2 && os.Args[1] == "easycode" {
 		runEasyCodeCLI(os.Args[2:])
 		return
@@ -212,6 +216,22 @@ func main() {
 		os.Exit(1)
 	}
 
+	// First-run interactive onboarding: when launching the interactive TUI with
+	// no model provider configured yet, guide the user through login / API key
+	// setup (Codex, DeepSeek, OpenAI, Claude, or custom 3-protocol service) and
+	// enter the TUI right away.
+	if cfg.Provider == "" && uiModes[*modeFlag] && isInteractiveTerminal(os.Stdin) {
+		if err := runLoginCommand(context.Background(), nil, config.HomeDir(), os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintf(os.Stderr, "模型配置未完成：%v\n", err)
+			os.Exit(1)
+		}
+		_ = config.LoadDotEnv(filepath.Join(config.HomeDir(), ".env"))
+		cfg.LoadFromEnv()
+		_ = applyCLIDefault(&cfg, config.HomeDir(), *modeFlag, explicitProvider, explicitModel, explicitCodex, explicitAnthropic)
+		_ = applyEasyCodeCLISelection(context.Background(), &cfg, config.HomeDir(), *modeFlag, explicitProvider, explicitModel)
+		_ = applySharedAccountDefault(context.Background(), &cfg, config.HomeDir(), *modeFlag)
+	}
+
 	if host, _, err := net.SplitHostPort(*listen); err == nil && host != "" {
 		cfg.Host = host
 	}
@@ -255,11 +275,10 @@ func main() {
 		if uiModes[*modeFlag] {
 			fmt.Fprintf(os.Stderr, "EasyAgent 启动失败：%v\n", err)
 			if cfg.Provider == "" {
-				fmt.Fprintln(os.Stderr, "尚未配置 CLI 模型服务。可先运行 easyagent easycode login，或使用 ChatGPT：")
-				fmt.Fprintln(os.Stderr, "  easyagent codex login")
-				fmt.Fprintln(os.Stderr, "  easyagent codex models")
-				fmt.Fprintln(os.Stderr, "  EA_PROVIDER=codex EA_CODEX_MODEL=<模型ID> easyagent -y")
-				fmt.Fprintln(os.Stderr, "启动后可在 /config 保存 CLI 默认模型。桌面和 CLI 的登录及模型设置相互独立。")
+				fmt.Fprintln(os.Stderr, "尚未配置 CLI 模型服务。运行以下任意命令完成登录或配置：")
+				fmt.Fprintln(os.Stderr, "  easyagent login          # 交互式登录 Codex 或一键配置 DeepSeek / OpenAI / Claude / 自定义模型")
+				fmt.Fprintln(os.Stderr, "  easyagent codex login    # 直接使用 ChatGPT (Codex) 登录")
+				fmt.Fprintln(os.Stderr, "启动后可在 /model 或 /config 切换并保存默认模型。")
 			}
 		}
 		os.Exit(1)

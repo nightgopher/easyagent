@@ -44,7 +44,7 @@ func estimateMessageTokensForProvider(msg ai.Message, provider string) int {
 	case ai.AssistantMessage:
 		text = m.Text
 		switch provider {
-		case "openai":
+		case "openai", "openai-responses":
 			// buildOpenAIRequest serializes only Text and ToolCalls.
 		case "anthropic":
 			for _, block := range m.ThinkingBlocks {

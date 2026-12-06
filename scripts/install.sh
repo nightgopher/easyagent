@@ -264,68 +264,7 @@ ln -sfn "${BINARY_NAME}" "${INSTALL_DIR}/pi-go"
 
 # ── 5. 配置文件 ──
 if [ ! -f "${CONFIG_FILE}" ]; then
-    info "Creating config: ${CONFIG_FILE}"
-
-    # 引导用户配置
-    echo ""
-    echo -e "${BOLD}  ── 配置 API Key ──${NC}"
-    echo ""
-    echo -e "  选择你的 LLM Provider:"
-    echo -e "  ${CYAN}1${NC}) OpenAI / 本地网关 (默认)"
-    echo -e "  ${CYAN}2${NC}) Anthropic Claude"
-    echo -e "  ${CYAN}3${NC}) 跳过，稍后手动配置"
-    echo ""
-    read -rp "$(echo -e ${CYAN}ℹ${NC}  选择 [1/2/3]: )" CHOICE < /dev/tty 2>/dev/null || CHOICE="3"
-
-    case "${CHOICE:-1}" in
-        1)
-            read -rp "$(echo -e ${CYAN}ℹ${NC}  API Key: )" API_KEY < /dev/tty 2>/dev/null || API_KEY=""
-            read -rp "$(echo -e ${CYAN}ℹ${NC}  Base URL [http://localhost:4001]: )" BASE_URL < /dev/tty 2>/dev/null || BASE_URL=""
-            read -rp "$(echo -e ${CYAN}ℹ${NC}  Model [longcat-opus]: )" MODEL < /dev/tty 2>/dev/null || MODEL=""
-
-            cat > "${CONFIG_FILE}" << EOF
-EA_PROVIDER=openai
-EA_API_KEY=${API_KEY}
-EA_BASE_URL=${BASE_URL:-http://localhost:4001}
-EA_MODEL=${MODEL:-longcat-opus}
-EA_HOST=127.0.0.1
-EA_PORT=8080
-
-# Enable bash tool (allows running shell commands like free, top, ps, etc.)
-EA_ENABLE_BASH=true
-EOF
-            ok "Config saved"
-            ;;
-        2)
-            read -rp "$(echo -e ${CYAN}ℹ${NC}  Anthropic API Key: )" API_KEY < /dev/tty 2>/dev/null || API_KEY=""
-            cat > "${CONFIG_FILE}" << EOF
-EA_PROVIDER=anthropic
-ANTHROPIC_API_KEY=${API_KEY}
-ANTHROPIC_MODEL=claude-sonnet-4-20250514
-EA_HOST=127.0.0.1
-EA_PORT=8080
-EOF
-            ok "Config saved"
-            ;;
-        3)
-            cat > "${CONFIG_FILE}" << 'EOF'
-# EasyAgent 配置文件
-# 请填入你的 API Key 和 Provider 信息
-
-EA_PROVIDER=openai
-EA_API_KEY=sk-your-key-here
-EA_BASE_URL=http://localhost:4001
-EA_MODEL=longcat-opus
-
-# Anthropic (可选)
-# EA_PROVIDER=anthropic
-# ANTHROPIC_API_KEY=your-key
-# ANTHROPIC_MODEL=claude-sonnet-4-20250514
-EOF
-            warn "Config template created at ${CONFIG_FILE}"
-            info "Edit it later: nano ${CONFIG_FILE}"
-            ;;
-    esac
+    info "首次启动将自动引导登录或配置模型，也可随时运行 easyagent login"
 else
     ok "Config exists: ${CONFIG_FILE}"
 fi
@@ -335,6 +274,9 @@ echo ""
 echo -e "${GREEN}${BOLD}  🎉 安装完成！${NC}"
 echo ""
 echo -e "  ${BOLD}下一步：${NC}"
+echo ""
+echo -e "  ${BOLD}登录或配置模型（支持 Codex / DeepSeek / OpenAI / Claude / 自定义）：${NC}"
+echo -e "    ${CYAN}easyagent login${NC}"
 echo ""
 if [ "$PATH_CONFIGURED" = false ]; then
     echo -e "  1. 重新加载终端配置:"

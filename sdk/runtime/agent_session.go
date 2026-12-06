@@ -233,7 +233,7 @@ func NewAgentSession(ctx context.Context, opts AgentSessionOptions, deps Depende
 	}
 	if choice.Model != "" && !preserveSavedModel {
 		switch choice.Provider {
-		case "openai", "deepv":
+		case "openai", "openai-responses", "deepv":
 			s.cfg.Provider, s.cfg.OpenAIModel = choice.Provider, choice.Model
 		case "anthropic":
 			s.cfg.Provider, s.cfg.AnthropicModel = choice.Provider, choice.Model
@@ -511,7 +511,7 @@ func (s *AgentSession) SwitchModel(ctx context.Context, modelID string, provider
 
 	providerName := s.cfg.Provider
 	switch providerName {
-	case "openai", "deepv":
+	case "openai", "openai-responses", "deepv":
 		s.cfg.OpenAIModel = modelID
 	case "anthropic":
 		s.cfg.AnthropicModel = modelID
