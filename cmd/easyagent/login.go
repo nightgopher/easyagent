@@ -156,9 +156,10 @@ func configureCustomProvider(reader *bufio.Reader, out io.Writer, home string) e
 	proto := universalProtocols[idx-1]
 	defaultBase := "https://api.openai.com/v1"
 	defaultModel := "gpt-4o"
-	if proto.ID == "openai-responses" {
+	switch proto.ID {
+	case "openai-responses":
 		defaultModel = "gpt-5.2"
-	} else if proto.ID == "anthropic" {
+	case "anthropic":
 		defaultBase = "https://api.anthropic.com"
 		defaultModel = "claude-sonnet-4-6"
 	}
@@ -246,7 +247,7 @@ func upsertDotEnv(path string, updates map[string]string) error {
 		return err
 	}
 	var lines []string
-	if raw, err := os.ReadFile(path); err == nil {
+	if raw, err := os.ReadFile(path); err == nil { // #nosec G304 -- user-owned ~/.easyagent/.env config file
 		lines = strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
 		if len(lines) == 1 && lines[0] == "" {
 			lines = nil
