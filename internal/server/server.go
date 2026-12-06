@@ -257,6 +257,7 @@ func (s *Server) Handler() http.Handler {
 	restMux.HandleFunc("POST /knowledge/sources", s.knowledgeSources)
 	restMux.HandleFunc("GET /knowledge/sources/{source}", s.knowledgeSources)
 	restMux.HandleFunc("PUT /knowledge/sources/{source}", s.knowledgeSources)
+	restMux.HandleFunc("DELETE /knowledge/sources/{source}", s.knowledgeSources)
 	restMux.HandleFunc("GET /knowledge/sources/{source}/search", s.knowledgeSearch)
 	restMux.HandleFunc("GET /knowledge/sources/{source}/document", s.knowledgeRead)
 	restMux.HandleFunc("POST /knowledge/sources/{source}/reindex", s.knowledgeReindex)

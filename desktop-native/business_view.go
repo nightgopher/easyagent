@@ -368,6 +368,11 @@ func (a *preview) memoryKnowledgeSettings(c *ui.Context) {
 				}
 				a.action(c, "编辑").Label("编辑来源：" + v.Name).OnClick(func() { a.editKnowledgeSource(v) })
 				a.action(c, "浏览与检索").Label("浏览来源：" + v.Name).Disabled(v.Disabled || !v.Available).OnClick(func() { a.browseKnowledge(v.ID) })
+				a.action(c, "移除").Label("移除来源：" + v.Name).Disabled(a.Live.Loading["business-delete-source"]).OnClick(func() {
+					a.requestConfirmation("移除知识来源「"+v.Name+"」？", "仅从 EasyAgent 移除此来源、索引与 Agent 绑定，不会删除磁盘上的原始文档。", func() {
+						a.deleteKnowledgeSource(v.ID)
+					})
+				})
 			})
 			ui.Text(c, v.Path).FontSize(12).TextColor(c.Theme().TextMuted).Selectable()
 			a.note(c, "纳入目录："+strings.Join(v.Directories, "、"))
@@ -392,6 +397,13 @@ func (a *preview) sourceEditor(c *ui.Context) {
 	ui.Checkbox(c, &v.Writable, a.tr("允许人工发布知识文档"))
 	ui.Checkbox(c, &v.Disabled, a.tr("停用此来源"))
 	a.note(c, "发布还需要 Agent 的写入绑定；保存来源不会改动原文。")
+	if v.ID != "" {
+		a.action(c, "移除此来源").AlignSelf(ui.Start).Disabled(a.Live.Loading["business-delete-source"]).OnClick(func() {
+			a.requestConfirmation("移除知识来源「"+v.Name+"」？", "仅从 EasyAgent 移除此来源、索引与 Agent 绑定，不会删除磁盘上的原始文档。", func() {
+				a.deleteKnowledgeSource(v.ID)
+			})
+		})
+	}
 	a.businessFooter(c, "保存来源", strings.TrimSpace(v.Name) != "" && strings.TrimSpace(v.Path) != "", a.saveKnowledgeSource)
 }
 func (a *preview) sourceBrowser(c *ui.Context) {

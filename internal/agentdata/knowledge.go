@@ -46,6 +46,7 @@ type KnowledgeHit struct {
 
 const knowledgeSchema = `
 CREATE TABLE IF NOT EXISTS knowledge_sources(id TEXT PRIMARY KEY, definition TEXT NOT NULL, version INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS knowledge_deleted_sources(id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS knowledge_embedding_config(id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL, endpoint TEXT NOT NULL, model TEXT NOT NULL, api_key TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS knowledge_embedding_vectors(document_id INTEGER NOT NULL REFERENCES knowledge_documents(id) ON DELETE CASCADE, cache_key TEXT NOT NULL, stamp TEXT NOT NULL, vectors TEXT NOT NULL, PRIMARY KEY(document_id,cache_key));
 CREATE TABLE IF NOT EXISTS knowledge_documents(
@@ -79,8 +80,101 @@ func (s *Store) EnsureLegacySource(ctx context.Context, root string) error {
 		return err
 	}
 	defer func() { _ = db.Close() }()
+	var deleted int
+	if err := db.QueryRowContext(ctx, "SELECT 1 FROM knowledge_deleted_sources WHERE id=?", source.ID).Scan(&deleted); err == nil {
+		return nil
+	}
 	_, err = db.ExecContext(ctx, "INSERT OR IGNORE INTO knowledge_sources(id,definition,version) VALUES(?,?,1)", source.ID, string(data))
 	return err
+}
+
+// DeleteSource removes a knowledge source, its indexed documents/vectors, and
+// any agent bindings referencing it. Original files on disk are never touched.
+// Recording the deleted id prevents EnsureLegacySource from recreating it.
+func (s *Store) DeleteSource(ctx context.Context, id string) error {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return ErrNotFound
+	}
+	db, err := s.open(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	res, err := tx.ExecContext(ctx, "DELETE FROM knowledge_sources WHERE id=?", id)
+	if err != nil {
+		return err
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return ErrNotFound
+	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM knowledge_documents WHERE source_id=?", id); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO knowledge_deleted_sources(id) VALUES(?)", id); err != nil {
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT id, definition, version FROM business_agents")
+	if err != nil {
+		return err
+	}
+	type agentRow struct {
+		id      string
+		raw     string
+		version int64
+	}
+	var toUpdate []agentRow
+	for rows.Next() {
+		var r agentRow
+		if err := rows.Scan(&r.id, &r.raw, &r.version); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		toUpdate = append(toUpdate, r)
+	}
+	_ = rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, r := range toUpdate {
+		var ag Agent
+		if err := json.Unmarshal([]byte(r.raw), &ag); err != nil || len(ag.Knowledge) == 0 {
+			continue
+		}
+		kept := ag.Knowledge[:0]
+		changed := false
+		for _, b := range ag.Knowledge {
+			if b.SourceID == id {
+				changed = true
+				continue
+			}
+			kept = append(kept, b)
+		}
+		if !changed {
+			continue
+		}
+		ag.Knowledge = kept
+		ag.Version = r.version + 1
+		ag.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
+		encoded, err := json.Marshal(ag)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE business_agents SET definition=?, version=? WHERE id=?", string(encoded), ag.Version, r.id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func normalizeSource(source *KnowledgeSource) error {
