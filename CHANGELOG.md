@@ -4,6 +4,19 @@
 
 ## [Unreleased]
 
+## [v0.62.2] - 2026-12-06
+
+### 新增
+- **通用模型登录与三种标准 API 协议**（#249）：
+  - 新增通用 `openai-responses` provider（支持任意自定义 Base URL + API Key 走 `/v1/responses`），与 `openai`（Chat Completions）、`anthropic`（Messages）共同覆盖三大通用协议。
+  - 新增 `easyagent login` 交互式登录向导（默认推荐 ChatGPT / Codex 登录，内置 DeepSeek、OpenAI、Claude、智谱 GLM、Kimi、OpenRouter 快捷预设与 3 协议自定义配置）；首次在交互式终端无配置启动 `easyagent` 时自动拉起向导并直接进入 TUI；TUI 内新增 `/login` 提示。
+  - 桌面端「模型连接」与首次引导向导同步新增 `OpenAI Responses` 与 `DeepSeek` 预设，并将 ChatGPT 订阅登录置于 EasyCode 之前。
+- **「我的 Agent」直接管理独立记忆**（#248）：Agent 卡片新增 `记忆` 快捷入口；「编辑 Agent」新增 `基本配置` / `独立记忆` 双标签，并补充知识来源只读/人工发布开关说明。
+- **知识来源支持「移除」**（#247）：新增 `DELETE /knowledge/sources/{source}` 与桌面端 `移除` 按钮（不改动磁盘原文，对已移除的内置 `legacy-agent-lessons` 写入墓碑防止重启复活）。
+
+### 修复
+- **桌面端启动默认空会话工具权限同步**（#246）：修复每次重启后初始草稿会话未读取主机默认工具权限、误显示「每次询问」的问题。
+
 ## [v0.62.0] - 2026-12-05
 
 ### Added
