@@ -63,7 +63,7 @@ type Config struct {
 	Timeout  time.Duration
 
 	// Provider
-	Provider string // anthropic / openai / deepv / codex
+	Provider string // anthropic / openai / openai-responses / deepv / codex
 
 	// Anthropic
 	AnthropicAPIKey  string
@@ -822,7 +822,7 @@ func (c *Config) LoadRuntimeOverrides(dataDir string) {
 			c.Provider = *o.DefaultProvider
 		}
 		switch c.Provider {
-		case "openai":
+		case "openai", "openai-responses":
 			c.OpenAIModel = *o.DefaultModel
 		case "anthropic":
 			c.AnthropicModel = *o.DefaultModel
@@ -998,12 +998,12 @@ func SaveRuntimeOverrideDefaultModel(dataDir, provider, model string) error {
 // Empty values keep the previous setting; provider must be openai or
 // anthropic (deepv/codex credentials come from their own login flows).
 func SaveRuntimeOverrideProviderConnection(dataDir, provider, baseURL, apiKey string) error {
-	if provider != "openai" && provider != "anthropic" {
-		return fmt.Errorf("unsupported provider %q (only openai/anthropic)", provider)
+	if provider != "openai" && provider != "openai-responses" && provider != "anthropic" {
+		return fmt.Errorf("unsupported provider %q (only openai/openai-responses/anthropic)", provider)
 	}
 	return mutateRuntimeOverrides(dataDir, func(o *runtimeOverrides) {
 		switch provider {
-		case "openai":
+		case "openai", "openai-responses":
 			if baseURL != "" {
 				o.OpenAIBaseURL = &baseURL
 			}

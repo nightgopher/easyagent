@@ -86,7 +86,7 @@ func (s *Server) listModels(w http.ResponseWriter, r *http.Request) {
 	provider := cfg.Provider
 	modelID := ""
 	switch provider {
-	case "openai", "deepv":
+	case "openai", "openai-responses", "deepv":
 		modelID = cfg.OpenAIModel
 	case "anthropic":
 		modelID = cfg.AnthropicModel
@@ -102,7 +102,7 @@ func (s *Server) listModels(w http.ResponseWriter, r *http.Request) {
 	}
 
 	result := ModelsResponse{Models: []ModelInfo{}, Current: current, Source: "unconfigured"}
-	if provider == "openai" && cfg.OpenAIBaseURL != "" {
+	if (provider == "openai" || provider == "openai-responses") && cfg.OpenAIBaseURL != "" {
 		models, err := s.fetchGatewayModels(r.Context(), cfg.OpenAIBaseURL, cfg.OpenAIAPIKey)
 		if err != nil {
 			result.DiscoveryError = err.Error()

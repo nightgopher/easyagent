@@ -60,7 +60,7 @@ func applySharedAccountDefault(ctx context.Context, cfg *config.Config, home, mo
 		}
 	}
 	if codexLogged && easyLogged {
-		return fmt.Errorf("检测到 ChatGPT 和 EasyCode 均已登录；请运行 easyagent easycode use <模型ID>，或设置 EA_PROVIDER=codex 和 EA_CODEX_MODEL")
+		return fmt.Errorf("检测到 ChatGPT 和 EasyCode 均已登录；请运行 easyagent login 选择默认服务，或设置 EA_PROVIDER=codex 和 EA_CODEX_MODEL")
 	}
 	if codexLogged {
 		cfg.Provider = "codex"

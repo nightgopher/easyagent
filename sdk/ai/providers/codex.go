@@ -237,6 +237,10 @@ type codexResponsePayload struct {
 }
 
 func (p *CodexProvider) handleSSE(ctx context.Context, stream *ai.EventStream, body io.Reader, partial *ai.StreamAssistantMessage, wd *streamWatchdog) (received bool, err error) {
+	return handleResponsesSSE(ctx, "codex", stream, body, partial, wd)
+}
+
+func handleResponsesSSE(ctx context.Context, label string, stream *ai.EventStream, body io.Reader, partial *ai.StreamAssistantMessage, wd *streamWatchdog) (received bool, err error) {
 	scanner := bufio.NewScanner(body)
 	scanner.Buffer(make([]byte, 64*1024), 16<<20)
 
@@ -367,15 +371,15 @@ func (p *CodexProvider) handleSSE(ctx context.Context, stream *ai.EventStream, b
 			terminalSeen = true
 			msg := ev.Message
 			if msg == "" {
-				msg = "Codex 响应失败"
+				msg = label + " 响应失败"
 			}
-			return received, fmt.Errorf("codex 响应失败: %s", msg)
+			return received, fmt.Errorf("%s 响应失败: %s", label, msg)
 		case "error":
 			msg := ev.Message
 			if msg == "" {
 				msg = payload
 			}
-			return received, fmt.Errorf("codex 流错误: %s", msg)
+			return received, fmt.Errorf("%s 流错误: %s", label, msg)
 		}
 		eventName = ""
 	}
@@ -395,7 +399,7 @@ func (p *CodexProvider) handleSSE(ctx context.Context, stream *ai.EventStream, b
 		return false, nil
 	}
 	if !terminalSeen {
-		return received, errors.New("codex 流在终止事件前结束")
+		return received, fmt.Errorf("%s 流在终止事件前结束", label)
 	}
 	if partial.ToolCalls != nil && partial.StopReason == ai.StopReasonStop {
 		partial.StopReason = ai.StopReasonToolUse

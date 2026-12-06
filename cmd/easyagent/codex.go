@@ -34,8 +34,15 @@ var codexModels = []codex.Model{
 // JSON lines keep only the loopback authorize URL, account name and model
 // metadata, mirroring the easycode helper contract.
 func runCodexCommand(ctx context.Context, args []string, home string, out io.Writer) error {
-	machine := len(args) == 2 && args[1] == "--machine"
-	if len(args) != 1 && !machine {
+	var machine bool
+	switch len(args) {
+	case 1:
+	case 2:
+		if args[1] != "--machine" {
+			return errors.New("usage: easyagent codex login|status|models|logout")
+		}
+		machine = true
+	default:
 		return errors.New("usage: easyagent codex login|status|models|logout")
 	}
 	manager, err := codex.NewManager(home, "")

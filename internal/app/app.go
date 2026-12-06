@@ -357,7 +357,7 @@ func (a *App) SetDefaultModel(provider, model string) error {
 	}
 	a.cfg.Provider = provider
 	switch provider {
-	case "openai", "deepv":
+	case "openai", "openai-responses", "deepv":
 		a.cfg.OpenAIModel = model
 	case "anthropic":
 		a.cfg.AnthropicModel = model
@@ -383,11 +383,11 @@ func (a *App) SetProviderConnection(provider, baseURL, apiKey, model string) (co
 		provider = a.cfg.Provider
 	}
 	switch provider {
-	case "openai", "anthropic":
+	case "openai", "openai-responses", "anthropic":
 	case "deepv", "codex":
 		return config.Config{}, fmt.Errorf("provider %q 的连接由登录账号管理，请使用对应的登录入口", provider)
 	default:
-		return config.Config{}, fmt.Errorf("unknown provider %q (supported: openai, anthropic)", provider)
+		return config.Config{}, fmt.Errorf("unknown provider %q (supported: openai, openai-responses, anthropic)", provider)
 	}
 	currentURL := a.cfg.OpenAIBaseURL
 	if provider == "anthropic" {
@@ -401,7 +401,7 @@ func (a *App) SetProviderConnection(provider, baseURL, apiKey, model string) (co
 		return config.Config{}, err
 	}
 	switch provider {
-	case "openai":
+	case "openai", "openai-responses":
 		if baseURL != "" {
 			a.cfg.OpenAIBaseURL = strings.TrimSuffix(baseURL, "/")
 		}
@@ -414,7 +414,11 @@ func (a *App) SetProviderConnection(provider, baseURL, apiKey, model string) (co
 		if a.cfg.OpenAIAPIKey == "" {
 			return config.Config{}, fmt.Errorf("API key 不能为空")
 		}
-		a.registry.Register(providers.NewOpenAIProvider(a.cfg.OpenAIAPIKey, a.cfg.OpenAIBaseURL, thinking))
+		if provider == "openai-responses" {
+			a.registry.Register(providers.NewOpenAIResponsesProvider(a.cfg.OpenAIAPIKey, a.cfg.OpenAIBaseURL, thinking))
+		} else {
+			a.registry.Register(providers.NewOpenAIProvider(a.cfg.OpenAIAPIKey, a.cfg.OpenAIBaseURL, thinking))
+		}
 	case "anthropic":
 		if baseURL != "" {
 			a.cfg.AnthropicBaseURL = strings.TrimSuffix(baseURL, "/")
@@ -737,10 +741,17 @@ func registerProviders(registry *providers.Registry, cfg config.Config) error {
 			return nil
 		}
 		return fmt.Errorf("EA_PROVIDER=openai but OPENAI_API_KEY is empty")
+	case "openai-responses":
+		if cfg.OpenAIAPIKey != "" {
+			registry.Register(providers.NewOpenAIResponsesProvider(cfg.OpenAIAPIKey, cfg.OpenAIBaseURL, thinking))
+			slog.Info("registered openai-responses provider", "model", cfg.OpenAIModel, "base_url", cfg.OpenAIBaseURL)
+			return nil
+		}
+		return fmt.Errorf("EA_PROVIDER=openai-responses but OPENAI_API_KEY is empty")
 	case "":
-		return fmt.Errorf("EA_PROVIDER is not set (valid values: anthropic, openai, deepv, codex)")
+		return fmt.Errorf("EA_PROVIDER is not set (valid values: openai, openai-responses, anthropic, codex, deepv)")
 	default:
-		return fmt.Errorf("unknown EA_PROVIDER %q (valid values: anthropic, openai, deepv, codex)", cfg.Provider)
+		return fmt.Errorf("unknown EA_PROVIDER %q (valid values: openai, openai-responses, anthropic, codex, deepv)", cfg.Provider)
 	}
 }
 

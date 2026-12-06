@@ -229,8 +229,14 @@ func modelFormFromConfig(m modelConfig) modelForm {
 	if m.Provider == "anthropic" {
 		f.Provider = "Anthropic"
 	}
+	if m.Provider == "openai-responses" {
+		f.Provider = SettingCopyOpenAIResponsesProvider
+	}
 	if m.Provider == "openai" && strings.TrimRight(m.BaseURL, "/") == SettingCopyOpenAIBaseURL {
 		f.Provider = SettingCopyOpenAIProvider
+	}
+	if m.Provider == "openai" && strings.TrimRight(m.BaseURL, "/") == SettingCopyDeepSeekBaseURL {
+		f.Provider = SettingCopyDeepSeekProvider
 	}
 	// 智谱 coding 端点复用 openai 通道，凭地址特征回填下拉标签，保持往返与 dirty 对比稳定
 	if strings.Contains(m.BaseURL, "coding/paas/") {

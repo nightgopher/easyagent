@@ -77,9 +77,12 @@ func (a *preview) selectOnboardingPath(path string) {
 		}
 	case "api-key":
 		s.Mode = SettingCopyDesktopMode
-		if strings.TrimSpace(s.BaseURL) == "" || (s.Provider != SettingCopyOpenAIProvider && s.Provider != "Anthropic" && s.Provider != "OpenAI 兼容服务 / 网关") {
-			s.Provider = SettingCopyOpenAIProvider
-			s.BaseURL = SettingCopyOpenAIBaseURL
+		if strings.TrimSpace(s.BaseURL) == "" || (s.Provider != SettingCopyDeepSeekProvider && s.Provider != SettingCopyOpenAIProvider && s.Provider != SettingCopyOpenAIResponsesProvider && s.Provider != "Anthropic" && s.Provider != "OpenAI 兼容服务 / 网关") {
+			s.Provider = SettingCopyDeepSeekProvider
+			s.BaseURL = SettingCopyDeepSeekBaseURL
+			if strings.TrimSpace(s.Model) == "" {
+				s.Model = "deepseek-chat"
+			}
 		}
 	}
 }
@@ -222,11 +225,16 @@ func (a *preview) modelOnboardingWizard(c *ui.Context) {
 		}
 
 	case "api-key":
-		if a.dropdown(c, "模型服务", &s.Provider, []string{SettingCopyOpenAIProvider, "Anthropic", "OpenAI 兼容服务 / 网关"}).Changed() {
+		if a.dropdown(c, "模型服务", &s.Provider, []string{SettingCopyDeepSeekProvider, SettingCopyOpenAIProvider, SettingCopyOpenAIResponsesProvider, "Anthropic", "OpenAI 兼容服务 / 网关"}).Changed() {
 			s.APIKey = ""
 			a.clearModelCheck()
 			switch s.Provider {
-			case SettingCopyOpenAIProvider:
+			case SettingCopyDeepSeekProvider:
+				s.BaseURL = SettingCopyDeepSeekBaseURL
+				if strings.TrimSpace(s.Model) == "" {
+					s.Model = "deepseek-chat"
+				}
+			case SettingCopyOpenAIProvider, SettingCopyOpenAIResponsesProvider:
 				s.BaseURL = SettingCopyOpenAIBaseURL
 			case "Anthropic":
 				s.BaseURL = "https://api.anthropic.com"
@@ -234,13 +242,13 @@ func (a *preview) modelOnboardingWizard(c *ui.Context) {
 				s.BaseURL = "http://localhost:4001"
 			}
 		}
-		if a.input(c, "服务地址", &s.BaseURL, "https://api.openai.com/v1", false).Changed() {
+		if a.input(c, "服务地址", &s.BaseURL, "https://api.deepseek.com/v1", false).Changed() {
 			a.clearModelCheck()
 		}
-		if a.input(c, "API Key", &s.APIKey, "粘贴你的 API Key（OpenAI 控制台可创建）", true).Changed() {
+		if a.input(c, "API Key", &s.APIKey, "粘贴你的 API Key", true).Changed() {
 			a.clearModelCheck()
 		}
-		a.input(c, "默认模型", &s.Model, "例如 gpt-5.4 / claude-sonnet-4-5", false)
+		a.input(c, "默认模型", &s.Model, "例如 deepseek-chat / gpt-5.2 / claude-sonnet-4-6", false)
 	}
 
 	running := false
