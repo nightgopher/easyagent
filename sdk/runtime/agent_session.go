@@ -476,6 +476,9 @@ func (s *AgentSession) ModelInfo() (string, string) {
 	if providerName == "openai" || providerName == "deepv" {
 		modelID = s.cfg.OpenAIModel
 	}
+	if providerName == "codex" {
+		modelID = s.cfg.CodexModel
+	}
 	if modelID == "" {
 		providerName = ""
 		modelID = ""
