@@ -12,7 +12,9 @@ import (
 )
 
 func main() {
-	mygo.Use(nativeupdater.Plugin)
+	// The update window draws its icon as is, so on macOS it gets the artwork
+	// already in the macOS icon shape instead of the shared square icon.
+	mygo.Use(nativeupdater.New(updater.Options{Icon: updaterIcon()}))
 	app := mygo.App
 	app.SetLanguages("zh-Hans", "en")
 	app.SetName("EasyAgent")
