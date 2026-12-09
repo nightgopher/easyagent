@@ -90,7 +90,7 @@ func TestHookDirtyFormExitActions(t *testing.T) {
 				t.Fatal("command input missing")
 			}
 			r := field.Bounds
-			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+			tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 			tt.Type("/test/check")
 			if a.Settings.HookCommand != "/test/check" {
 				t.Fatal("command input did not update the form")
@@ -116,7 +116,7 @@ func TestHookListActionLayoutAndStates(t *testing.T) {
 	a := loadedHookPreview(t)
 	tt := ui.NewTester(a.View, 760, 820)
 	for _, width := range []int{760, 1240} {
-		tt.SetSize(width, 820)
+		tt.Resize(float32(width), float32(820))
 		create, ok := tt.AccessByRole(ui.RoleButton, "新建 Hook")
 		reload, okReload := tt.AccessByRole(ui.RoleButton, "重新加载 Hooks")
 		x, y := create.Bounds, reload.Bounds
@@ -137,6 +137,7 @@ func TestHookListActionLayoutAndStates(t *testing.T) {
 		t.Fatal("untouched editor should cancel directly")
 	}
 	a.Live.Loading["hooks-save"] = true
+	touch()
 	tt.Frame()
 	for _, label := range []string{"新建 Hook", "重新加载 Hooks"} {
 		if btn, ok := tt.AccessByRole(ui.RoleButton, label); !ok || !btn.Disabled {
@@ -151,19 +152,62 @@ func TestHookListActionLayoutAndStates(t *testing.T) {
 	}
 	delete(a.Live.Loading, "hooks-save")
 	a.Settings.HookEpoch++
+	touch()
 	tt.Frame()
 	if tt.HasText("新建 Hook") || !tt.HasText("加载 hooks") {
 		t.Fatal("stale host revision exposed list controls")
 	}
 	a.Live.Loading["hooks-load"] = true
+	touch()
 	tt.Frame()
 	if tt.HasText("新建 Hook") || !tt.HasText("正在加载 hooks…") {
 		t.Fatal("loading exposed list controls")
 	}
 	a.Live.Client = nil
+	touch()
 	tt.Frame()
 	if tt.HasText("新建 Hook") || !tt.HasText("请先连接运行主机。") {
 		t.Fatal("offline view exposed list controls")
+	}
+}
+
+func TestHookViewReactsToStateChanges(t *testing.T) {
+	a := loadedHookPreview(t)
+	tt := ui.NewTester(a.View, 1080, 1100)
+	if !tt.HasText("已配置 Hooks · 0") || !tt.HasText("还没有配置 Hook。") {
+		t.Fatal("initial empty state missing")
+	}
+	a.setHookItems([]nativeHook{{Event: "before_tool", Tool: "write", Command: "/first", Enabled: true}})
+	a.Live.ResourceErrors["hooks-save"] = "保存失败"
+	touch()
+	tt.Frame()
+	if !tt.HasText("已配置 Hooks · 1") || tt.HasText("还没有配置 Hook。") || !tt.HasText("/first") || !tt.HasText("保存失败") || !tt.HasText("重试保存 Hooks") {
+		t.Fatal("list, error, or retry did not react to draft change")
+	}
+	a.setHookItems([]nativeHook{{Event: "after_tool", Tool: "read", Command: "/second"}})
+	touch()
+	tt.Frame()
+	if tt.HasText("/first") || !tt.HasText("/second") || !tt.HasText("工具执行后 · read") {
+		t.Fatal("updated row did not replace the previous hook")
+	}
+	a.Live.Loading["hooks-save"] = true
+	touch()
+	tt.Frame()
+	if !tt.HasText("正在保存 Hooks…") || tt.HasText("重试保存 Hooks") {
+		t.Fatal("saving state did not update")
+	}
+	for _, label := range []string{"编辑", "删除"} {
+		if btn, ok := tt.AccessByRole(ui.RoleButton, label); !ok || !btn.Disabled {
+			t.Fatalf("%s enabled during save", label)
+		}
+	}
+	delete(a.Live.Loading, "hooks-save")
+	delete(a.Live.ResourceErrors, "hooks-save")
+	a.setHookItems(nil)
+	touch()
+	tt.Frame()
+	if !tt.HasText("已配置 Hooks · 0") || !tt.HasText("还没有配置 Hook。") || tt.HasText("/first") || tt.HasText("保存失败") || tt.HasText("正在保存 Hooks…") {
+		t.Fatal("cleared list, error, or saving state remained visible")
 	}
 }
 

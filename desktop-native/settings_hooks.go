@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -175,105 +176,133 @@ func (a *preview) applyHookForm() {
 	a.saveHookSettings()
 }
 
-func (a *preview) liveHookSettings(c *ui.Context) {
+func (a *preview) liveHookSettings() {
 	l, s := a.Live, &a.Settings
-	a.note(c, "Hooks 以当前主机账号运行，不经过工具审批，可读取工具参数；请只配置你信任的程序。")
-	for _, key := range []string{"hooks-load", "hooks-save"} {
-		if message := l.ResourceErrors[key]; message != "" {
-			ui.Text(c, message).FontSize(12).TextColor(c.Theme().Danger).Role(ui.RoleStatus)
-		}
-	}
-	if l.Client == nil {
-		a.note(c, "请先连接运行主机。")
-		return
-	}
-	if l.Loading["hooks-load"] {
-		a.note(c, "正在加载 hooks…")
-		return
-	}
-	if s.HookEpoch != l.epoch || s.HookRevision == "" {
-		a.action(c, "加载 hooks").OnClick(func() { a.loadHookSettings(true) })
-		return
-	}
-	busy := l.Loading["hooks-save"]
-	if busy {
-		a.note(c, "正在保存 Hooks…")
-	}
-	items := a.hookItems()
-	a.heading(c, fmt.Sprintf("已配置 Hooks · %d", len(items)))
-	if !s.HookFormOpen {
-		if len(items) == 0 {
-			ui.Column(c).Gap(4).Padding(12).Radius(8).Border(1, c.Theme().Border).Children(func() {
-				a.text(c, "还没有配置 Hook。").FontWeight(600)
-				a.note(c, "新建一个 Hook，指定事件发生时要运行的命令。")
-			})
-		}
-		ui.Row(c).Gap(8).Wrap().Children(func() {
-			create := a.primary
-			if !busy && s.HookDraft != s.HookSaved {
-				a.primary(c, "重试保存 Hooks").OnClick(a.saveHookSettings)
-				create = a.action
-			}
-			create(c, "新建 Hook").Disabled(busy).OnClick(func() { a.editHook(-1) })
-			a.action(c, "重新加载 Hooks").Disabled(busy).OnClick(func() {
-				if s.HookDraft != s.HookSaved {
-					a.requestConfirmation("放弃未保存的 Hooks 修改？", "重新加载会替换当前编辑内容。", func() { a.loadHookSettings(true) })
-					return
-				}
-				a.loadHookSettings(true)
-			})
+	a.note("Hooks 以当前主机账号运行，不经过工具审批，可读取工具参数；请只配置你信任的程序。")
+	ui.For(indexedItems(func() []string { return []string{"hooks-load", "hooks-save"} }), func(entry indexed[string]) int { return entry.Index }, func(entry indexed[string]) {
+		_, key := entry.Index, entry.Item
+
+		ui.Show(live(func() bool { return l.ResourceErrors[key] != "" }), func() {
+			ui.Text(live(func() string { return l.ResourceErrors[key] })).Style(style.FontSize(12), style.TextColor(style.Palette.Danger)).Role(ui.RoleStatus)
 		})
-	}
-	for i, hook := range items {
-		i, hook := i, hook
-		ui.Column(c.Key(fmt.Sprintf("hook-%d", i))).Gap(6).Padding(12).Border(1, c.Theme().Border).Radius(8).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				label := hookEventLabel(hook.Event)
-				if hook.Event == "before_tool" || hook.Event == "after_tool" {
-					label += " · " + hook.Tool
-				}
-				ui.Text(c, label).Grow(1).MinWidth(0)
-				enabled := hook.Enabled
-				if ui.Switch(c, &enabled).Label(fmt.Sprintf("启用 Hook %d", i+1)).Disabled(busy || s.HookFormOpen).Changed() {
-					updated := a.hookItems()
-					updated[i].Enabled = enabled
-					a.setHookItems(updated)
-					a.saveHookSettings()
-				}
-				a.action(c, "编辑").Disabled(busy || s.HookFormOpen).OnClick(func() { a.editHook(i) })
-				a.danger(c, "删除").Disabled(busy || s.HookFormOpen).OnClick(func() {
-					a.requestConfirmation("删除 Hook？", hook.Command, func() {
-						updated := a.hookItems()
-						if i >= len(updated) {
-							return
-						}
-						updated = append(updated[:i], updated[i+1:]...)
-						a.setHookItems(updated)
-						a.saveHookSettings()
+
+	})
+	ui.Show(live(func() bool { return !(l.Client == nil) }), func() {
+		ui.Show(live(func() bool { return !(l.Loading["hooks-load"]) }), func() {
+			ui.Show(live(func() bool { return !(s.HookEpoch != l.epoch || s.HookRevision == "") }), func() {
+				busy := derived(func() bool { return l.Loading["hooks-save"] })
+				ui.Show(busy.Get, func() { a.note("正在保存 Hooks…") })
+				items := derived(func() []nativeHook { return a.hookItems() })
+				a.heading(func() string { return fmt.Sprintf("已配置 Hooks · %d", len(items.Get())) })
+				ui.Show(live(func() bool { return !s.HookFormOpen }), func() {
+
+					ui.Show(func() bool { return len(items.Get()) == 0 }, func() {
+						ui.Column().Style(style.Gap(4), style.Padding(12), style.Radius(8), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Children(func() {
+							a.text("还没有配置 Hook。").Style(style.FontWeight(600))
+							a.note("新建一个 Hook，指定事件发生时要运行的命令。")
+						})
 					})
+					ui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
+						ui.Show(live(func() bool { return !busy.Get() && s.HookDraft != s.HookSaved }), func() {
+							a.primary("重试保存 Hooks").OnClick(tap(a.saveHookSettings))
+							a.action("新建 Hook").Disabled(busy.Get).OnClick(tap(func() { a.editHook(-1) }))
+						}, func() {
+							a.primary("新建 Hook").Disabled(busy.Get).OnClick(tap(func() { a.editHook(-1) }))
+						})
+						a.action("重新加载 Hooks").Disabled(busy.Get).OnClick(tap(func() {
+							if s.HookDraft != s.HookSaved {
+								a.requestConfirmation("放弃未保存的 Hooks 修改？", "重新加载会替换当前编辑内容。", func() { a.loadHookSettings(true) })
+								return
+							}
+							a.loadHookSettings(true)
+						}))
+					})
+
 				})
+				ui.For(indexedItems(func() []nativeHook { return items.Peek() }), func(row indexed[nativeHook]) int { return row.Index }, func(row indexed[nativeHook]) {
+					i, hook := row.Index, row.Item
+
+					ui.Column().Key(fmt.Sprintf("hook-%d", i)).Style(style.Gap(6), style.Padding(12), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(8)).Children(func() {
+						ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+							label := derived(func() string {
+								label := hookEventLabel(hook.Event)
+								if hook.Event == "before_tool" || hook.Event == "after_tool" {
+									label += " · " + hook.Tool
+								}
+								return label
+							})
+							ui.Text(label.Get).Style(style.Grow(1), style.MinWidth(0))
+							enabled := ui.NewSignal(hook.Enabled)
+							ui.Switch(enabled, "").Label(fmt.Sprintf("启用 Hook %d", i+1)).Disabled(live(func() bool { return busy.Get() || s.HookFormOpen })).OnChange(tap(func() {
+								updated := a.hookItems()
+								if i >= len(updated) {
+									return
+								}
+								updated[i].Enabled = enabled.Peek()
+								a.setHookItems(updated)
+								a.saveHookSettings()
+							}))
+							a.action("编辑").Disabled(live(func() bool { return busy.Get() || s.HookFormOpen })).OnClick(tap(func() { a.editHook(i) }))
+							a.danger("删除").Disabled(live(func() bool { return busy.Get() || s.HookFormOpen })).OnClick(tap(func() {
+								a.requestConfirmation("删除 Hook？", hook.Command, func() {
+									updated := a.hookItems()
+									if i >= len(updated) {
+										return
+									}
+									updated = append(updated[:i], updated[i+1:]...)
+									a.setHookItems(updated)
+									a.saveHookSettings()
+								})
+							}))
+						})
+						ui.Text(live(func() string { return hook.Command })).Style(style.Font("monospace"), style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+					})
+
+				})
+				ui.Show(live(func() bool { return s.HookFormOpen }), func() {
+
+					ui.Show(live(func() bool { return s.HookEditIndex < 0 }), func() {
+
+						a.heading("新建 Hook")
+
+					}, func() {
+
+						a.heading("编辑 Hook")
+
+					})
+					a.dropdown("触发事件", &s.HookEvent, []string{"工具执行前", "工具执行后", "任务开始", "任务结束", "上下文压缩前"})
+					ui.Show(live(func() bool { return s.HookEvent == "工具执行前" || s.HookEvent == "工具执行后" }), func() {
+
+						a.input("匹配工具", &s.HookTool, "例如 write，* 匹配全部", false)
+
+					})
+					a.input("可执行文件（绝对路径）", &s.HookCommand, "例如 /usr/local/bin/check", false)
+					a.multiline("命令参数（每行一个）", &s.HookArgs, 2, 5)
+					a.input("超时（秒）", &s.HookTimeout, "10", false)
+					checkbox(&s.HookEnabled, "启用此 Hook")
+					a.note("标准输入为 JSON；工具执行前退出失败或返回 deny 会阻止工具，其余事件失败仅记录日志。命令不自动经过 shell。")
+					ui.Row().Style(style.Gap(8)).Children(func() {
+						a.primary("保存 Hook").Disabled(busy.Get).OnClick(tap(a.applyHookForm))
+						a.action("取消编辑").Disabled(busy.Get).OnClick(tap(a.cancelHookEdit))
+					})
+
+				})
+			}, func() {
+
+				a.action("加载 hooks").OnClick(tap(func() { a.loadHookSettings(true) }))
+				return
+
 			})
-			ui.Text(c, hook.Command).Font("monospace").FontSize(12).TextColor(c.Theme().TextMuted)
+		}, func() {
+
+			a.note("正在加载 hooks…")
+			return
+
 		})
-	}
-	if s.HookFormOpen {
-		if s.HookEditIndex < 0 {
-			a.heading(c, "新建 Hook")
-		} else {
-			a.heading(c, "编辑 Hook")
-		}
-		a.dropdown(c, "触发事件", &s.HookEvent, []string{"工具执行前", "工具执行后", "任务开始", "任务结束", "上下文压缩前"})
-		if s.HookEvent == "工具执行前" || s.HookEvent == "工具执行后" {
-			a.input(c, "匹配工具", &s.HookTool, "例如 write，* 匹配全部", false)
-		}
-		a.input(c, "可执行文件（绝对路径）", &s.HookCommand, "例如 /usr/local/bin/check", false)
-		a.multiline(c, "命令参数（每行一个）", &s.HookArgs, 2, 5)
-		a.input(c, "超时（秒）", &s.HookTimeout, "10", false)
-		ui.Checkbox(c, &s.HookEnabled, "启用此 Hook")
-		a.note(c, "标准输入为 JSON；工具执行前退出失败或返回 deny 会阻止工具，其余事件失败仅记录日志。命令不自动经过 shell。")
-		ui.Row(c).Gap(8).Children(func() {
-			a.primary(c, "保存 Hook").Disabled(busy).OnClick(a.applyHookForm)
-			a.action(c, "取消编辑").Disabled(busy).OnClick(a.cancelHookEdit)
-		})
-	}
+	}, func() {
+
+		a.note("请先连接运行主机。")
+		return
+
+	})
 }

@@ -78,7 +78,9 @@ func TestSessionPollingDiscoversFeishuWithoutLosingDraft(t *testing.T) {
 	a.Live.Client, _ = newBackendClient(backend.URL, "")
 	a.Live.Connected = true
 	a.Live.NextSessionRefresh = time.Now().Add(-time.Second)
-	a.liveTick()
+	if a.liveTick() {
+		touch()
+	}
 	waitNative(t, a, func() bool { return !a.Live.Loading["session-index"] })
 	if len(a.Sessions) != 2 || a.current() != local || local.Draft != "unsent local draft" {
 		t.Fatal("polling lost the current draft or external session")

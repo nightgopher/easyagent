@@ -33,7 +33,7 @@ func TestMCPEditorLayoutAndDraftDismissal(t *testing.T) {
 			t.Run(fmt.Sprintf("%d-%s", size[0], theme), func(t *testing.T) {
 				a := mcpEditorPreview(t)
 				a.Settings.Preferences.Theme = theme
-				tt := ui.NewTester(a.View, size[0], size[1])
+				tt := ui.NewTester(a.View, float32(size[0]), float32(size[1]))
 				if tt.HasText("项目工作区") || tt.HasText("信任此项目") || tt.HasText("保存配置") {
 					t.Fatal("overview includes configuration fields before requested")
 				}
@@ -209,6 +209,7 @@ func TestMCPEditorValidationIsInline(t *testing.T) {
 	a.resetMCPEditor()
 	a.beginMCPEditor(map[string]any{"name": "existing", "scope": "user", "transport": "http"})
 	a.Settings.Advanced, a.Settings.JSON = true, `{"mcpServers":{"different":{"url":"https://example.com/mcp"}}}`
+	touch()
 	tt.Frame()
 	if !tt.HasText("修改配置时请保留原服务名称") {
 		t.Fatal("disabled save has no service-name conflict explanation")

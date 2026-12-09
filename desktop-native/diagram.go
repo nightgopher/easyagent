@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	mermaid "github.com/zkrebbekx/go-mermaid"
@@ -20,70 +21,88 @@ import (
 	"golang.org/x/image/math/fixed"
 )
 
-type diagramState struct {
-	mu            sync.Mutex
-	source        string
-	dark, loading bool
-	image         *ui.Bitmap
-	err           error
-	showSource    bool
-	zoom          float32
-}
-
-func nativeDiagram(c *ui.Context, b *markdown.CodeBlockView) {
-	box := ui.Column(c).MinWidth(0).Gap(8).Padding(10).Background(c.Theme().Surface).Border(1, c.Theme().Border).Radius(8)
-	state := *ui.Local(box, "diagram", func() *diagramState { return &diagramState{zoom: 1} })
-	src, dark := b.Code(), c.Theme().Dark
-	state.mu.Lock()
-	if !b.Open && (state.source != src || state.dark != dark) {
-		state.source, state.dark, state.loading = src, dark, true
-		services := c.Services()
-		go func() {
-			img, err := renderDiagram(src, dark)
-			state.mu.Lock()
-			if state.source == src && state.dark == dark {
-				state.image, state.err, state.loading = img, err, false
-			}
-			state.mu.Unlock()
-			services.Invalidate()
-		}()
+func nativeDiagram(b *markdown.CodeBlockView) {
+	c := ui.Current()
+	showSource := ui.NewSignal(false)
+	zoom := ui.NewSignal(float32(1))
+	image := ui.NewSignal[*ui.Bitmap](nil)
+	failure := ui.NewSignal("")
+	loading := ui.NewSignal(false)
+	type request struct {
+		source string
+		dark   bool
+		open   bool
 	}
-	img, err, loading := state.image, state.err, state.loading
-	state.mu.Unlock()
-	box.Children(func() {
-		ui.Row(c).Gap(6).Children(func() {
-			ui.Text(c, "Mermaid").FontSize(12).TextColor(c.Theme().TextMuted)
-			ui.Spacer(c)
-			tabButton(c, "图表", !state.showSource).OnClick(func() { state.showSource = false })
-			tabButton(c, "源码", state.showSource).OnClick(func() { state.showSource = true })
-			flatButton(c, "copy", "复制图表源码").OnClick(func() { c.WriteClipboard(src) })
-		})
-		if state.showSource {
-			b.Body(c)
+	generation := 0
+	alive := true
+	ui.OnCleanup(func() { alive = false })
+	ui.Watch(func() request { return request{b.Code(), c.Theme().Dark, b.Open()} }, func(r, _ request) {
+		generation++
+		current := generation
+		if r.open {
+			loading.Set(true)
 			return
 		}
-		if b.Open || loading {
-			ui.Text(c, "正在生成图表…").FontSize(12).TextColor(c.Theme().TextMuted)
-		}
-		if err != nil {
-			ui.Text(c, "图表无法呈现："+err.Error()).FontSize(12).TextColor(c.Theme().Warning)
-			b.Body(c)
-			return
-		}
-		if img != nil {
-			ui.Row(c).Gap(6).Children(func() {
-				ui.Spacer(c)
-				flatButton(c, "", "−").Label("缩小图表").OnClick(func() { state.zoom = max(.5, state.zoom-.25) })
-				flatButton(c, "", fmt.Sprintf("%.0f%%", state.zoom*100)).Label("重置图表缩放").OnClick(func() { state.zoom = 1 })
-				flatButton(c, "", "+").Label("放大图表").OnClick(func() { state.zoom = min(3, state.zoom+.25) })
+		loading.Set(true)
+		go func() {
+			img, err := renderDiagram(r.source, r.dark)
+			c.Post(func() {
+				if !alive || current != generation {
+					return
+				}
+				image.Set(img)
+				message := ""
+				if err != nil {
+					message = err.Error()
+				}
+				failure.Set(message)
+				loading.Set(false)
 			})
-			ui.Scroll(c).MaxHeight(600).Children(func() {
-				ui.ScrollHorizontal(c).Children(func() {
-					w, h := img.Size()
-					ui.Image(c, img).Width(float32(w) * state.zoom / 2).Height(float32(h) * state.zoom / 2).Label("Mermaid 图表")
+		}()
+	})
+	ui.Column().Style(style.MinWidth(0), style.Gap(8), style.Padding(10), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(8)).Children(func() {
+		ui.Row().Style(style.Gap(6)).Children(func() {
+			ui.Text("Mermaid").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+			ui.Spacer()
+			tabButton("图表", func() bool { return !showSource.Get() }).OnClick(func() { showSource.Set(false) })
+			tabButton("源码", showSource.Get).OnClick(func() { showSource.Set(true) })
+			flatButton("copy", "复制图表源码").OnClick(func() { c.WriteClipboard(b.Code()) })
+		})
+		ui.Show(showSource, func() { b.Body() }, func() {
+			ui.Show(loading, func() {
+				ui.Text("正在生成图表…").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+			})
+			ui.Show(func() bool { return failure.Get() != "" }, func() {
+				ui.Text(func() string { return "图表无法呈现：" + failure.Get() }).Style(style.FontSize(12), style.TextColor(style.Palette.Warning))
+				b.Body()
+			}, func() {
+				ui.Show(func() bool { return image.Get() != nil }, func() {
+					ui.Row().Style(style.Gap(6)).Children(func() {
+						ui.Spacer()
+						flatButton("", "−").Label("缩小图表").OnClick(func() { zoom.Update(func(v float32) float32 { return max(.5, v-.25) }) })
+						flatButton("", func() string { return fmt.Sprintf("%.0f%%", zoom.Get()*100) }).Label("重置图表缩放").OnClick(func() { zoom.Set(1) })
+						flatButton("", "+").Label("放大图表").OnClick(func() { zoom.Update(func(v float32) float32 { return min(3, v+.25) }) })
+					})
+					ui.ScrollView().Style(style.MaxHeight(600)).Children(func() {
+						ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX)).Children(func() {
+							ui.Image(func() ui.ImageSource { return image.Get() }).Style(style.Width(func() float32 {
+								if img := image.Get(); img != nil {
+									w, _ := img.Size()
+									return float32(w) * zoom.Get() / 2
+								}
+								return 0
+							}), style.Height(func() float32 {
+								if img := image.Get(); img != nil {
+									_, h := img.Size()
+									return float32(h) * zoom.Get() / 2
+								}
+								return 0
+							})).Label("Mermaid 图表")
+						})
+					})
 				})
 			})
-		}
+		})
 	})
 }
 func renderDiagram(source string, dark bool) (*ui.Bitmap, error) {

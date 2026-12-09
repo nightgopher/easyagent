@@ -36,12 +36,13 @@ func (b *backendClient) download(ctx context.Context, path string) ([]byte, erro
 	}
 	return data, err
 }
-func (a *preview) messageImages(c *ui.Context, m *message) {
-	for i, item := range m.Images {
+func (a *preview) messageImages(m *message) {
+	ui.For(indexedItems(live(func() []messageImage { return m.Images })), func(entry indexed[messageImage]) int { return entry.Index }, func(entry indexed[messageImage]) {
+		item := entry.Item
 		key := item.DataURL
 		if key == "" {
 			key = a.Live.Config.ActiveHost + "/" + a.current().RemoteID + "/" + item.AttachmentID
 		}
-		a.imageThumbnail(c.Key(i), key, "附件图片", item, a.current().RemoteID)
-	}
+		a.imageThumbnail(key, "附件图片", item, a.current().RemoteID)
+	})
 }

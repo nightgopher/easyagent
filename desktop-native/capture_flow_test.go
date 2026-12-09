@@ -25,6 +25,7 @@ func TestWorkProcessLifecycleAndSearch(t *testing.T) {
 	}
 	s.Running = false
 	s.Run.State = "completed"
+	touch()
 	tt.Frame()
 	if tt.HasText("先检查代码") || !tt.HasText("最终结论") {
 		t.Fatal("completion did not collapse process and retain answer")
@@ -39,12 +40,14 @@ func TestWorkProcessLifecycleAndSearch(t *testing.T) {
 	s.FindOpen = true
 	s.FindQuery = "工具证据"
 	s.FindJump = true
+	touch()
 	tt.Frame()
 	if !tt.HasText("工具证据") {
 		t.Fatal("search did not reveal nested output")
 	}
 	s.FindOpen = false
 	s.FindQuery = ""
+	touch()
 	tt.Frame()
 	if tt.HasText("先检查代码") {
 		t.Fatal("search overwrote manual collapse")
@@ -128,6 +131,7 @@ func TestCaptureSelectionKnowledgeAndArtifactPreview(t *testing.T) {
 		t.Fatal("organize lost draft or source")
 	}
 	a.referenceKnowledge("docs/lesson.md", "")
+	touch() // Direct calls bypass the UI handler's state notification.
 	inputs := promptInputMap(s, nil)
 	files := inputs["files"].([]map[string]string)
 	if len(files) != 1 || files[0]["scope"] != "knowledge" {
@@ -139,6 +143,7 @@ func TestCaptureSelectionKnowledgeAndArtifactPreview(t *testing.T) {
 		t.Fatal("cannot remove knowledge reference")
 	}
 	a.prepareArtifact(s, &message{Text: "# 调研结论\n\n已有能力可以复用。", EntryID: "answer"})
+	touch() // Direct calls bypass the UI handler's state notification.
 	tt.Frame()
 	if !tt.HasText("调研结论") {
 		t.Fatal("artifact preview missing")
@@ -157,6 +162,23 @@ func TestCaptureSelectionKnowledgeAndArtifactPreview(t *testing.T) {
 		t.Fatal("restart lost drafts")
 	}
 }
+func TestArtifactPreviewFollowsDraft(t *testing.T) {
+	a := alignmentPreview(t)
+	w := &a.Live.Workbench.Capture
+	w.Artifact = "# 初稿"
+	w.Preview = true
+	tt := ui.NewTester(a.artifactWorkbench, 800, 600)
+	if !tt.HasText("初稿") {
+		t.Fatal("initial artifact preview missing")
+	}
+	w.Artifact = "# 更新后的成果"
+	touch()
+	tt.Frame()
+	if !tt.HasText("更新后的成果") || tt.HasText("初稿") {
+		t.Fatal("artifact preview did not follow updated draft")
+	}
+}
+
 func TestArtifactConflictKeepsEditableDraft(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, `{"error":"file exists"}`, 409) }))
 	defer srv.Close()

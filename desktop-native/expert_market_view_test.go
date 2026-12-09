@@ -17,6 +17,7 @@ func TestBundledExpertMarketLayouts(t *testing.T) {
 		}
 	}
 	a.Settings.Business.ExpertQuery = "reviewer"
+	touch()
 	tt.Frame()
 	if !tt.HasText("代码审查助手") || expertMatchesQuery(bundledExpertTemplates()[0], "reviewer") {
 		t.Fatal("search did not filter bundled catalog")
@@ -41,8 +42,7 @@ func TestInstalledExpertMarketCardReplacesInstallWithViewAction(t *testing.T) {
 		t.Fatal("installed expert template card should show 去查看 button")
 	}
 	// Detail view should offer secondary 再装一份 instead of primary 安装.
-	a.Settings.Business.ExpertDetail = "knowledge-assistant"
-	tt.Frame()
+	click(t, tt, "查看模板：知识库助手")
 	if _, ok := tt.Find("安装模板：知识库助手"); ok {
 		t.Fatal("installed expert detail view should not show primary 安装 button")
 	}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -29,9 +30,9 @@ func (r *modelRetry) label(now time.Time) string {
 	return fmt.Sprintf("正在重新请求模型（%d/%d）", r.Attempt, r.MaxAttempts)
 }
 
-func (a *preview) modelRetryView(c *ui.Context, s *session) {
-	ui.Column(c.Key("model-retry/"+s.runID())).Gap(6).Padding(12).Radius(8).Background(c.Theme().Surface).Border(1, c.Theme().Border).Role(ui.RoleStatus).Children(func() {
-		ui.Text(c, s.ModelRetry.label(time.Now())).FontSize(12).LineHeight(1.6)
-		a.text(c, "已完成的工具操作会保留。可随时停止重试。").FontSize(12).TextColor(c.Theme().TextMuted)
+func (a *preview) modelRetryView(s *session) {
+	ui.Column().Key("model-retry/"+s.runID()).Style(style.Gap(6), style.Padding(12), style.Radius(8), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Role(ui.RoleStatus).Children(func() {
+		ui.Text(live(func() string { return s.ModelRetry.label(time.Now()) })).Style(style.FontSize(12), style.LineHeight(1.6))
+		a.text("已完成的工具操作会保留。可随时停止重试。").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 	})
 }

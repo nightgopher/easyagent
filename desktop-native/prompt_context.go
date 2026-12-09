@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -38,9 +39,6 @@ func (a *preview) expertMatches(s *session) []nativeBusinessAgent {
 	if !open || s.MentionDismissed == s.Draft || !a.Live.Connected {
 		return nil
 	}
-	if a.Live.Data["business-agents"] == nil && !a.Live.Loading["business-agents"] && a.Live.ResourceErrors["business-agents"] == "" {
-		a.resource("business-agents", "/agents")
-	}
 	var matches []nativeBusinessAgent
 	for _, expert := range a.businessAgents() {
 		if !expert.Disabled && expert.ID != desktopStewardID && strings.Contains(strings.ToLower(expert.Name), strings.ToLower(query)) {
@@ -59,9 +57,6 @@ func (a *preview) atMentionMatches(s *session) []atMentionItem {
 	var items []atMentionItem
 	for _, expert := range a.expertMatches(s) {
 		items = append(items, atMentionItem{Kind: "expert", ID: expert.ID, Name: expert.Name})
-	}
-	if a.Live.Data["mention-skills"] == nil && !a.Live.Loading["mention-skills"] && a.Live.ResourceErrors["mention-skills"] == "" {
-		a.resource("mention-skills", "/skills/local")
 	}
 	seenSkill := map[string]bool{}
 	collectSkills := func(rawList []any) {
@@ -126,46 +121,67 @@ func (a *preview) completeExpert(s *session) {
 	a.ReturnToComposer = true
 }
 
-func (a *preview) promptExpertMentions(c *ui.Context, anchor ui.Element, s *session) {
-	_, open := expertQuery(s.Draft)
-	open = open && s.MentionDismissed != s.Draft && a.Live.Connected
-	matches := a.atMentionMatches(s)
-	popup := a.menuPanel(c, anchor, &open, func() {
-		menuCaption(c, "引用专家或技能 · Enter/Tab 选择")
-		if a.Live.Loading["business-agents"] && len(matches) == 0 {
-			a.note(c, "正在加载专家与技能…")
+// mentionPanel follows the typed query while letting an outside press or
+// Escape dismiss suggestions for the current draft.
+func (a *preview) mentionPanel(anchor ui.Element, s *session, active func() bool, body func()) {
+	shown := ui.NewSignal(false)
+	ui.Watch(live(func() bool { return active() && s.MentionDismissed != s.Draft }), func(value, _ bool) { shown.Set(value) })
+	ui.Watch(shown.Get, func(value, previous bool) {
+		if previous && !value && active() && s.MentionDismissed != s.Draft {
+			s.MentionDismissed = s.Draft
+			touch()
 		}
-		if err := a.Live.ResourceErrors["business-agents"]; err != "" && len(matches) == 0 {
-			a.note(c, err)
-			a.action(c, "重试加载专家").OnClick(func() { delete(a.Live.ResourceErrors, "business-agents"); delete(a.Live.Data, "business-agents") })
-		}
-		if len(matches) == 0 && !a.Live.Loading["business-agents"] && a.Live.ResourceErrors["business-agents"] == "" {
-			a.note(c, "没有匹配的专家或技能")
-		}
-		ui.Scroll(c).Label("专家与技能列表").MaxHeight(260).Children(func() {
-			for i, item := range matches {
-				iconName := "user"
-				label := "专家 · " + item.Name
-				if item.Kind == "skill" {
-					iconName = "sparkle"
-					label = "技能 · " + item.Name
-				}
-				idx := i
-				row := menuOption(c.Key(item.Kind+":"+item.ID), iconName, label, i == s.MentionIndex%len(matches)).OnClick(func() { s.MentionIndex = idx; a.completeExpert(s) })
-				if s.MentionJump && i == s.MentionIndex%len(matches) {
-					row.ScrollIntoView()
-				}
+	})
+	ui.PopoverBase(anchor, shown, func(panel ui.Element) {
+		panel.Label("引用建议").Style(style.Width(max(260, anchor.Bounds().W)), style.Padding(6), style.Gap(4), style.Radius(8), style.Background(style.Palette.SurfaceHover), style.BorderWidth(1), style.BorderColor(style.Palette.Border))
+		panel.OverlayShortcut(0, ui.KeyEscape, tap(func() { shown.Set(false); a.ReturnToComposer = true }))
+		body()
+	}, ui.Placement{Side: ui.SideTop, Align: style.Start, Offset: 8})
+}
+
+func (a *preview) promptExpertMentions(anchor ui.Element, s *session) {
+	l := a.Live
+	active := func() bool { _, open := expertQuery(s.Draft); return open && l.Connected }
+	for _, resource := range []struct{ key, path string }{{"business-agents", "/agents"}, {"mention-skills", "/skills/local"}} {
+		ui.Watch(live(func() bool {
+			return active() && s.MentionDismissed != s.Draft && l.Data[resource.key] == nil && !l.Loading[resource.key] && l.ResourceErrors[resource.key] == ""
+		}), func(load, _ bool) {
+			if load {
+				a.resource(resource.key, resource.path)
+				touch()
 			}
 		})
+	}
+	matches := derived(func() []atMentionItem { return a.atMentionMatches(s) })
+	a.mentionPanel(anchor, s, active, func() {
+		menuCaption("引用专家或技能 · Enter/Tab 选择")
+		ui.Show(live(func() bool { return l.Loading["business-agents"] && len(matches.Get()) == 0 }), func() { a.note("正在加载专家与技能…") })
+		ui.Show(live(func() bool { return l.ResourceErrors["business-agents"] != "" && len(matches.Get()) == 0 }), func() {
+			a.note(live(func() string { return l.ResourceErrors["business-agents"] }))
+			a.action("重试加载专家").OnClick(tap(func() { delete(l.ResourceErrors, "business-agents"); delete(l.Data, "business-agents") }))
+		})
+		ui.Show(live(func() bool {
+			return len(matches.Get()) == 0 && !l.Loading["business-agents"] && l.ResourceErrors["business-agents"] == ""
+		}), func() { a.note("没有匹配的专家或技能") })
+		ui.ScrollView().Label("专家与技能列表").Style(style.MaxHeight(260)).Children(func() {
+			ui.For(indexedItems(matches.Get), func(entry indexed[atMentionItem]) int { return entry.Index }, func(entry indexed[atMentionItem]) {
+				item, index := entry.Item, entry.Index
+				iconName, label := "user", "专家 · "+item.Name
+				if item.Kind == "skill" {
+					iconName, label = "sparkle", "技能 · "+item.Name
+				}
+				selected := live(func() bool { n := len(matches.Get()); return n > 0 && (s.MentionIndex%n+n)%n == index })
+				row := menuOption(iconName, label, selected).OnClick(tap(func() { s.MentionIndex = index; a.completeExpert(s) }))
+				ui.Watch(live(func() bool { return s.MentionJump && selected() }), func(jump, _ bool) {
+					if jump {
+						row.ScrollIntoView(ui.ScrollIntoViewOptions{})
+						s.MentionJump = false
+						touch()
+					}
+				})
+			})
+		})
 	})
-	if popup.Valid() {
-		popup.AttachTo(anchor, ui.AnchorTopLeft, ui.AnchorBottomLeft).Width(max(260, anchor.Bounds().W)).Margin(0, 0, 8, 0)
-	}
-	if !open {
-		if _, active := expertQuery(s.Draft); active {
-			s.MentionDismissed = s.Draft
-		}
-	}
 }
 
 func mentionQuery(text string) (string, bool) {
@@ -202,9 +218,6 @@ func (a *preview) mentionMatches(s *session) []string {
 		return nil
 	}
 	key := "mention/" + s.RemoteID
-	if a.Live.Data[key] == nil && !a.Live.Loading[key] && a.Live.ResourceErrors[key] == "" {
-		a.resource(key, a.workspacePath("search-files", s.Workspace, s.RemoteID))
-	}
 	var matches []string
 	for _, raw := range list(a.Live.Data[key]) {
 		value := str(raw)
@@ -228,55 +241,70 @@ func (a *preview) completeMention(s *session) {
 		s.Draft = s.Draft[:at]
 	}
 }
-func (a *preview) promptFileMentions(c *ui.Context, anchor ui.Element, s *session) {
-	_, open := mentionQuery(s.Draft)
-	open = open && s.MentionDismissed != s.Draft && s.RemoteID != "" && s.Workspace != ""
-	matches := a.mentionMatches(s)
-	popup := a.menuPanel(c, anchor, &open, func() {
-		menuCaption(c, "引用工作区文件 · Enter/Tab 选择")
+func (a *preview) promptFileMentions(anchor ui.Element, s *session) {
+	l := a.Live
+	active := func() bool { _, open := mentionQuery(s.Draft); return open && s.RemoteID != "" && s.Workspace != "" }
+	type request struct {
+		session, workspace string
+		load               bool
+	}
+	ui.Watch(live(func() request {
 		key := "mention/" + s.RemoteID
-		if err := a.Live.ResourceErrors[key]; err != "" {
-			a.note(c, err)
-			a.action(c, "重试文件引用").OnClick(func() { delete(a.Live.ResourceErrors, key); delete(a.Live.Data, key) })
+		return request{s.RemoteID, s.Workspace, active() && s.MentionDismissed != s.Draft && l.Data[key] == nil && !l.Loading[key] && l.ResourceErrors[key] == ""}
+	}), func(r, _ request) {
+		if r.load {
+			key := "mention/" + r.session
+			a.resource(key, a.workspacePath("search-files", r.workspace, r.session))
+			touch()
 		}
-		if a.Live.Loading[key] {
-			a.note(c, "正在读取文件…")
-		}
-		if len(matches) == 0 && !a.Live.Loading[key] && a.Live.ResourceErrors[key] == "" {
-			a.note(c, "没有匹配的文件")
-		}
-		ui.Scroll(c).Label("文件引用列表").MaxHeight(260).Children(func() {
-			for i, value := range matches {
-				row := menuOption(c.Key(value), "file", value, i == s.MentionIndex%len(matches)).OnClick(func() { s.MentionIndex = i; a.completeMention(s) })
-				if s.MentionJump && i == s.MentionIndex%len(matches) {
-					row.ScrollIntoView()
-				}
-			}
+	})
+	matches := derived(func() []string { return a.mentionMatches(s) })
+	a.mentionPanel(anchor, s, active, func() {
+		menuCaption("引用工作区文件 · Enter/Tab 选择")
+		key := "mention/" + s.RemoteID
+		ui.Show(live(func() bool { return l.ResourceErrors[key] != "" }), func() {
+			a.note(live(func() string { return l.ResourceErrors[key] }))
+			a.action("重试文件引用").OnClick(tap(func() { delete(l.ResourceErrors, key); delete(l.Data, key) }))
+		})
+		ui.Show(live(func() bool { return l.Loading[key] }), func() { a.note("正在读取文件…") })
+		ui.Show(live(func() bool { return len(matches.Get()) == 0 && !l.Loading[key] && l.ResourceErrors[key] == "" }), func() { a.note("没有匹配的文件") })
+		ui.ScrollView().Label("文件引用列表").Style(style.MaxHeight(260)).Children(func() {
+			ui.For(indexedItems(matches.Get), func(entry indexed[string]) int { return entry.Index }, func(entry indexed[string]) {
+				index, value := entry.Index, entry.Item
+				selected := live(func() bool { n := len(matches.Get()); return n > 0 && (s.MentionIndex%n+n)%n == index })
+				row := menuOption("file", value, selected).OnClick(tap(func() { s.MentionIndex = index; a.completeMention(s) }))
+				ui.Watch(live(func() bool { return s.MentionJump && selected() }), func(jump, _ bool) {
+					if jump {
+						row.ScrollIntoView(ui.ScrollIntoViewOptions{})
+						s.MentionJump = false
+						touch()
+					}
+				})
+			})
 		})
 	})
-	s.MentionJump = false
-	if popup.Valid() {
-		popup.AttachTo(anchor, ui.AnchorTopLeft, ui.AnchorBottomLeft).Width(max(260, anchor.Bounds().W)).Margin(0, 0, 8, 0)
-	}
-	if !open {
-		if _, active := mentionQuery(s.Draft); active {
-			s.MentionDismissed = s.Draft
-		}
-	}
 }
-func (a *preview) inputReferences(c *ui.Context, s *session) {
-	for i, item := range s.FileReferences {
-		ui.Row(c.Key(fmt.Sprintf("reference/%d", i))).Gap(6).MinWidth(0).Children(func() {
-			icon(c, "file")
-			ui.Text(c, portableBase(item.Path)).FontSize(11).MinWidth(0).SingleLine().Tooltip(item.Path)
-			if item.Scope == "knowledge" {
-				a.note(c, "知识库引用")
-			} else {
-				a.note(c, "工作区引用")
-			}
-			iconButton(c, "x", "移除引用："+item.Path).Disabled(s.Sending || a.Live.Loading["queue-add/"+s.RemoteID]).Size(22, 22).OnClick(func() { s.FileReferences = append(s.FileReferences[:i], s.FileReferences[i+1:]...) })
+
+func (a *preview) inputReferences(s *session) {
+	ui.For(indexedItems(live(func() []fileReference { return s.FileReferences })), func(entry indexed[fileReference]) int { return entry.Index }, func(entry indexed[fileReference]) {
+		i, item := entry.Index, entry.Item
+
+		ui.Row().Key(fmt.Sprintf("reference/%d", i)).Style(style.Gap(6), style.MinWidth(0)).Children(func() {
+			icon("file")
+			ui.Text(live(func() string { return portableBase(item.Path) })).Style(style.FontSize(11), style.MinWidth(0), style.SingleLine(true)).Tooltip(live(func() string { return item.Path }))
+			ui.Show(live(func() bool { return item.Scope == "knowledge" }), func() {
+
+				a.note("知识库引用")
+
+			}, func() {
+
+				a.note("工作区引用")
+
+			})
+			iconButton("x", live(func() string { return "移除引用：" + item.Path })).Disabled(live(func() bool { return s.Sending || a.Live.Loading["queue-add/"+s.RemoteID] })).Style(style.Width(22), style.Height(22)).OnClick(tap(func() { s.FileReferences = append(s.FileReferences[:i], s.FileReferences[i+1:]...) }))
 		})
-	}
+
+	})
 }
 func promptInputMap(s *session, attachments []map[string]any) map[string]any {
 	inputs := map[string]any{}

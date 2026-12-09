@@ -1,13 +1,16 @@
 package main
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
-func (a *preview) livePermissionSettings(c *ui.Context) {
+func (a *preview) livePermissionSettings() {
 	l := a.Live
-	m := object(l.Data["permissions"])
-	a.settingsCard(c, "permissions-default-card", func() {
-		a.heading(c, "默认工具权限")
-		a.note(c, "保存到当前运行主机，新会话生效。已有会话保留各自的权限选择。")
+	m := derived(func() map[string]any { return object(l.Data["permissions"]) })
+	a.settingsCard("permissions-default-card", func() {
+		a.heading("默认工具权限")
+		a.note("保存到当前运行主机，新会话生效。已有会话保留各自的权限选择。")
 		for _, row := range []struct{ key, label, description string }{
 			{"default_mode", "桌面 / 网页 / 移动端", "新会话使用此权限，也可在会话中单独切换。"},
 			{"feishu_mode", "飞书", "默认完全权限；选择每次询问后，在机器人私聊卡片中批准或拒绝。"},
@@ -15,33 +18,38 @@ func (a *preview) livePermissionSettings(c *ui.Context) {
 			if a.Settings.Tab == "feishu" && row.key != "feishu_mode" {
 				continue
 			}
-			mode := str(m[row.key])
-			available := mode == "ask" || mode == "full"
-			choice := "尚未读取"
-			if mode == "ask" {
-				choice = "每次询问"
-			}
-			if mode == "full" {
-				choice = "完全权限"
-			}
-			a.preferenceRow(c, row.label, row.description, func() {
-				if a.selectControl(c.Key(row.key), "默认权限："+row.label, &choice, []string{"每次询问", "完全权限"}).Width(180).Disabled(!available || l.Loading["permissions-save"]).Changed() {
-					next := "ask"
-					if choice == "完全权限" {
-						next = "full"
-					}
-					a.savePermissionDefault(row.key, next)
+			remountOn(live(func() string { return str(m.Get()[row.key]) }), func() {
+				mode := str(m.Peek()[row.key])
+				available := mode == "ask" || mode == "full"
+				choice := "尚未读取"
+				if mode == "ask" {
+					choice = "每次询问"
+				} else if mode == "full" {
+					choice = "完全权限"
 				}
+				a.preferenceRow(row.label, row.description, func() {
+					a.selectControl("默认权限："+row.label, &choice, []string{"每次询问", "完全权限"}).Style(s.Width(180)).Disabled(live(func() bool { return !available || l.Loading["permissions-save"] })).OnChange(tap(func() {
+						next := "ask"
+						if choice == "完全权限" {
+							next = "full"
+						}
+						a.savePermissionDefault(row.key, next)
+						// Keep showing the last confirmed value until the host replies.
+						if mode == "full" {
+							choice = "完全权限"
+						} else {
+							choice = "每次询问"
+						}
+					}))
+				})
 			})
 		}
-		a.note(c, "完全权限自动批准普通工具操作；MCP 信任、工作区路径限制与必须回答的问题仍单独生效。")
-		if str(m["default_mode"]) == "" {
-			a.note(c, "无法读取默认权限，请连接支持此设置的运行主机。")
-		}
-		if message := l.ResourceErrors["permissions-save"]; message != "" {
-			a.note(c, message)
-		}
-		a.action(c, "刷新默认权限").AlignSelf(ui.Start).Disabled(l.Loading["permissions-save"]).OnClick(func() { a.resource("permissions", "/settings/permissions") })
+		a.note("完全权限自动批准普通工具操作；MCP 信任、工作区路径限制与必须回答的问题仍单独生效。")
+		ui.Show(live(func() bool { return str(m.Get()["default_mode"]) == "" }), func() {
+			a.note("无法读取默认权限，请连接支持此设置的运行主机。")
+		})
+		a.note(live(func() string { return l.ResourceErrors["permissions-save"] }))
+		a.action("刷新默认权限").Style(s.AlignSelf(s.Start)).Disabled(live(func() bool { return l.Loading["permissions-save"] })).OnClick(tap(func() { a.resource("permissions", "/settings/permissions") }))
 	})
 }
 

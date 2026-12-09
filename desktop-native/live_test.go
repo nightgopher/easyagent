@@ -49,7 +49,9 @@ func waitNative(t *testing.T, a *preview, condition func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(12 * time.Second)
 	for time.Now().Before(deadline) {
-		a.liveTick()
+		if a.liveTick() {
+			touch()
+		}
 		if condition() {
 			return
 		}
@@ -190,7 +192,7 @@ func TestNativeLiveSettingsLayouts(t *testing.T) {
 			a.current().Draft = "保留真实草稿"
 			a.Live.Data["computer"] = map[string]any{"enabled": false, "provider": "macos:cua", "available": true, "granted": false, "approval_policy": "ask", "missing": []any{"屏幕录制", "辅助功能"}, "approved_apps": []any{}}
 			a.openSettings(page.ID)
-			tt := ui.NewTester(a.View, size.w, size.h)
+			tt := ui.NewTester(a.View, float32(size.w), float32(size.h))
 			if !tt.HasText(page.Label) {
 				t.Fatalf("missing %s", page.ID)
 			}
@@ -727,7 +729,9 @@ func TestNativeOldInfoCannotUndoModelOrPermissionChange(t *testing.T) {
 			case <-time.After(2 * time.Second):
 				t.Fatal("missing old info result")
 			}
-			a.liveTick()
+			if a.liveTick() {
+				touch()
+			}
 			if s.Model != "new" || s.AccessMode != "full" {
 				t.Fatal("old /info undid a committed session setting")
 			}

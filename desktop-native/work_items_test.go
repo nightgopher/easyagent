@@ -27,7 +27,7 @@ func TestWorkInboxLayoutsAndReturnPreserveDraft(t *testing.T) {
 					{ID: "one", SessionID: "layout", Title: "准备团队演示材料", State: "waiting_review", Attention: "waiting_review", Summary: "演示文稿已生成，讲解顺序和示例已核对。请查看最终版本。", Workspace: "/demo/easyagent", Artifacts: []nativeWorkArtifact{{Title: "演示文稿", Kind: "file", Value: "output/团队演示.pdf"}}, Version: 1},
 					{ID: "two", Title: "整理客户反馈", State: "waiting_answer", Attention: "waiting_answer", Question: "本周报告需要覆盖全部客户，还是仅试点客户？", Workspace: "/demo/reports", Version: 2},
 				}}
-				tt := ui.NewTester(a.View, width, 820)
+				tt := ui.NewTester(a.View, float32(width), 820)
 				for _, label := range []string{"搜索任务", "回到会话：准备团队演示材料", "标记完成：准备团队演示材料", "复制成果：演示文稿"} {
 					box, ok := tt.Find(label)
 					if !ok || box.W > 190 || box.X+box.W > float32(width) {
@@ -43,6 +43,30 @@ func TestWorkInboxLayoutsAndReturnPreserveDraft(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestWorkPageUpdatesAfterBackgroundRefresh(t *testing.T) {
+	a := alignmentPreview(t)
+	a.Live.Connected = true
+	a.Live.Work = nativeWorkState{Open: true, View: "all", NextPoll: time.Now().Add(time.Hour)}
+	a.Live.Data["work"] = nativeWorkPage{Items: []nativeWorkItem{{ID: "one", Title: "旧任务", State: "active"}}}
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText("旧任务") {
+		t.Fatal("initial work item not shown")
+	}
+	a.Live.Data["work"] = nativeWorkPage{Items: []nativeWorkItem{{ID: "one", Title: "更新后的任务", State: "completed"}}, HasMore: true}
+	touch()
+	tt.Frame()
+	if tt.HasText("旧任务") || !tt.HasText("更新后的任务") {
+		t.Fatal("background refresh did not replace the displayed task")
+	}
+	if _, ok := tt.Find("重新跟进：更新后的任务"); !ok {
+		t.Fatal("updated task action not shown")
+	}
+	if _, ok := tt.Find("下一页任务"); !ok {
+		t.Fatal("updated pagination not shown")
 	}
 }
 
@@ -139,7 +163,9 @@ func TestWorkReadsCancelWhenPageCloses(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("work request was not cancelled")
 	}
-	a.liveTick()
+	if a.liveTick() {
+		touch()
+	}
 	if a.Live.ResourceErrors["work"] != "" {
 		t.Fatal("intentional cancellation surfaced as error")
 	}

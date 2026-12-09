@@ -14,7 +14,7 @@ func TestLargeMarkdownUsesVirtualSource(t *testing.T) {
 			a.Workbench = true
 			text := "| 项目 | 描述 |\n|---|---|\n" + strings.Repeat("| 条目 | 中文排版 😀 abc |\n", 5000) + "最后一行完整保留"
 			a.current().Messages = []*message{{Text: text}}
-			tt := ui.NewTester(a.View, width, 640)
+			tt := ui.NewTester(a.View, float32(width), 640)
 			tt.SetLocale("zh-Hans")
 			if _, ok := tt.Find("大文本源码"); !ok {
 				t.Fatal("large table entered unbounded rich layout")

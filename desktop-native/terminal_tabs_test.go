@@ -59,7 +59,9 @@ func TestTerminalTabsCoexistAcrossSessions(t *testing.T) {
 	}
 
 	a.Active = 2 // switch session
-	a.liveTick()
+	if a.liveTick() {
+		touch()
+	}
 	if len(w.Terminals) != 2 || w.Terminals[0].view == nil {
 		t.Fatal("switching sessions closed a shell")
 	}
@@ -77,7 +79,9 @@ func TestTerminalTabsCoexistAcrossSessions(t *testing.T) {
 	}
 
 	a.Live.Config.ActiveHost = "elsewhere"
-	a.liveTick()
+	if a.liveTick() {
+		touch()
+	}
 	waitNative(t, a, func() bool { return open.Load() == 0 })
 	if len(w.Terminals) != 0 || w.TerminalOpen {
 		t.Fatal("shells of another host kept running")

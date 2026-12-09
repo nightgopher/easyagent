@@ -53,7 +53,7 @@ func TestNativeCoreRemoteHelloDelivery(t *testing.T) {
 		return nil
 	}
 	liveCard := card()
-	tt := ui.NewTester(func(c *ui.Context) { a.conversationMessage(c, s, 0, liveCard, false) }, 600, 320)
+	tt := ui.NewTester(func() { a.conversationMessage(s, 0, liveCard, func() bool { return false }) }, 600, 320)
 	tt.Frame()
 	if err := tt.Click("预览文本"); err != nil {
 		t.Fatal(err)

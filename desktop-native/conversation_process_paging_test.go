@@ -18,7 +18,7 @@ func longProcessFixture() (*preview, *session, processRange) {
 }
 func TestLongProcessBuildsRecentStepsAndLoadsOlder(t *testing.T) {
 	a, s, p := longProcessFixture()
-	tt := ui.NewTester(func(c *ui.Context) { a.processMessages(c, s, p, -1) }, 800, 800)
+	tt := ui.NewTester(func() { a.processMessages(s, p, -1) }, 800, 800)
 	if !tt.HasText("call-199") || tt.HasText("call-174") {
 		t.Fatal("initial window is not limited to the latest steps")
 	}
@@ -32,7 +32,7 @@ func TestLongProcessBuildsRecentStepsAndLoadsOlder(t *testing.T) {
 }
 func TestLongProcessSearchRevealsOldMatchWithoutBuildingMiddle(t *testing.T) {
 	a, s, p := longProcessFixture()
-	tt := ui.NewTester(func(c *ui.Context) { a.processMessages(c, s, p, 10) }, 800, 800)
+	tt := ui.NewTester(func() { a.processMessages(s, p, 10) }, 800, 800)
 	if !tt.HasText("call-010") || !tt.HasText("call-199") || tt.HasText("call-100") {
 		t.Fatal("search did not keep the selected step and recent window bounded")
 	}
@@ -46,12 +46,13 @@ func BenchmarkLongProcessRender(b *testing.B) {
 		}
 		b.Run(name, func(b *testing.B) {
 			a, s, p := longProcessFixture()
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
 				if bounded {
-					a.processMessages(c, s, p, -1)
+					a.processMessages(s, p, -1)
 				} else {
 					for i := range s.Messages {
-						a.conversationRow(c.Key(i), s, i, -1)
+						// TODO(mygo 1.0): conversationRow no longer takes a context: give the key to the element it makes with .Key
+						a.conversationRow(s, i, -1)
 					}
 				}
 			}, 800, 800)

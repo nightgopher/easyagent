@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -55,25 +56,20 @@ func completedSpeechText(s *session, wasRunning bool, runID string) string {
 	return ""
 }
 
-func (a *preview) autoSpeechButton(c *ui.Context) {
-	if !platformSpeechAvailable() || a.Live == nil {
-		return
-	}
-	enabled := a.Settings.Preferences.SpeechAuto
-	label, glyph := "开启自动朗读", "volume-off"
-	if enabled {
-		label, glyph = "关闭自动朗读", "volume-on"
-	}
-	button := iconButton(c, glyph, label)
-	if enabled {
-		button.TextColor(c.Theme().Accent)
-	}
-	button.OnClick(func() {
-		a.Settings.Preferences.SpeechAuto = !enabled
-		a.Settings.savePreferences()
-		if enabled {
-			a.stopSpeech()
-		}
+func (a *preview) autoSpeechButton() {
+	ui.Show(live(func() bool { return platformSpeechAvailable() && a.Live != nil }), func() {
+		toggle := tap(func() {
+			a.Settings.Preferences.SpeechAuto = !a.Settings.Preferences.SpeechAuto
+			a.Settings.savePreferences()
+			if !a.Settings.Preferences.SpeechAuto {
+				a.stopSpeech()
+			}
+		})
+		ui.Show(live(func() bool { return a.Settings.Preferences.SpeechAuto }), func() {
+			iconButton("volume-on", "关闭自动朗读").Style(style.TextColor(style.Palette.Accent)).OnClick(toggle)
+		}, func() {
+			iconButton("volume-off", "开启自动朗读").OnClick(toggle)
+		})
 	})
 }
 func (a *preview) playSpeech(text string) {
@@ -162,35 +158,35 @@ func siliconSpeechSettings(prefs localPreferences) (string, string) {
 	}
 	return model, voice
 }
-func (a *preview) speechButton(c *ui.Context, text, label string) {
-	if !platformSpeechAvailable() || a.Live == nil {
-		return
-	}
-	iconName := "play"
-	if a.Live.SpeechPlaying || a.Live.Loading["speech"] {
-		iconName = "stop"
-		label = "停止朗读"
-	}
-	iconButton(c, iconName, label).Disabled(strings.TrimSpace(text) == "" && !a.Live.SpeechPlaying && !a.Live.Loading["speech"]).OnClick(func() { a.playSpeech(text) })
-}
-func (a *preview) speechSettings(c *ui.Context) {
-	a.settingsCard(c, "speech-settings-card", func() {
-		a.heading(c, "语音朗读")
-		if !platformSpeechAvailable() {
-			a.note(c, "当前设备暂不支持朗读。")
-			return
-		}
-		a.speechSettingsBody(c)
+func (a *preview) speechButton(text any, label string) {
+	ui.Show(live(func() bool { return platformSpeechAvailable() && a.Live != nil }), func() {
+		ui.Show(live(func() bool { return a.Live.SpeechPlaying || a.Live.Loading["speech"] }), func() {
+			iconButton("stop", "停止朗读").OnClick(tap(a.stopSpeech))
+		}, func() {
+			iconButton("play", label).Disabled(live(func() bool {
+				return strings.TrimSpace(textOf(text)) == ""
+			})).OnClick(tap(func() { a.playSpeech(textOf(text)) }))
+		})
 	})
 }
-func (a *preview) speechTestAction(c *ui.Context) {
-	if a.Live != nil && (a.Live.SpeechPlaying || a.Live.Loading["speech"]) {
-		a.action(c, "停止朗读").OnClick(a.stopSpeech)
-		return
-	}
-	a.action(c, "试听声音").OnClick(func() { a.playSpeech("你好，我是 EasyAgent。今天想一起完成什么？") })
+func (a *preview) speechSettings() {
+	a.settingsCard("speech-settings-card", func() {
+		a.heading("语音朗读")
+		if !platformSpeechAvailable() {
+			a.note("当前设备暂不支持朗读。")
+			return
+		}
+		a.speechSettingsBody()
+	})
 }
-func (a *preview) speechSettingsBody(c *ui.Context) {
+func (a *preview) speechTestAction() {
+	ui.Show(live(func() bool { return a.Live != nil && (a.Live.SpeechPlaying || a.Live.Loading["speech"]) }), func() {
+		a.action("停止朗读").OnClick(tap(a.stopSpeech))
+	}, func() {
+		a.action("试听声音").OnClick(tap(func() { a.playSpeech("你好，我是 EasyAgent。今天想一起完成什么？") }))
+	})
+}
+func (a *preview) speechSettingsBody() {
 	s := &a.Settings
 	provider := s.Preferences.SpeechProvider
 	choices := []string{"Edge 在线", "系统语音", "自定义语音模型", "硅基流动"}
@@ -202,9 +198,20 @@ func (a *preview) speechSettingsBody(c *ui.Context) {
 	} else if provider == "siliconflow" {
 		selected = choices[3]
 	}
-	if a.selectControl(c, "朗读服务", &selected, choices).Width(260).Changed() {
+	// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+	a.selectControl("朗读服务", &selected, choices).Style(style.Width(260)).OnChange(tap(func() {
 		if strings.TrimSpace(s.SpeechAPIKey) != "" {
 			s.Error = "请先保存或清空当前输入的语音密钥，再切换服务。"
+			switch s.Preferences.SpeechProvider {
+			case "system":
+				selected = choices[1]
+			case "custom":
+				selected = choices[2]
+			case "siliconflow":
+				selected = choices[3]
+			default:
+				selected = choices[0]
+			}
 			return
 		}
 		if selected == choices[1] {
@@ -217,110 +224,113 @@ func (a *preview) speechSettingsBody(c *ui.Context) {
 			s.Preferences.SpeechProvider = "edge"
 		}
 		s.savePreferences()
-	}
-	if s.Preferences.SpeechProvider == "system" {
-		a.note(c, "使用当前设备的系统语音引擎；声音与语言由系统设置管理。")
-		ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-			a.speechTestAction(c)
-		})
-	} else if s.Preferences.SpeechProvider == "siliconflow" {
-		a.note(c, "使用硅基流动语音接口；文字将发送到硅基流动，费用以账号及所选模型为准。")
-		a.input(c, "语音模型", &s.Preferences.SiliconSpeechModel, siliconSpeechDefaultModel, false)
-		a.input(c, "语音音色", &s.Preferences.SiliconSpeechVoice, siliconSpeechDefaultVoice, false)
-		a.input(c, "API 密钥", &s.SpeechAPIKey, "留空保留已保存的密钥", true)
-		ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-			a.primary(c, "保存语音配置").Disabled(a.Live == nil || a.Live.Loading["speech-config"]).OnClick(func() {
-				key := strings.TrimSpace(s.SpeechAPIKey)
-				if key == "" {
-					s.savePreferences()
-					return
-				}
-				a.run("speech-config", func(context.Context, *backendClient) (any, error) {
-					return nil, a.Live.Secrets.Set(siliconSpeechCredential, key)
-				}, func(any) {
-					s.SpeechAPIKey = ""
-					s.Preferences.SiliconSpeechHasKey = true
-					s.savePreferences()
+	}))
+	remountOn(live(func() string { return s.Preferences.SpeechProvider }), func() {
+		if s.Preferences.SpeechProvider == "system" {
+			a.note("使用当前设备的系统语音引擎；声音与语言由系统设置管理。")
+			ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+				a.speechTestAction()
+			})
+		} else if s.Preferences.SpeechProvider == "siliconflow" {
+			a.note("使用硅基流动语音接口；文字将发送到硅基流动，费用以账号及所选模型为准。")
+			a.input("语音模型", &s.Preferences.SiliconSpeechModel, siliconSpeechDefaultModel, false)
+			a.input("语音音色", &s.Preferences.SiliconSpeechVoice, siliconSpeechDefaultVoice, false)
+			a.input("API 密钥", &s.SpeechAPIKey, "留空保留已保存的密钥", true)
+			ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+				a.primary("保存语音配置").Disabled(live(func() bool { return a.Live == nil || a.Live.Loading["speech-config"] })).OnClick(tap(func() {
+					key := strings.TrimSpace(s.SpeechAPIKey)
+					if key == "" {
+						s.savePreferences()
+						return
+					}
+					a.run("speech-config", func(context.Context, *backendClient) (any, error) {
+						return nil, a.Live.Secrets.Set(siliconSpeechCredential, key)
+					}, func(any) {
+						s.SpeechAPIKey = ""
+						s.Preferences.SiliconSpeechHasKey = true
+						s.savePreferences()
+					})
+				}))
+				a.speechTestAction()
+				ui.Show(live(func() bool { return s.Preferences.SiliconSpeechHasKey }), func() {
+					a.action("移除语音密钥").Disabled(live(func() bool { return a.Live == nil || a.Live.Loading["speech-config"] })).OnClick(tap(func() {
+						a.run("speech-config", func(context.Context, *backendClient) (any, error) {
+							return nil, a.Live.Secrets.Delete(siliconSpeechCredential)
+						}, func(any) { s.Preferences.SiliconSpeechHasKey = false; s.savePreferences() })
+					}))
 				})
 			})
-			a.speechTestAction(c)
-			if s.Preferences.SiliconSpeechHasKey {
-				a.action(c, "移除语音密钥").Disabled(a.Live == nil || a.Live.Loading["speech-config"]).OnClick(func() {
+		} else if s.Preferences.SpeechProvider == "custom" {
+			a.note("使用 OpenAI 兼容的语音接口，朗读文字会发送到你配置的服务。")
+			a.input("语音接口地址", &s.Preferences.SpeechEndpoint, "https://服务地址/v1/audio/speech", false)
+			a.input("语音模型", &s.Preferences.SpeechModel, "例如 tts-1", false)
+			a.input("语音音色", &s.Preferences.SpeechCustomVoice, "例如 alloy", false)
+			a.input("API 密钥", &s.SpeechAPIKey, "留空保留已保存的密钥", true)
+			ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+				a.primary("保存语音配置").Disabled(live(func() bool { return a.Live == nil || a.Live.Loading["speech-config"] })).OnClick(tap(func() {
+					key := strings.TrimSpace(s.SpeechAPIKey)
+					if key == "" {
+						s.savePreferences()
+						return
+					}
 					a.run("speech-config", func(context.Context, *backendClient) (any, error) {
-						return nil, a.Live.Secrets.Delete(siliconSpeechCredential)
-					}, func(any) { s.Preferences.SiliconSpeechHasKey = false; s.savePreferences() })
-				})
-			}
-		})
-	} else if s.Preferences.SpeechProvider == "custom" {
-		a.note(c, "使用 OpenAI 兼容的语音接口，朗读文字会发送到你配置的服务。")
-		a.input(c, "语音接口地址", &s.Preferences.SpeechEndpoint, "https://服务地址/v1/audio/speech", false)
-		a.input(c, "语音模型", &s.Preferences.SpeechModel, "例如 tts-1", false)
-		a.input(c, "语音音色", &s.Preferences.SpeechCustomVoice, "例如 alloy", false)
-		a.input(c, "API 密钥", &s.SpeechAPIKey, "留空保留已保存的密钥", true)
-		ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-			a.primary(c, "保存语音配置").Disabled(a.Live == nil || a.Live.Loading["speech-config"]).OnClick(func() {
-				key := strings.TrimSpace(s.SpeechAPIKey)
-				if key == "" {
-					s.savePreferences()
-					return
-				}
-				a.run("speech-config", func(context.Context, *backendClient) (any, error) {
-					return nil, a.Live.Secrets.Set(speechCredential, key)
-				}, func(any) {
-					s.SpeechAPIKey = ""
-					s.Preferences.SpeechHasKey = true
-					s.savePreferences()
+						return nil, a.Live.Secrets.Set(speechCredential, key)
+					}, func(any) {
+						s.SpeechAPIKey = ""
+						s.Preferences.SpeechHasKey = true
+						s.savePreferences()
+					})
+				}))
+				a.speechTestAction()
+				ui.Show(live(func() bool { return s.Preferences.SpeechHasKey }), func() {
+					a.action("移除语音密钥").Disabled(live(func() bool { return a.Live == nil || a.Live.Loading["speech-config"] })).OnClick(tap(func() {
+						a.run("speech-config", func(context.Context, *backendClient) (any, error) {
+							return nil, a.Live.Secrets.Delete(speechCredential)
+						}, func(any) { s.Preferences.SpeechHasKey = false; s.savePreferences() })
+					}))
 				})
 			})
-			a.speechTestAction(c)
-			if s.Preferences.SpeechHasKey {
-				a.action(c, "移除语音密钥").Disabled(a.Live == nil || a.Live.Loading["speech-config"]).OnClick(func() {
-					a.run("speech-config", func(context.Context, *backendClient) (any, error) {
-						return nil, a.Live.Secrets.Delete(speechCredential)
-					}, func(any) { s.Preferences.SpeechHasKey = false; s.savePreferences() })
-				})
+		} else {
+			a.note("使用 Edge 在线自然语音，朗读时文字会发送到微软；需要网络连接。")
+			if s.Preferences.SpeechVoice == "" {
+				s.Preferences.SpeechVoice = "zh-CN-XiaoxiaoNeural"
 			}
-		})
-	} else {
-		a.note(c, "使用 Edge 在线自然语音，朗读时文字会发送到微软；需要网络连接。")
-		if s.Preferences.SpeechVoice == "" {
-			s.Preferences.SpeechVoice = "zh-CN-XiaoxiaoNeural"
-		}
-		voices := []struct{ ID, Name string }{{"zh-CN-XiaoxiaoNeural", "小晓 · 女声"}, {"zh-CN-XiaoyiNeural", "晓伊 · 女声"}, {"zh-CN-YunxiNeural", "云希 · 男声"}, {"zh-CN-YunyangNeural", "云扬 · 男声"}}
-		labels := make([]string, 0, len(voices)+1)
-		selected := s.Preferences.SpeechVoice
-		for _, v := range voices {
-			labels = append(labels, v.Name)
-			if v.ID == s.Preferences.SpeechVoice {
-				selected = v.Name
-			}
-		}
-		if selected == s.Preferences.SpeechVoice {
-			labels = append(labels, selected)
-		}
-		if a.selectControl(c, "音色", &selected, labels).Width(260).Changed() {
+			voices := []struct{ ID, Name string }{{"zh-CN-XiaoxiaoNeural", "小晓 · 女声"}, {"zh-CN-XiaoyiNeural", "晓伊 · 女声"}, {"zh-CN-YunxiNeural", "云希 · 男声"}, {"zh-CN-YunyangNeural", "云扬 · 男声"}}
+			labels := make([]string, 0, len(voices)+1)
+			selected := s.Preferences.SpeechVoice
 			for _, v := range voices {
-				if v.Name == selected {
-					s.Preferences.SpeechVoice = v.ID
-					break
+				labels = append(labels, v.Name)
+				if v.ID == s.Preferences.SpeechVoice {
+					selected = v.Name
 				}
 			}
-			s.savePreferences()
-		}
-		a.input(c, "Edge 音色 ID", &s.Preferences.SpeechVoice, "例如 zh-CN-XiaoxiaoNeural", false)
-		ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-			a.primary(c, "保存音色 ID").OnClick(func() {
-				if !edgeVoiceID.MatchString(s.Preferences.SpeechVoice) {
-					s.Error = "音色 ID 仅能包含字母、数字和连字符"
-					return
+			if selected == s.Preferences.SpeechVoice {
+				labels = append(labels, selected)
+			}
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			a.selectControl("音色", &selected, labels).Style(style.Width(260)).OnChange(tap(func() {
+				for _, v := range voices {
+					if v.Name == selected {
+						s.Preferences.SpeechVoice = v.ID
+						break
+					}
 				}
 				s.savePreferences()
+			}))
+			a.input("Edge 音色 ID", &s.Preferences.SpeechVoice, "例如 zh-CN-XiaoxiaoNeural", false)
+			ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+				a.primary("保存音色 ID").OnClick(tap(func() {
+					if !edgeVoiceID.MatchString(s.Preferences.SpeechVoice) {
+						s.Error = "音色 ID 仅能包含字母、数字和连字符"
+						return
+					}
+					s.savePreferences()
+				}))
+				a.speechTestAction()
 			})
-			a.speechTestAction(c)
-		})
-	}
-	if a.Live != nil && strings.HasPrefix(a.Live.Error, "朗读失败：") {
-		ui.Text(c, a.Live.Error).TextColor(c.Theme().Danger).Role(ui.RoleStatus)
-	}
+		}
+	})
+	ui.Show(live(func() bool { return a.Live != nil && strings.HasPrefix(a.Live.Error, "朗读失败：") }), func() {
+		ui.Text(live(func() string { return a.Live.Error })).Style(style.TextColor(style.Palette.Danger)).Role(ui.RoleStatus)
+	})
 }

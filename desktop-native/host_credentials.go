@@ -205,6 +205,7 @@ func (a *preview) repairLiveCredential() {
 	host := l.Config.Hosts[a.Settings.Host]
 	a.openSettings("connections")
 	a.Settings.hostForm = hostForm{EditHost: host.ID, HostName: host.Name, HostURL: host.URL, RepairCredential: true}
-	a.Settings.Heading.CancelFocus()
-	a.Settings.HostTokenField.Focus()
+	if a.Settings.HostTokenField.Valid() {
+		a.Settings.HostTokenField.Focus()
+	}
 }
