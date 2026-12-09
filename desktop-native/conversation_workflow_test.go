@@ -24,6 +24,45 @@ func workflowFixtureData(t *testing.T) map[string]any {
 	}
 	return data
 }
+func TestWorkflowCardUpdatesAfterCacheChanges(t *testing.T) {
+	a := alignmentPreview(t)
+	s := a.current()
+	s.RemoteID = "layout"
+	id := "dw-0123456789abcdef01234567"
+	m := &message{Kind: "tool", Tool: "create_workflow", Status: "执行中", Details: map[string]any{"workflow_run_id": id}}
+	tt := ui.NewTester(func() { a.conversationWorkflow(s, m) }, 700, 800)
+	if !tt.HasText("正在准备运行，等待工作流状态…") {
+		t.Fatal("missing pending card")
+	}
+	a.Live.ResourceErrors["workflow-card/"+id] = "网络故障"
+	touch()
+	tt.Frame()
+	if !tt.HasText("暂时无法读取工作流状态：网络故障") {
+		t.Fatal("missing cache error")
+	}
+	delete(a.Live.ResourceErrors, "workflow-card/"+id)
+	run := workflowFixtureData(t)
+	a.Live.Data["workflow-card/"+id] = run
+	touch()
+	tt.Frame()
+	if !tt.HasText("收集信息") || !tt.HasText("取消运行") {
+		t.Fatal("cached graph not displayed")
+	}
+	run["status"] = "completed"
+	run["result"] = "更新后的产物"
+	touch()
+	tt.Frame()
+	if !tt.HasText("更新后的产物") || tt.HasText("取消运行") {
+		t.Fatal("completed card did not update")
+	}
+	run["parent_session_id"] = "other-session"
+	touch()
+	tt.Frame()
+	if tt.HasText("更新后的产物") || tt.HasText("侧栏详情") {
+		t.Fatal("unverified run exposed")
+	}
+}
+
 func TestWorkflowProjectionUsesActualGraphAndActors(t *testing.T) {
 	data := workflowFixtureData(t)
 	stages, edges := projectWorkflow(data)
@@ -55,7 +94,7 @@ func TestWorkflowCardRemainsVisibleAfterTurnAndOnNarrowWindow(t *testing.T) {
 		s.Running = false
 		s.Messages = []*message{{User: true, Text: "帮我分析"}, {Kind: "thought", Tool: "思考", Text: "先分析"}, {Kind: "tool", Tool: "create_workflow", Status: "完成", Details: map[string]any{"workflow_run_id": "dw-0123456789abcdef01234567"}}, {Text: "分析完成"}}
 		a.Live.Data["workflow-card/dw-0123456789abcdef01234567"] = workflowFixtureData(t)
-		tt := ui.NewTester(a.View, size.w, size.h)
+		tt := ui.NewTester(a.View, float32(size.w), float32(size.h))
 		for _, text := range []string{"分析发布问题", "收集信息", "交叉验证", "调研员", "审查员"} {
 			if !tt.HasText(text) {
 				t.Fatalf("%dx%d missing %q", size.w, size.h, text)

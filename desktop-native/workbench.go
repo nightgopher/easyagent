@@ -16,18 +16,20 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/gorilla/websocket"
 )
 
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 type nativeFile struct {
 	RestoredPreview                            *bool
 	Kind, Error                                string
 	Loading, Editing                           bool
 	Data                                       []byte
 	SVG                                        *ui.SVG
-	Scroll                                     ui.ScrollState
+	Scroll                                     scrollState
 	Markdown                                   markdownDocument
 	PDFPage, PDFCount                          int
 	Zoom                                       float32
@@ -36,13 +38,13 @@ type nativeFile struct {
 	Preview                                    bool
 	Image                                      *ui.Bitmap
 }
+
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 type nativeWorkbench struct {
 	Capture                                                                          captureWorkbench
 	KBCloud                                                                          kbTagCloud
 	KBPaneWidth                                                                      float32
 	KBActiveTag                                                                      string
-	KBList                                                                           ui.ListState
-	KBTags                                                                           ui.ListState
 	KBSearchAt                                                                       time.Time
 	SavedFiles                                                                       map[string]fileWorkspace
 	RestoredFiles                                                                    map[string]bool
@@ -172,33 +174,42 @@ var workbenchTabs = []struct{ id, label, icon string }{
 	{"inbox", "收件箱", "file"}, {"artifact", "成果草稿", "file"}, {"review", "审查", "git-branch"}, {"files", "文件", "folder"}, {"workflow", "工作流", "activity"}, {"plan", "计划", "file"}, {"tasks", "任务", "check"}, {"background", "后台", "terminal"}, {"kb", "知识库", "book"}, {"profile", "记忆", "user"}, {"skills", "技能", "code"}, {"context", "上下文", "activity"}, {"tools", "工具", "wrench"},
 }
 
-func (a *preview) liveWorkbench(c *ui.Context) {
+func (a *preview) liveWorkbench() {
+	c := ui.Current()
 	a.bindWorkbench()
 	l := a.Live
 	w := &l.Workbench
-	title := "工作台"
-	for _, tab := range workbenchTabs {
-		if tab.id == w.Tab {
-			title = tab.label
+	title := derived(func() string {
+		title := "工作台"
+		for _, tab := range workbenchTabs {
+			if tab.id == w.Tab {
+				title = tab.label
+			}
 		}
-	}
-	width, _ := c.Size()
-	maxWidth := width - 320
-	if a.Sidebar && width >= 1100 {
-		maxWidth -= 260
-	}
-	maxWidth = min(900, maxWidth)
-	paneWidth := a.Settings.Preferences.WorkbenchWidth
-	if paneWidth < 340 {
-		paneWidth = 440
-	}
-	paneWidth = max(340, min(paneWidth, maxWidth))
-	ui.Row(c).Width(paneWidth).MinWidth(0).AlignItems(ui.Stretch).Background(c.Theme().Background).BorderWidth(0, 0, 0, 1).BorderColor(c.Theme().Border).Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			ui.Row(c).Height(44).Padding(0, 12).Gap(8).AlignItems(ui.Center).Children(func() {
-				a.text(c, title).FontSize(13).FontWeight(500)
-				ui.Spacer(c)
-				iconButton(c, "refresh", "刷新工作台").OnClick(func() {
+		return title
+	})
+	size := c.Size()
+	maxWidth := live(func() float32 {
+		width := size.Get().Width - 320
+		if a.Sidebar && size.Get().Width >= 1100 {
+			width -= 260
+		}
+		return min(900, width)
+	})
+	paneWidth := derived(func() float32 {
+		paneWidth := a.Settings.Preferences.WorkbenchWidth
+		if paneWidth < 340 {
+			paneWidth = 440
+		}
+		paneWidth = max(340, min(paneWidth, maxWidth()))
+		return paneWidth
+	})
+	ui.Row().Style(style.Width(paneWidth.Get), style.MinWidth(0), style.Align(style.Stretch), style.Background(style.Palette.Background), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 0, 1)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+			ui.Row().Style(style.Height(44), style.Padding(0, 12), style.Gap(8), style.Align(style.Center)).Children(func() {
+				a.text(title.Get).Style(style.FontSize(13), style.FontWeight(500))
+				ui.Spacer()
+				iconButton("refresh", "刷新工作台").OnClick(tap(func() {
 					if l != nil && l.Workbench.Tab == "kb" {
 						delete(l.Data, "kb-stats")
 						delete(l.Data, "kb-categories")
@@ -206,110 +217,157 @@ func (a *preview) liveWorkbench(c *ui.Context) {
 						delete(l.Data, "kb-health")
 					}
 					a.refreshWorkbench()
-				})
-				iconButton(c, "x", "关闭工作台").OnClick(func() { a.Workbench = false })
+				}))
+				iconButton("x", "关闭工作台").OnClick(tap(func() { a.Workbench = false }))
 			})
-			switch w.Tab {
-			case "inbox":
-				a.inboxWorkbench(c)
-			case "artifact":
-				a.artifactWorkbench(c)
-			case "files":
-				a.filesWorkbench(c)
-			case "review":
-				a.reviewWorkbench(c, paneWidth-45) // content excludes the tab rail and border
-			case "tasks", "plan":
-				a.tasksWorkbench(c)
-			case "background":
-				a.backgroundWorkbench(c)
-			case "workflow":
-				a.workflowWorkbench(c)
-			case "context":
-				a.contextWorkbench(c)
-			case "tools":
-				ui.Scroll(c).Grow(1).MinHeight(0).Padding(12).Children(func() { ui.Text(c, pretty(l.Data[w.Tab])).Font("monospace").FontSize(11).LineHeight(1.5).Selectable() })
-			case "skills":
-				a.skillsWorkbench(c)
-			case "profile":
-				a.profileWorkbench(c)
-			case "kb":
-				w.KBPaneWidth = paneWidth - 45
-				a.kbWorkbench(c)
+			type contentKey struct {
+				tab             string
+				session         int
+				host, workspace string
 			}
-		})
-		ui.Column(c).Width(44).Padding(6, 4).Gap(2).BorderWidth(0, 0, 0, 1).BorderColor(c.Theme().Border).Children(func() {
-			for _, tab := range workbenchTabs[:9] {
-				button := iconButton(c.Key(tab.id), tab.icon, tab.label).Size(36, 34).OnClick(func() { a.openResource(tab.id) })
-				if w.Tab == tab.id {
-					button.TextColor(c.Theme().Accent).Background(c.Theme().SurfaceHover)
+			remountOn(live(func() contentKey {
+				current := a.current()
+				return contentKey{w.Tab, current.ID, l.Config.ActiveHost, current.Workspace}
+			}), func() {
+				current := a.current()
+				scope := l.Config.ActiveHost + "\x00" + current.RemoteID + "\x00" + current.Workspace
+				if w.Scope != scope {
+					a.refreshWorkbench()
 				}
-			}
+				switch w.Tab {
+				case "inbox":
+					a.inboxWorkbench()
+				case "artifact":
+					a.artifactWorkbench()
+				case "files":
+					a.filesWorkbench()
+				case "review":
+					a.reviewWorkbench(paneWidth.Peek() - 45) // content excludes the tab rail and border
+				case "tasks", "plan":
+					a.tasksWorkbench()
+				case "background":
+					a.backgroundWorkbench()
+				case "workflow":
+					a.workflowWorkbench()
+				case "context":
+					a.contextWorkbench()
+				case "tools":
+					ui.ScrollView().Style(style.Grow(1), style.MinHeight(0), style.Padding(12)).Children(func() {
+						ui.Text(live(func() string { return pretty(l.Data[w.Tab]) })).Style(style.Font("monospace"), style.FontSize(11), style.LineHeight(1.5)).Selectable()
+					})
+				case "skills":
+					a.skillsWorkbench()
+				case "profile":
+					a.profileWorkbench()
+				case "kb":
+					ui.Watch(paneWidth.Get, func(width, _ float32) {
+						if w.KBPaneWidth != width-45 {
+							w.KBPaneWidth = width - 45
+							touch()
+						}
+					})
+					a.kbWorkbench()
+				}
+			})
 		})
-		a.resizeEdge(c, "调整工作台宽度", false, paneWidth, 340, maxWidth, func(value float32) { a.Settings.Preferences.WorkbenchWidth = value; a.Settings.savePreferences() })
+		ui.Column().Style(style.Width(44), style.Padding(6, 4), style.Gap(2), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 0, 1)).Children(func() {
+			ui.For(indexedItems(live(func() []struct {
+				id    string
+				label string
+				icon  string
+			} {
+				return workbenchTabs[:9]
+			})), func(entry indexed[struct {
+				id    string
+				label string
+				icon  string
+			}]) int {
+				return entry.Index
+			}, func(entry indexed[struct {
+				id    string
+				label string
+				icon  string
+			}]) {
+				_, tab := entry.Index, entry.Item
+
+				iconButton(tab.icon, tab.label).Style(style.Width(36), style.Height(34)).OnClick(tap(func() { a.openResource(tab.id) })).Style(style.When(live(func() bool { return (w.Tab == tab.id) }), style.TextColor(style.Palette.Accent), style.Background(style.Palette.SurfaceHover)))
+			})
+		})
+		a.resizeEdgeBound("调整工作台宽度", false, paneWidth.Get, 340, maxWidth, func(value float32) { a.Settings.Preferences.WorkbenchWidth = value; a.Settings.savePreferences() })
 	})
 }
-func (a *preview) liveTerminal(c *ui.Context) {
+func (a *preview) liveTerminal() {
+	c := ui.Current()
 	w := &a.Live.Workbench
-	if !w.TerminalOpen {
-		return
-	}
-	_, windowHeight := c.Size()
-	height := a.Settings.Preferences.TerminalHeight
-	if height < 120 {
-		height = 280
-	}
-	height = min(height, max(120, windowHeight-400))
-	active := w.activeTerminal()
-	ui.Column(c).Height(height).MinHeight(120).BorderWidth(1, 0, 0, 0).BorderColor(c.Theme().Border).Children(func() {
-		ui.Row(c).Height(32).Padding(0, 8, 0, 12).Gap(4).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).Label("终端标签").Gap(2).Grow(1).MinWidth(0).Clip().Children(func() {
-				for _, tab := range w.Terminals {
-					a.terminalTabButton(c.Key(tab.ID), tab, tab == active)
-				}
-			})
-			iconButton(c, "plus", "新建终端").Size(26, 26).Disabled(len(w.Terminals) >= maxTerminalTabs).OnClick(func() { a.newTerminal() })
-			iconButton(c, "x", "收起终端").Tooltip("收起终端（shell 保持运行）").Size(26, 26).OnClick(func() { w.TerminalOpen = false })
-		})
-		if active == nil {
-			ui.Row(c).Padding(4, 12).Children(func() { a.note(c, "没有打开的终端") })
-		} else if active.view != nil {
-			select {
-			case <-active.view.done():
-				ui.Row(c).Gap(8).Padding(4, 12).Children(func() {
-					a.note(c, "终端已断开")
-					a.action(c, "重新连接终端").OnClick(func() { w.closeTerminal(active); a.newTerminal() })
-				})
-			default:
+	ui.Show(live(func() bool { return w.TerminalOpen }), func() {
+		size := c.Size()
+		height := derived(func() float32 {
+			value := a.Settings.Preferences.TerminalHeight
+			if value < 120 {
+				value = 280
 			}
-			active.view.render(c.Key(active.ID))
-		} else if active.Error != "" {
-			ui.Column(c).Gap(6).Padding(4, 12).Children(func() {
-				a.note(c, active.Error)
-				a.action(c, "重新连接终端").AlignSelf(ui.Start).OnClick(func() { w.closeTerminal(active); a.newTerminal() })
+			return min(value, max(120, size.Get().Height-400))
+		})
+		ui.Column().Style(style.Height(height.Get), style.MinHeight(120), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+			ui.Row().Style(style.Height(32), style.Padding(0, 8, 0, 12), style.Gap(4), style.Align(style.Center)).Children(func() {
+				ui.Row().Label("终端标签").Style(style.Gap(2), style.Grow(1), style.MinWidth(0), style.Overflow(style.Clip)).Children(func() {
+					ui.For(live(func() []*terminalTab { return w.Terminals }), func(tab *terminalTab) int { return tab.ID }, func(tab *terminalTab) { a.terminalTabButton(tab) })
+				})
+				iconButton("plus", "新建终端").Style(style.Width(26), style.Height(26)).Disabled(live(func() bool { return len(w.Terminals) >= maxTerminalTabs })).OnClick(tap(func() { a.newTerminal() }))
+				iconButton("x", "收起终端").Tooltip("收起终端（shell 保持运行）").Style(style.Width(26), style.Height(26)).OnClick(tap(func() { w.TerminalOpen = false }))
 			})
-		} else {
-			ui.Row(c).Padding(4, 12).Children(func() { a.note(c, "正在连接终端…") })
-		}
-		a.resizeEdge(c, "调整终端高度", true, height, 120, min(720, windowHeight-400), func(value float32) { a.Settings.Preferences.TerminalHeight = value; a.Settings.savePreferences() })
+			remountOn(live(func() *terminalTab { return w.activeTerminal() }), func() {
+				active := w.activeTerminal()
+				if active == nil {
+					ui.Row().Style(style.Padding(4, 12)).Children(func() { a.note("没有打开的终端") })
+					return
+				}
+				ui.Show(live(func() bool { return active.view != nil }), func() {
+					view := active.view
+					disconnected := ui.NewSignal(false)
+					stop := make(chan struct{})
+					alive := true
+					ui.OnCleanup(func() { alive = false; close(stop) })
+					go func() {
+						select {
+						case <-view.done():
+							c.Post(func() {
+								if alive {
+									disconnected.Set(true)
+								}
+							})
+						case <-stop:
+						}
+					}()
+					ui.Show(disconnected, func() {
+						ui.Row().Style(style.Gap(8), style.Padding(4, 12)).Children(func() {
+							a.note("终端已断开")
+							a.action("重新连接终端").OnClick(tap(func() { w.closeTerminal(active); a.newTerminal() }))
+						})
+					})
+					view.render()
+				}, func() {
+					ui.Show(live(func() bool { return active.Error != "" }), func() {
+						ui.Column().Style(style.Gap(6), style.Padding(4, 12)).Children(func() {
+							a.note(live(func() string { return active.Error }))
+							a.action("重新连接终端").Style(style.AlignSelf(style.Start)).OnClick(tap(func() { w.closeTerminal(active); a.newTerminal() }))
+						})
+					}, func() { ui.Row().Style(style.Padding(4, 12)).Children(func() { a.note("正在连接终端…") }) })
+				})
+			})
+			a.resizeEdgeBound("调整终端高度", true, height.Get, 120, func() float32 { return min(720, size.Get().Height-400) }, func(value float32) { a.Settings.Preferences.TerminalHeight = value; a.Settings.savePreferences() })
+		})
 	})
 }
 
-func (a *preview) terminalTabButton(c *ui.Context, tab *terminalTab, selected bool) {
+func (a *preview) terminalTabButton(tab *terminalTab) {
 	w := &a.Live.Workbench
-	ui.Row(c).Gap(0).AlignItems(ui.Center).Radius(5).Background(func() ui.Color {
-		if selected {
-			return c.Theme().SurfaceHover
-		}
-		return ui.Color{}
-	}()).Children(func() {
-		button := ui.ButtonBase(c).Label("切换终端："+tab.title()).Padding(4, 8).OnClick(func() { w.ActiveTerminal = tab.ID })
-		button.Children(func() {
-			text := ui.Text(c, tab.title()).FontSize(11).SingleLine()
-			if !selected {
-				text.TextColor(c.Theme().TextMuted)
-			}
+	selected := live(func() bool { return w.ActiveTerminal == tab.ID })
+	ui.Row().Style(style.Gap(0), style.Align(style.Center), style.Radius(5), style.When(selected, style.Background(style.Palette.SurfaceHover))).Children(func() {
+		ui.ButtonBase().Label(live(func() string { return "切换终端：" + tab.title() })).Style(style.Padding(4, 8)).OnClick(tap(func() { w.ActiveTerminal = tab.ID })).Children(func() {
+			ui.Text(live(func() string { return tab.title() })).Style(style.FontSize(11), style.SingleLine(true), style.When(live(func() bool { return !selected() }), style.TextColor(style.Palette.TextMuted)))
 		})
-		iconButton(c, "x", "关闭终端："+tab.title()).Tooltip("关闭此终端（结束 shell）").Size(20, 20).OnClick(func() { w.closeTerminal(tab) })
+		iconButton("x", live(func() string { return "关闭终端：" + tab.title() })).Tooltip("关闭此终端（结束 shell）").Style(style.Width(20), style.Height(20)).OnClick(tap(func() { w.closeTerminal(tab) }))
 	})
 }
 
@@ -388,71 +446,85 @@ func (a *preview) exportNativeFile(f *nativeFile) {
 		}
 	})
 }
-func (a *preview) tasksWorkbench(c *ui.Context) {
+func (a *preview) tasksWorkbench() {
 	s := a.current()
-	plan := a.Live.Workbench.Tab == "plan"
-	ui.Scroll(c.Key(a.Live.Workbench.Tab + s.RemoteID)).Grow(1).MinHeight(0).Padding(14).Children(func() {
-		ui.Column(c).Gap(12).Children(func() {
-			if plan {
-				done := 0
-				for _, entry := range s.Plan {
-					if entry.Status == "completed" {
-						done++
+	plan := derived(func() bool { return a.Live.Workbench.Tab == "plan" })
+	ui.ScrollView().Key(a.Live.Workbench.Tab+s.RemoteID).Style(style.Grow(1), style.MinHeight(0), style.Padding(14)).Children(func() {
+		ui.Column().Style(style.Gap(12)).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if plan.Peek() {
+				a.note(live(func() string {
+					done := 0
+					for _, entry := range s.Plan {
+						if entry.Status == "completed" {
+							done++
+						}
 					}
-				}
-				a.note(c, fmt.Sprintf("%d / %d 已完成", done, len(s.Plan)))
-				if len(s.Plan) == 0 {
-					a.note(c, "暂无执行计划。Agent 更新计划后会显示在这里。")
-				}
-				for _, entry := range s.Plan {
+					return fmt.Sprintf("%d / %d 已完成", done, len(s.Plan))
+				}))
+				ui.Show(live(func() bool { return len(s.Plan) == 0 }), func() {
+
+					a.note("暂无执行计划。Agent 更新计划后会显示在这里。")
+
+				})
+				ui.For(indexedItems(live(func() []nativePlanEntry { return s.Plan })), func(row indexed[nativePlanEntry]) int { return row.Index }, func(row indexed[nativePlanEntry]) {
+					_, entry := row.Index, row.Item
+
 					glyph := "circle"
-					color := c.Theme().TextMuted
+					color := style.Palette.TextMuted
 					if entry.Status == "completed" {
 						glyph = "check"
-						color = c.Theme().Accent
+						color = style.Palette.Accent
 					} else if entry.Status == "in_progress" {
 						glyph = "activity"
-						color = c.Theme().Text
+						color = style.Palette.Text
 					}
-					ui.Row(c).Gap(10).AlignItems(ui.Start).Children(func() {
-						ui.Box(c).TextColor(color).Children(func() { icon(c, glyph) })
-						ui.Text(c, entry.Content).FontSize(12).Grow(1).MinWidth(0)
+					ui.Row().Style(style.Gap(10), style.Align(style.Start)).Children(func() {
+						ui.Box().Style(style.TextColor(color)).Children(func() { icon(glyph) })
+						ui.Text(live(func() string { return entry.Content })).Style(style.FontSize(12), style.Grow(1), style.MinWidth(0))
 					})
-				}
+
+				})
 				return
 			}
-			running, total := 0, 0
-			for _, m := range s.Messages {
-				if m.Kind == "tool" {
-					total++
+			tools := func() []*message {
+				var result []*message
+				for i := len(s.Messages) - 1; i >= 0; i-- {
+					if s.Messages[i].Kind == "tool" {
+						result = append(result, s.Messages[i])
+					}
+				}
+				return result
+			}
+			a.note(live(func() string {
+				running := 0
+				items := tools()
+				for _, m := range items {
 					if m.Status == "执行中" || m.Status == "未完成" {
 						running++
 					}
 				}
-			}
-			a.note(c, fmt.Sprintf("执行中 %d · 共 %d 项", running, total))
-			if total == 0 {
-				a.note(c, "暂无工具任务。")
-			}
-			for i := len(s.Messages) - 1; i >= 0; i-- {
-				m := s.Messages[i]
-				if m.Kind != "tool" {
-					continue
-				}
-				glyph := "activity"
-				color := c.Theme().TextMuted
-				if m.Status == "完成" {
-					glyph = "check"
-					color = c.Theme().Accent
-				} else if m.Status == "失败" {
-					glyph = "alert"
-					color = c.Theme().Danger
-				}
-				ui.Row(c.Key(m.CallID)).Gap(10).Children(func() {
-					ui.Box(c).TextColor(color).Children(func() { icon(c, glyph) })
-					ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() { ui.Text(c, m.Tool).FontSize(12).Font("monospace"); a.note(c, m.Status) })
+				return fmt.Sprintf("执行中 %d · 共 %d 项", running, len(items))
+			}))
+			ui.Show(live(func() bool { return len(tools()) == 0 }), func() { a.note("暂无工具任务。") })
+			ui.For(indexedItems(live(tools)), func(row indexed[*message]) int { return row.Index }, func(row indexed[*message]) {
+				m := row.Item
+				ui.Row().Key(m.CallID).Style(style.Gap(10)).Children(func() {
+					ui.Show(live(func() bool { return m.Status == "完成" }), func() {
+						ui.Box().Style(style.TextColor(style.Palette.Accent)).Children(func() { icon("check") })
+					}, func() {
+						ui.Show(live(func() bool { return m.Status == "失败" }), func() {
+							ui.Box().Style(style.TextColor(style.Palette.Danger)).Children(func() { icon("alert") })
+						}, func() {
+							ui.Box().Style(style.TextColor(style.Palette.TextMuted)).Children(func() { icon("activity") })
+						})
+					})
+					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(4)).Children(func() {
+						ui.Text(live(func() string { return m.Tool })).Style(style.FontSize(12), style.Font("monospace"))
+						a.note(live(func() string { return m.Status }))
+					})
 				})
-			}
+			})
 		})
 	})
 }
@@ -549,63 +621,81 @@ func terminalHandshakeError(resp *http.Response) error {
 
 // The same splitter handles pointer drags and keyboard resizing without changing
 // the session, file buffers, or terminal connection being resized.
-func (a *preview) resizeEdge(c *ui.Context, label string, vertical bool, value, minimum, maximum float32, save func(float32)) {
-	maximum = max(minimum, maximum)
-	edge := ui.Box(c.Key(label)).Label(label).Role(ui.RoleSplitter).Focusable().Absolute()
+func (a *preview) resizeEdge(label string, vertical bool, value, minimum, maximum float32, save func(float32)) {
+	current := value
+	a.resizeEdgeBound(label, vertical, func() float32 { return current }, minimum, func() float32 { return maximum }, func(next float32) { current = next; save(next) })
+}
+
+func (a *preview) resizeEdgeBound(label string, vertical bool, value func() float32, minimum float32, maximum func() float32, save func(float32)) {
+	edge := ui.Box().Key(label).Label(label).Role(ui.RoleSplitter).Focusable().Style(style.Position(style.Absolute))
 	if vertical {
-		edge.Top(-3).Left(0).Height(6).FillWidth().Cursor(ui.CursorResizeNS)
+		edge.Style(style.Top(-3), style.Left(0), style.Height(6), style.Width(style.Fill), style.Cursor(style.CursorResizeNS))
 	} else {
-		edge.Left(-3).Top(0).Width(6).FillHeight().Cursor(ui.CursorResizeEW)
+		edge.Style(style.Left(-3), style.Top(0), style.Width(6), style.Height(style.Fill), style.Cursor(style.CursorResizeEW))
 	}
 	set := func(v float32) {
-		next := max(minimum, min(v, maximum))
-		if next != value {
+		next := max(minimum, min(v, max(minimum, maximum())))
+		if next != value() {
 			save(next)
 		}
 	}
-	clickTime := ui.Local(edge, "clickTime", func() time.Time {
-		return time.Time{}
-	})
-	edge.OnClick(func() {
+	var clickTime time.Time
+	edge.OnClick(tap(func() {
 		now := time.Now()
-		if !clickTime.IsZero() && now.Sub(*clickTime) < 350*time.Millisecond {
+		if !clickTime.IsZero() && now.Sub(clickTime) < 350*time.Millisecond {
 			if !vertical {
+				upper := max(minimum, maximum())
 				defaultWidth := float32(440)
-				if defaultWidth < minimum || defaultWidth > maximum {
-					defaultWidth = (minimum + maximum) / 2
+				if defaultWidth < minimum || defaultWidth > upper {
+					defaultWidth = (minimum + upper) / 2
 				}
 				set(defaultWidth)
 			}
-			*clickTime = time.Time{}
+			clickTime = time.Time{}
 		} else {
-			*clickTime = now
+			clickTime = now
 		}
-	})
-	if dx, dy, held := edge.Dragged(); held {
-		if vertical {
-			if dy < -4 || dy > 4 {
-				set(value - dy)
+	}))
+	var start ui.Point
+	var startValue float32
+	dragging := false
+	edge.OnPointer(func(event ui.PointerEvent) {
+		switch event.Kind {
+		case ui.PointerPress:
+			if event.Button == 0 {
+				start, startValue, dragging = event.Window, value(), true
 			}
-		} else {
-			if value-dx < minimum-40 {
-				a.Workbench = false
+		case ui.PointerMove:
+			if !dragging {
 				return
 			}
-			if dx < -4 || dx > 4 {
-				set(value - dx)
+			delta := event.Window.X - start.X
+			if vertical {
+				delta = event.Window.Y - start.Y
 			}
+			if !vertical && startValue-delta < minimum-40 {
+				a.Workbench = false
+				dragging = false
+				touch()
+				return
+			}
+			if delta < -4 || delta > 4 {
+				set(startValue - delta)
+				touch()
+			}
+		case ui.PointerRelease, ui.PointerCancel:
+			dragging = false
 		}
-	}
-	edge.HandleInput(func(ev ui.InputEvent) bool {
-		if ev.Kind != ui.InputKeyDown {
-			return false
-		}
-		if !vertical && ev.Key == ui.KeyLeft || vertical && ev.Key == ui.KeyUp {
-			set(value + 10)
+	})
+	edge.OnKey(func(event ui.KeyEvent) bool {
+		if (!vertical && event.Key == ui.KeyLeft) || (vertical && event.Key == ui.KeyUp) {
+			set(value() + 10)
+			touch()
 			return true
 		}
-		if !vertical && ev.Key == ui.KeyRight || vertical && ev.Key == ui.KeyDown {
-			set(value - 10)
+		if (!vertical && event.Key == ui.KeyRight) || (vertical && event.Key == ui.KeyDown) {
+			set(value() - 10)
+			touch()
 			return true
 		}
 		return false

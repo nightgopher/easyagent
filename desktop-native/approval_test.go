@@ -62,6 +62,7 @@ func TestApprovalAllowFilesForSession(t *testing.T) {
 	s := a.current()
 	waitNative(t, a, func() bool { return !a.Live.Loading["confirm/s1"] })
 	s.Confirmations = []confirmation{{ID: "c2", ToolName: "write", Description: "写入 a.txt"}}
+	touch()
 	tt.Frame()
 	waitNative(t, a, func() bool { return rec.count() == 2 })
 	if rec.last()["confirmation_id"] != "c2" || rec.last()["approved"] != true {
@@ -73,6 +74,7 @@ func TestApprovalAllowFilesForSession(t *testing.T) {
 	s.AutoApprove = nil // the session menu's revoke clears the scope
 	waitNative(t, a, func() bool { return !a.Live.Loading["confirm/s1"] })
 	s.Confirmations = []confirmation{{ID: "c3", ToolName: "edit", Description: "修改 b.go"}}
+	touch()
 	tt.Frame()
 	if rec.count() != 2 {
 		t.Fatal("revoked scope still approved")
@@ -113,10 +115,14 @@ func TestRejectWithReason(t *testing.T) {
 func TestApprovalShortcutNeedsCardFocus(t *testing.T) {
 	rec := &confirmRecorder{}
 	a, tt := approvalPreview(t, rec, confirmation{ID: "c1", ToolName: "bash", Description: "危险命令"})
-	click(t, tt, "输入面板")
+	if err := tt.Focus("消息输入"); err != nil {
+		t.Fatal(err)
+	}
 	tt.Key(ui.Cmd, ui.KeyEnter)
 	tt.Frame()
-	a.liveTick()
+	if a.liveTick() {
+		touch()
+	}
 	if rec.count() != 0 {
 		t.Fatal("⌘↩ outside the approval card approved a command")
 	}

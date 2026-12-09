@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -261,21 +262,21 @@ func workflowDisplayStatus(status, runStatus string) string {
 	}
 	return workflowStatus(status)
 }
-func workflowColor(c *ui.Context, status string) ui.Color {
+func workflowColor(status string) style.Color {
 	switch status {
 	case "running", "completed":
-		return c.Theme().Accent
+		return style.Palette.Accent
 	case "failed", "errored":
-		return c.Theme().Danger
+		return style.Palette.Danger
 	default:
-		return c.Theme().TextMuted
+		return style.Palette.TextMuted
 	}
 }
 
 // Draw only engine-reported edges. Curves above the phase row represent
 // forward, backward and self-loop dependencies without implying ordering
 // between adjacent phases that have no edge.
-func workflowGraph(c *ui.Context, stages []workflowStage, edges []workflowRelation) {
+func workflowGraph(stages []workflowStage, edges []workflowRelation) {
 	if len(edges) == 0 {
 		return
 	}
@@ -283,11 +284,15 @@ func workflowGraph(c *ui.Context, stages []workflowStage, edges []workflowRelati
 	shown := min(len(edges), 6)
 	height := float32(15 + shown*9)
 	index := map[string]int{}
-	for i, stage := range stages {
+	ui.For(indexedItems(func() []workflowStage { return stages }), func(entry indexed[workflowStage]) int { return entry.Index }, func(entry indexed[workflowStage]) {
+		i, stage := entry.Index, entry.Item
+
 		index[stage.ID] = i
-	}
-	color := c.Theme().Accent.Alpha(.6)
-	ui.Box(c).Width(float32(len(stages)-1)*pitch + 164).Height(height).Label("工作流依赖关系图").Draw(func(p *ui.Painter, r ui.Rect) {
+
+	})
+	color := style.Palette.Accent.Alpha(.6)
+	// TODO(mygo 1.0): .Width(float32(len(stages)-1)*pitch + 164) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Box().Style(style.Width(float32(len(stages)-1)*pitch+164), style.Height(height)).Label("工作流依赖关系图").Draw(func(p *ui.Painter, r ui.Rect) {
 		for i, edge := range edges[:shown] {
 			from, ok1 := index[edge.FromID]
 			to, ok2 := index[edge.ToID]
@@ -317,93 +322,126 @@ func workflowGraph(c *ui.Context, stages []workflowStage, edges []workflowRelati
 	})
 }
 
-func (a *preview) conversationWorkflow(c *ui.Context, s *session, m *message) {
-	id := conversationWorkflowID(m)
-	run := object(a.Live.Data["workflow-card/"+id])
-	verified := id != "" && str(run["id"]) == id && str(run["parent_session_id"]) == s.RemoteID
-	if id != "" && !verified {
-		run = nil
-	}
-	name := str(run["name"])
-	if name == "" {
-		name = str(object(m.Args)["name"])
-	}
-	if name == "" {
-		name = "动态工作流"
-	}
-	status := str(run["status"])
-	if status == "" {
-		if m.Status == "失败" {
-			status = "failed"
-		} else {
-			status = "pending"
+func (a *preview) conversationWorkflow(s *session, m *message) {
+	remountOn(func() string {
+		id := conversationWorkflowID(m)
+		return workflowViewKey(id, s.RemoteID, m.Args, m.Status, a.Live.Connected, a.Live.Data["workflow-card/"+id], a.Live.ResourceErrors["workflow-card/"+id])
+	}, func() {
+		id := derived(func() string { return conversationWorkflowID(m) })
+		run := object(a.Live.Data["workflow-card/"+id.Peek()])
+		verified := derived(func() bool {
+			return id.Peek() != "" && str(run["id"]) == id.Peek() && str(run["parent_session_id"]) == s.RemoteID
+		})
+		if id.Peek() != "" && !verified.Peek() {
+			run = nil
 		}
-	}
-	stages, relations := projectWorkflow(run)
-	ui.Column(c).Label("工作流卡片："+name).FillWidth().MinWidth(0).Padding(14, 16).Gap(12).Radius(10).Background(c.Theme().Surface).Border(1, c.Theme().Border).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			icon(c, "activity")
-			ui.Text(c, name).FontSize(13).FontWeight(600).MinWidth(0).Grow(1).SingleLine()
-			statusLabel := workflowDisplayStatus(status, status)
-			if !a.Live.Connected {
-				statusLabel = "未连接 · 最后状态 " + statusLabel
+		name := derived(func() string {
+			name := str(run["name"])
+			if name == "" {
+				name = str(object(m.Args)["name"])
 			}
-			ui.Text(c, "● "+statusLabel).FontSize(11).TextColor(workflowColor(c, status)).Role(ui.RoleStatus)
-			if verified {
-				iconButton(c, "external-link", "在工作区侧栏查看详情").Size(26, 26).OnClick(func() {
-					a.openWorkflowWorkbench(id)
+			if name == "" {
+				name = "动态工作流"
+			}
+			return name
+		})
+		status := derived(func() string {
+			status := str(run["status"])
+			if status == "" {
+				if m.Status == "失败" {
+					status = "failed"
+				} else {
+					status = "pending"
+				}
+			}
+			return status
+		})
+		stages, relations := projectWorkflow(run)
+		ui.Column().Label("工作流卡片："+name.Peek()).Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(14, 16), style.Gap(12), style.Radius(10), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Children(func() {
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				icon("activity")
+				ui.Text(name.Get).Style(style.FontSize(13), style.FontWeight(600), style.MinWidth(0), style.Grow(1), style.SingleLine(true))
+				statusLabel := derived(func() string {
+					statusLabel := workflowDisplayStatus(status.Peek(), status.Peek())
+					if !a.Live.Connected {
+						statusLabel = "未连接 · 最后状态 " + statusLabel
+					}
+					return statusLabel
+				})
+				// TODO(mygo 1.0): .TextColor(workflowColor(status)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text("● "+statusLabel.Peek()).Style(style.FontSize(11), style.TextColor(workflowColor(status.Peek()))).Role(ui.RoleStatus)
+				if verified.Peek() {
+					iconButton("external-link", "在工作区侧栏查看详情").Style(style.Width(26), style.Height(26)).OnClick(tap(func() {
+						a.openWorkflowWorkbench(id.Get())
+					}))
+				}
+			})
+			ui.Show(live(func() bool { return len(stages) == 0 }), func() {
+
+				text := derived(func() string {
+					text := "正在准备运行，等待工作流状态…"
+					if m.Status == "完成" && id.Peek() == "" {
+						text = "该运行没有可关联的记录，可在右侧工作流面板或设置中查看历史。"
+					}
+					if m.Status == "失败" {
+						text = "工作流未能启动，请展开工作过程查看原因。"
+					}
+					if err := a.Live.ResourceErrors["workflow-card/"+id.Peek()]; id.Peek() != "" && err != "" {
+						text = "暂时无法读取工作流状态：" + err
+					}
+					return text
+				})
+				ui.Text(text.Get).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.MaxLines(2))
+
+			}, func() {
+
+				workflowTimeline("wf-card-"+id.Peek(), stages, relations, status.Peek(), func(ac workflowActor) {
+					a.openSessionSearchHit(sessionSearchHit{SessionID: ac.SessionID})
+				})
+
+			})
+			graph, state := object(run["graph"]), object(run["state"])
+			ui.Show(live(func() bool {
+				return len(list(graph["phases"])) > 64 || len(list(graph["steps"])) > 256 || (len(list(graph["phases"])) == 0 && len(list(graph["steps"])) > 64) || len(list(state["actors"])) > 128
+			}), func() {
+
+				ui.Text("工作流较大，此处仅展示部分阶段和角色；右侧详情面板提供完整节点记录。").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+
+			})
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if err := str(run["error"]); err != "" {
+				ui.Text(err).Style(style.FontSize(12), style.TextColor(style.Palette.Danger), style.MaxLines(3))
+			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if snippet := workflowResultSnippet(run["result"]); snippet != "" {
+				// TODO(mygo 1.0): .Background(style.Palette.Background.Alpha(.55)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				strip := ui.ButtonBase().Key("wf-card-artifact-"+id.Peek()).Label("查看工作流产物与结果").Style(style.Width(style.Fill), style.Padding(8, 10), style.Gap(8), style.Radius(7), style.Background(style.Palette.Background.Alpha(.55)), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Disabled(!verified.Peek())
+				strip.Children(func() {
+					icon("file")
+					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+						ui.Text("产物与结果").Style(style.FontSize(11), style.FontWeight(600), style.TextColor(style.Palette.Accent))
+						ui.Text(snippet).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.MaxLines(2))
+					})
+					icon("chevron-right")
+				})
+				strip.OnClick(tap(func() {
+					a.openWorkflowWorkbench(id.Get())
+				}))
+			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if verified.Peek() {
+				ui.Row().Style(style.Gap(8)).Children(func() {
+					flatButton("columns", "侧栏详情").Style(style.FontSize(11)).OnClick(tap(func() {
+						a.openWorkflowWorkbench(id.Get())
+					}))
+					if status.Peek() == "running" {
+						flatButton("stop", "取消运行").Style(style.FontSize(11)).OnClick(tap(func() {
+							runID := id.Get()
+							a.requestConfirmation("取消工作流？", "已完成的操作不会撤销。", func() { a.workflowAction(runID, "cancel", nil) })
+						}))
+					}
 				})
 			}
 		})
-		if len(stages) == 0 {
-			text := "正在准备运行，等待工作流状态…"
-			if m.Status == "完成" && id == "" {
-				text = "该运行没有可关联的记录，可在右侧工作流面板或设置中查看历史。"
-			}
-			if m.Status == "失败" {
-				text = "工作流未能启动，请展开工作过程查看原因。"
-			}
-			if err := a.Live.ResourceErrors["workflow-card/"+id]; id != "" && err != "" {
-				text = "暂时无法读取工作流状态：" + err
-			}
-			ui.Text(c, text).FontSize(12).TextColor(c.Theme().TextMuted).MaxLines(2)
-		} else {
-			workflowTimeline(c, "wf-card-"+id, stages, relations, status, func(ac workflowActor) {
-				a.openSessionSearchHit(sessionSearchHit{SessionID: ac.SessionID})
-			})
-		}
-		graph, state := object(run["graph"]), object(run["state"])
-		if len(list(graph["phases"])) > 64 || len(list(graph["steps"])) > 256 || (len(list(graph["phases"])) == 0 && len(list(graph["steps"])) > 64) || len(list(state["actors"])) > 128 {
-			ui.Text(c, "工作流较大，此处仅展示部分阶段和角色；右侧详情面板提供完整节点记录。").FontSize(11).TextColor(c.Theme().TextMuted)
-		}
-		if err := str(run["error"]); err != "" {
-			ui.Text(c, err).FontSize(12).TextColor(c.Theme().Danger).MaxLines(3)
-		}
-		if snippet := workflowResultSnippet(run["result"]); snippet != "" {
-			strip := ui.ButtonBase(c.Key("wf-card-artifact-"+id)).Label("查看工作流产物与结果").FillWidth().Padding(8, 10).Gap(8).Radius(7).Background(c.Theme().Background.Alpha(.55)).Border(1, c.Theme().Border).Disabled(!verified)
-			strip.Children(func() {
-				icon(c, "file")
-				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-					ui.Text(c, "产物与结果").FontSize(11).FontWeight(600).TextColor(c.Theme().Accent)
-					ui.Text(c, snippet).FontSize(11).TextColor(c.Theme().TextMuted).MaxLines(2)
-				})
-				icon(c, "chevron-right")
-			})
-			strip.OnClick(func() {
-				a.openWorkflowWorkbench(id)
-			})
-		}
-		if verified {
-			ui.Row(c).Gap(8).Children(func() {
-				flatButton(c, "columns", "侧栏详情").FontSize(11).OnClick(func() {
-					a.openWorkflowWorkbench(id)
-				})
-				if status == "running" {
-					flatButton(c, "stop", "取消运行").FontSize(11).OnClick(func() {
-						a.requestConfirmation("取消工作流？", "已完成的操作不会撤销。", func() { a.workflowAction(id, "cancel", nil); delete(a.Live.Data, "workflow-card/"+id) })
-					})
-				}
-			})
-		}
 	})
 }

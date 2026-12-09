@@ -65,6 +65,7 @@ func TestSettingsPreferencePersistenceAndThemes(t *testing.T) {
 		t.Fatal("system dark ignored")
 	}
 	a.openSettings("general")
+	touch()
 	tt.Frame()
 	click(t, tt, "语言选择")
 	click(t, tt, "English")
@@ -72,6 +73,7 @@ func TestSettingsPreferencePersistenceAndThemes(t *testing.T) {
 		t.Fatal("language not applied")
 	}
 	a.closeSettings()
+	touch()
 	tt.Frame()
 	if s.APIKey != "" || s.AppSecret != "" || s.HostToken != "" {
 		t.Fatal("leaving settings retained credentials")
@@ -188,7 +190,7 @@ func TestSettingsSnapshots(t *testing.T) {
 			if page.ID == "models" {
 				a.Settings.Mode = "在桌面客户端配置"
 			}
-			tt := ui.NewTester(a.View, size.w, size.h)
+			tt := ui.NewTester(a.View, float32(size.w), float32(size.h))
 			if !tt.HasText(page.Description) {
 				t.Fatal("page content missing")
 			}
@@ -201,9 +203,11 @@ func TestSettingsSnapshots(t *testing.T) {
 	tt := ui.NewTester(a.View, 1240, 820)
 	saveSnapshot(t, tt, filepath.Join(dir, "settings-light.png"))
 	a.closeSettings()
+	touch()
 	tt.Frame()
 	saveSnapshot(t, tt, filepath.Join(dir, "chat-light.png"))
 	a.openSettings("general")
+	touch()
 	tt.Frame()
 	click(t, tt, "语言选择")
 	click(t, tt, "English")

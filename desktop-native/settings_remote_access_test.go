@@ -70,6 +70,56 @@ func TestRemoteAccessPairingUIAndSecretCleanup(t *testing.T) {
 	}
 }
 
+func TestRemoteAccessReactiveStatusAndDevices(t *testing.T) {
+	a := alignmentPreview(t)
+	a.Settings.Hosts = []demoHost{{ID: "local", Name: "此 Mac", Local: true}}
+	a.Settings.Host = 0
+	a.Settings.Open, a.Settings.Tab = true, "remote-access"
+	a.Live.Data["remote-access"] = map[string]any{"enabled": false}
+	tt := ui.NewTester(a.View, 1080, 1050)
+	if !tt.HasText("未开启") || !tt.HasText("开启远程访问") || !tt.HasText("还没有配对设备。") {
+		t.Fatal("initial remote status missing")
+	}
+	a.Live.Data["remote-access"] = map[string]any{"enabled": true, "online": true, "error": "中继出错", "devices": []any{map[string]any{"id": "device-1", "name": "手机 A"}}}
+	touch()
+	tt.Frame()
+	if !tt.HasText("已连接 · 可从手机访问") || !tt.HasText("关闭远程访问") || !tt.HasText("手机 A") || !tt.HasText("中继出错") || tt.HasText("还没有配对设备。") {
+		t.Fatal("remote status or device list did not update")
+	}
+	click(t, tt, "撤销")
+	if a.Live.Confirm == nil {
+		t.Fatal("revoke did not request confirmation")
+	}
+	a.Live.Data["remote-access"] = map[string]any{"enabled": true, "online": false, "devices": []any{map[string]any{"id": "device-2", "name": "手机 B"}}}
+	touch()
+	tt.Frame()
+	click(t, tt, "确认")
+	if a.Live.Loading["remote-revoke"] || a.Live.Error == "" {
+		t.Fatal("stale revoke confirmation was not rejected")
+	}
+	touch()
+	tt.Frame()
+	if !tt.HasText("正在连接中继…") || !tt.HasText("手机 B") || tt.HasText("手机 A") || tt.HasText("中继出错") {
+		t.Fatalf("remote status or replacement device did not update: connecting=%v B=%v A=%v error=%v", tt.HasText("正在连接中继…"), tt.HasText("手机 B"), tt.HasText("手机 A"), tt.HasText("中继出错"))
+	}
+}
+
+func TestRemotePairRejectsOfflineAndBusy(t *testing.T) {
+	a := alignmentPreview(t)
+	a.Settings.Hosts = []demoHost{{ID: "local", Name: "此 Mac", Local: true}}
+	a.Live.Data["remote-access"] = map[string]any{"enabled": true, "online": false}
+	a.beginRemotePair()
+	if a.Live.Loading["remote-pair"] || a.Live.RemoteAccess.Generation != 0 {
+		t.Fatal("offline pairing started")
+	}
+	a.Live.Data["remote-access"] = map[string]any{"enabled": true, "online": true}
+	a.Live.Loading["remote-save"] = true
+	a.beginRemotePair()
+	if a.Live.Loading["remote-pair"] || a.Live.RemoteAccess.Generation != 0 {
+		t.Fatal("pairing started while saving")
+	}
+}
+
 func TestRemoteAccessCanOnlyBeConfiguredOnLocalHost(t *testing.T) {
 	a := alignmentPreview(t)
 	a.Settings.Hosts = []demoHost{{ID: "remote", Name: "远程主机", Local: false}}

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -59,12 +60,15 @@ func companionStatusText(st nativeCompanionStatus) string {
 	}
 }
 
-func (a *preview) accentBadge(c *ui.Context, text string) {
-	ui.Text(c, a.tr(text)).FontSize(10).Padding(2, 7).Radius(4).Background(c.Theme().Accent.Alpha(.15)).TextColor(c.Theme().Accent).SingleLine()
+func (a *preview) accentBadge(text string) {
+	// TODO(mygo 1.0): .Background(s.Palette.Accent.Alpha(.15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Text(live(func() string { return a.tr(text) })).Style(s.FontSize(10), s.Padding(2, 7), s.Radius(4), s.Background(s.Palette.Accent.Alpha(.15)), s.TextColor(s.Palette.Accent), s.SingleLine(true))
 }
 
-func (a *preview) accentAction(c *ui.Context, label string) ui.Element {
-	return a.action(c, label).Background(c.Theme().Accent.Alpha(.15)).Border(1, c.Theme().Accent.Alpha(.34)).TextColor(c.Theme().Accent)
+func (a *preview) accentAction(label string) ui.Element {
+	// TODO(mygo 1.0): .Background(s.Palette.Accent.Alpha(.15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Border(s.Palette.Accent.Alpha(.34)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Border(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	return a.action(label).Style(s.Background(s.Palette.Accent.Alpha(.15)), s.BorderWidth(1), s.BorderColor(s.Palette.Accent.Alpha(.34)), s.TextColor(s.Palette.Accent))
 }
 
 func (a *preview) importQuietFolder(folder nativeQuietFolder) {
@@ -79,98 +83,114 @@ func (a *preview) importQuietFolder(folder nativeQuietFolder) {
 	})
 }
 
-func (a *preview) companionStrip(c *ui.Context) {
+func (a *preview) companionStrip() {
 	items := a.companionsList()
-	if len(items) == 0 {
-		return
-	}
-	ui.Column(c.Key("companions-panel")).Padding(16).Gap(10).Margin(12, 0, 0, 0).Radius(10).Background(c.Theme().Surface.Alpha(.88)).Border(1, c.Theme().Border).Children(func() {
-		ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-			a.expertIconTile(c, "sparkle")
-			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, a.tr("推荐本地搭档")).FontSize(14).FontWeight(600)
-				a.note(c, "通过本地目录、CLI 与技能协同专业工具，装好即用、不强绑定。")
+	ui.Show(live(func() bool { return !(len(items) == 0) }), func() {
+		ui.Column().Key("companions-panel").Style(s.Padding(16), s.Gap(10), s.Margin(12, 0, 0, 0), s.Radius(10), s.Background(s.Palette.Surface.Alpha(.88)), s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Children(func() {
+			ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
+				a.expertIconTile("sparkle")
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+					ui.Text(live(func() string { return a.tr("推荐本地搭档") })).Style(s.FontSize(14), s.FontWeight(600))
+					a.note("通过本地目录、CLI 与技能协同专业工具，装好即用、不强绑定。")
+				})
+			})
+			ui.For(indexedItems(live(func() []nativeCompanionStatus { return items })), func(entry indexed[nativeCompanionStatus]) int { return entry.Index }, func(entry indexed[nativeCompanionStatus]) {
+				idx, item := entry.Index, entry.Item
+
+				iconName := "globe"
+				if item.ID == "quiet-md" {
+					iconName = "book"
+				}
+				row := ui.Column().Key("companion-"+item.ID).Label(live(func() string { return "推荐搭档：" + item.Name })).Style(s.Padding(10, 0, 6, 0), s.Gap(5)).Style(s.When(live(func() bool { return (idx > 0) }), s.BorderWidth(1), s.BorderColor(s.Palette.Border)))
+
+				row.Children(func() {
+					ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
+						icon(iconName)
+						ui.Text(live(func() string { return item.Name })).Style(s.FontSize(14), s.FontWeight(600))
+						a.businessBadge(item.Role)
+						ui.Spacer()
+						ui.Show(live(func() bool { return item.Status == "ready" }), func() {
+
+							a.accentBadge(companionStatusText(item))
+
+						}, func() {
+
+							a.businessBadge(companionStatusText(item))
+
+						})
+					})
+					a.note(live(func() string { return item.Description }))
+					ui.Show(live(func() bool { return item.InstallHint != "" }), func() {
+
+						ui.Text(live(func() string { return a.tr(item.InstallHint) })).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+
+					})
+				})
+
 			})
 		})
-		for idx, item := range items {
-			iconName := "globe"
-			if item.ID == "quiet-md" {
-				iconName = "book"
-			}
-			row := ui.Column(c.Key("companion-"+item.ID)).Label("推荐搭档："+item.Name).Padding(10, 0, 6, 0).Gap(5)
-			if idx > 0 {
-				row.BorderWidth(1, 0, 0, 0).BorderColor(c.Theme().Border)
-			}
-			row.Children(func() {
-				ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-					icon(c, iconName)
-					ui.Text(c, item.Name).FontSize(14).FontWeight(600)
-					a.businessBadge(c, item.Role)
-					ui.Spacer(c)
-					if item.Status == "ready" {
-						a.accentBadge(c, companionStatusText(item))
-					} else {
-						a.businessBadge(c, companionStatusText(item))
-					}
-				})
-				a.note(c, item.Description)
-				if item.InstallHint != "" {
-					ui.Text(c, a.tr(item.InstallHint)).FontSize(11).TextColor(c.Theme().TextMuted)
-				}
-			})
-		}
+	}, func() {
+
+		return
+
 	})
 }
 
-func (a *preview) quietFoldersImportSection(c *ui.Context) {
+func (a *preview) quietFoldersImportSection() {
 	folders := a.quietFoldersList()
-	if len(folders) == 0 {
-		return
-	}
-	importable := 0
-	for _, f := range folders {
-		if f.Available && !f.AlreadyAdded {
-			importable++
+	ui.Show(live(func() bool { return !(len(folders) == 0) }), func() {
+		importable := 0
+		for _, f := range folders {
+			if f.Available && !f.AlreadyAdded {
+				importable++
+			}
 		}
-	}
-	ui.Column(c.Key("quiet-import-panel")).Padding(16).Gap(10).Margin(12, 0, 0, 0).Radius(10).Background(c.Theme().Surface.Alpha(.90)).Border(1, c.Theme().Accent.Alpha(.30)).Children(func() {
-		ui.Row(c).Wrap().Gap(10).AlignItems(ui.Center).Children(func() {
-			a.expertIconTile(c, "book")
-			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, a.tr("从 Quiet.md 导入知识来源")).FontSize(15).FontWeight(600)
-					if importable > 0 {
-						a.accentBadge(c, fmt.Sprintf("%d 个可导入", importable))
-					} else {
-						a.businessBadge(c, "已全部接入")
-					}
+		// TODO(mygo 1.0): .Background(s.Palette.Surface.Alpha(.90)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Border(s.Palette.Accent.Alpha(.30)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Border(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Key("quiet-import-panel").Style(s.Padding(16), s.Gap(10), s.Margin(12, 0, 0, 0), s.Radius(10), s.Background(s.Palette.Surface.Alpha(.90)), s.BorderWidth(1), s.BorderColor(s.Palette.Accent.Alpha(.30))).Children(func() {
+			ui.Row().Style(s.Wrap(true), s.Gap(10), s.Align(s.Center)).Children(func() {
+				a.expertIconTile("book")
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+					ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
+						ui.Text(live(func() string { return a.tr("从 Quiet.md 导入知识来源") })).Style(s.FontSize(15), s.FontWeight(600))
+						if importable > 0 {
+							a.accentBadge(fmt.Sprintf("%d 个可导入", importable))
+						} else {
+							a.businessBadge("已全部接入")
+						}
+					})
+					a.note("已检测到本机 Quiet.md 侧边栏目录，点击右侧按钮可直接接入为知识来源。")
 				})
-				a.note(c, "已检测到本机 Quiet.md 侧边栏目录，点击右侧按钮可直接接入为知识来源。")
+			})
+			ui.For(indexedItems(live(func() []nativeQuietFolder { return folders })), func(entry indexed[nativeQuietFolder]) int { return entry.Index }, func(entry indexed[nativeQuietFolder]) {
+				idx, folder := entry.Index, entry.Item
+
+				f := derived(func() nativeQuietFolder { return folder })
+				loading := derived(func() bool { return a.Live.Loading["quiet-import-"+f.Peek().Path] })
+				row := ui.Column().Key("quiet-folder-"+f.Peek().Path).Label(live(func() string { return "Quiet.md 目录：" + f.Get().Name })).Style(s.Padding(10, 0, 4, 0), s.Gap(4)).Style(s.When(live(func() bool { return (idx > 0) }), s.BorderWidth(1), s.BorderColor(s.Palette.Border)))
+
+				row.Children(func() {
+					ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
+						ui.Text(live(func() string { return f.Get().Name })).Style(s.FontSize(14), s.FontWeight(600), s.Grow(1), s.MinWidth(0))
+						if f.Peek().Default {
+							a.businessBadge("默认库")
+						}
+						if f.Peek().AlreadyAdded {
+							a.businessBadge("已添加")
+						} else if !f.Peek().Available {
+							a.businessBadge("目录不可用")
+						} else {
+							a.accentAction("一键添加").Label(live(func() string { return "导入 Quiet.md 目录：" + f.Get().Name })).Disabled(live(func() bool { return !a.Live.Connected || loading.Peek() })).OnClick(tap(func() { a.importQuietFolder(f.Get()) }))
+						}
+					})
+					ui.Text(live(func() string { return f.Get().Path })).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted)).Selectable()
+				})
+
 			})
 		})
-		for idx, folder := range folders {
-			f := folder
-			loading := a.Live.Loading["quiet-import-"+f.Path]
-			row := ui.Column(c.Key("quiet-folder-"+f.Path)).Label("Quiet.md 目录："+f.Name).Padding(10, 0, 4, 0).Gap(4)
-			if idx > 0 {
-				row.BorderWidth(1, 0, 0, 0).BorderColor(c.Theme().Border)
-			}
-			row.Children(func() {
-				ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, f.Name).FontSize(14).FontWeight(600).Grow(1).MinWidth(0)
-					if f.Default {
-						a.businessBadge(c, "默认库")
-					}
-					if f.AlreadyAdded {
-						a.businessBadge(c, "已添加")
-					} else if !f.Available {
-						a.businessBadge(c, "目录不可用")
-					} else {
-						a.accentAction(c, "一键添加").Label("导入 Quiet.md 目录：" + f.Name).Disabled(!a.Live.Connected || loading).OnClick(func() { a.importQuietFolder(f) })
-					}
-				})
-				ui.Text(c, f.Path).FontSize(12).TextColor(c.Theme().TextMuted).Selectable()
-			})
-		}
+	}, func() {
+
+		return
+
 	})
 }

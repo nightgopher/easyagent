@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -78,6 +79,10 @@ while [ ! -f "$EA_HOME/exit" ]; do sleep 0.02; done
 	a.Settings.Preferences.LarkWatch = true
 	a.Settings.Open, a.Settings.Tab = true, "feishu"
 	a.Live.Data["feishu"] = map[string]any{"managed": true}
+	tt := ui.NewTester(func() { ui.ScrollView().Style(s.Grow(1)).Children(func() { a.liveFeishuSettings() }) }, 900, 1500)
+	if !tt.HasText("当前状态：未运行") {
+		t.Fatal("initial watch state not displayed")
+	}
 	m.ApplyLarkWatch(true, "")
 	if m.watchCmd == nil {
 		t.Fatal("fixture watch not started")
@@ -99,8 +104,12 @@ while [ ! -f "$EA_HOME/exit" ]; do sleep 0.02; done
 	await(func() bool { return m.watchDelivery.current() != "" && len(m.LarkWatchObservations()) == 1 })
 	observation := m.LarkWatchObservations()[0]
 	pending, _ := watchDeliveryNotice("watch.delivery=bridge_unavailable")
-	tt := ui.NewTester(func(c *ui.Context) { ui.Scroll(c).Grow(1).Children(func() { a.liveFeishuSettings(c) }) }, 900, 1500)
-	if !a.liveTick() || !tt.HasText(pending) || !tt.HasText("当前状态：运行中") {
+	if !a.liveTick() {
+		t.Fatal("open settings did not invalidate after delivery update")
+	}
+	touch()
+	tt.Frame()
+	if !tt.HasText(pending) || !tt.HasText("当前状态：运行中") {
 		t.Fatal("running watch did not display pending delivery")
 	}
 	if !tt.HasText(observation) || tt.HasText("SECRET_STDERR") {
@@ -108,11 +117,17 @@ while [ ! -f "$EA_HOME/exit" ]; do sleep 0.02; done
 	}
 	a.Settings.Hosts = append(a.Settings.Hosts[:1], demoHost{ID: "remote"})
 	a.Settings.Host = 1
+	touch()
 	tt.Frame()
-	if tt.HasText(pending) || tt.HasText(observation) {
+	if tt.HasText(pending) || tt.HasText(observation) || tt.HasText("收件箱看门狗（本机）") || tt.HasText("当前状态：运行中") {
 		t.Fatal("local delivery state or observation shown on remote host")
 	}
 	a.Settings.Host = 0
+	touch()
+	tt.Frame()
+	if !tt.HasText(pending) || !tt.HasText(observation) {
+		t.Fatal("local watch information not restored after switching back")
+	}
 	if err := os.WriteFile(filepath.Join(coreHome, "recover"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -120,6 +135,7 @@ while [ ! -f "$EA_HOME/exit" ]; do sleep 0.02; done
 	if !a.liveTick() {
 		t.Fatal("open settings did not invalidate after recovery")
 	}
+	touch()
 	tt.Frame()
 	if tt.HasText(pending) || !tt.HasText("当前状态：运行中") {
 		t.Fatal("recovery left a stale warning")
@@ -144,5 +160,7 @@ func TestWatchDeliveryTickWithoutLocalBackend(t *testing.T) {
 	a.Live.Core = nil
 	defer func() { a.Live.Core = core }()
 	a.Settings.Open, a.Settings.Tab = true, "feishu"
-	a.liveTick()
+	if a.liveTick() {
+		touch()
+	}
 }

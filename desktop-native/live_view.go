@@ -8,112 +8,132 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *preview) liveNotices(c *ui.Context) {
+func (a *preview) liveNotices() {
 	l := a.Live
-	if l.Error == "" && l.Notice == "" {
-		return
-	}
-	ui.Overlay(c, func() {
-		ui.Row(c).Absolute().Top(48).Left(0).Right(0).Gap(12).Padding(7, 20).Background(c.Theme().Surface).BorderWidth(0, 0, 1, 0).BorderColor(c.Theme().Border).Children(func() {
-			text := l.Notice
-			color := c.Theme().Accent
-			if l.Error != "" {
-				text = l.Error
-				color = c.Theme().Danger
-			}
-			ui.Text(c, text).FontSize(12).TextColor(color).Grow(1).MinWidth(0).Role(ui.RoleStatus)
-			if l.Error == "" && l.Notice == a.tr(unconfiguredModelNotice) && !phoneClient {
-				a.action(c, "配置模型").OnClick(func() { a.openSettings("models") })
-			}
-			if l.CredentialRepair {
-				a.action(c, "重新填写访问令牌").OnClick(a.repairLiveCredential)
-			}
-			if !l.Connected {
-				a.action(c, "重连").Disabled(l.Connecting).OnClick(a.connectLive)
-			}
-			iconButton(c, "x", "关闭提示").OnClick(func() { l.Error = ""; l.Notice = "" })
+	ui.Show(live(func() bool { return !(l.Error == "" && l.Notice == "") }), func() {
+		ui.Overlay(func() {
+			ui.Row().Style(style.Position(style.Absolute), style.Top(48), style.Left(0), style.Right(0), style.Gap(12), style.Padding(7, 20), style.Background(style.Palette.Surface), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+				text := l.Notice
+				color := style.Palette.Accent
+				if l.Error != "" {
+					text = l.Error
+					color = style.Palette.Danger
+				}
+				ui.Text(text).Style(style.FontSize(12), style.TextColor(color), style.Grow(1), style.MinWidth(0)).Role(ui.RoleStatus)
+				ui.Show(live(func() bool { return l.Error == "" && l.Notice == a.tr(unconfiguredModelNotice) && !phoneClient }), func() {
+
+					a.action("配置模型").OnClick(tap(func() { a.openSettings("models") }))
+
+				})
+				ui.Show(live(func() bool { return l.CredentialRepair }), func() {
+
+					a.action("重新填写访问令牌").OnClick(tap(a.repairLiveCredential))
+
+				})
+				ui.Show(live(func() bool { return !l.Connected }), func() {
+
+					a.action("重连").Disabled(live(func() bool { return l.Connecting })).OnClick(tap(a.connectLive))
+
+				})
+				iconButton("x", "关闭提示").OnClick(tap(func() { l.Error = ""; l.Notice = "" }))
+			})
 		})
+	}, func() {
+
+		return
+
 	})
 }
-func (a *preview) liveChrome(c *ui.Context) {
+func (a *preview) liveChrome() {
+	c := ui.Current()
 	l := a.Live
 	if phoneClient {
-		a.phoneChrome(c)
+		a.phoneChrome()
 		return
 	}
 	bar := c.TitleBar()
-	viewportWidth, _ := c.Size()
-	sidebarVisible := a.Sidebar && (!a.Workbench || viewportWidth >= 1100)
-	ui.Row(c).Height(48).Padding(1, max(bar.Right, 14)+6, 0, max(bar.Left, 76)+6).Gap(10).AlignItems(ui.Center).DragWindow().BorderWidth(0, 0, 1, 0).BorderColor(c.Theme().Border).Children(func() {
-		if !a.Settings.Open {
-			iconButton(c, "panel", "切换会话侧栏").OnClick(func() {
-				if a.Workbench && viewportWidth < 1100 {
+	size := c.Size()
+	sidebarVisible := live(func() bool { return a.Sidebar && (!a.Workbench || size.Get().Width >= 1100) })
+	ui.Row().Style(style.Height(48), style.Padding(func() style.Edges {
+		b := bar.Get()
+		return style.Pad(1, max(b.Right, 14)+6, 0, max(b.Left, 76)+6)
+	}), style.Gap(10), style.Align(style.Center), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).DragWindow().Children(func() {
+		ui.Show(live(func() bool { return !a.Settings.Open }), func() {
+
+			iconButton("panel", "切换会话侧栏").OnClick(tap(func() {
+				if a.Workbench && size.Get().Width < 1100 {
 					a.Workbench = false
 					a.Sidebar = true
 				} else {
 					a.Sidebar = !a.Sidebar
 				}
-			})
-		}
-		ui.Text(c, "ea·").Label("品牌标记").Top(-3).FontSize(24).FontWeight(600).LineHeight(1).TextColor(c.Theme().Accent)
-		ui.Text(c, "EasyAgent").Label("应用名称").Top(-1).FontSize(13).FontWeight(600).LineHeight(1)
-		ui.Box(c).Label("标题栏分隔线").Height(18).Width(1).Background(c.Theme().Border).Margin(0, 4)
-		host := ui.ButtonBase(c).Label(a.Settings.host().Name).Gap(8).Padding(6, 8).Radius(6).FontSize(12).TextColor(c.Theme().Text).MaxWidth(180).MinWidth(60).Disabled(l.Connecting).OnClick(func() { a.toggleMenu(&a.HostMenu) })
-		if host.Hovered() {
-			host.Background(c.Theme().SurfaceHover)
-		}
-		host.Children(func() {
-			dot := c.Theme().TextMuted
-			if l.Connected {
-				dot = c.Theme().Accent
-			}
-			ui.Text(c, "●").FontSize(9).TextColor(dot)
-			ui.Text(c, a.Settings.host().Name).SingleLine().MinWidth(0)
-			ui.Icon(c, icons["chevron-down"]).FontSize(12)
+			}))
+
 		})
-		popup := a.menuPanel(c, host, &a.HostMenu, func() {
-			menuCaption(c, "运行主机")
-			ui.Column(c).FocusGroup(ui.Vertical).Gap(2).Children(func() {
+		ui.Text("ea·").Label("品牌标记").Style(style.Top(-3), style.FontSize(24), style.FontWeight(600), style.LineHeight(1), style.TextColor(style.Palette.Accent))
+		ui.Text("EasyAgent").Label("应用名称").Style(style.Top(-1), style.FontSize(13), style.FontWeight(600), style.LineHeight(1))
+		ui.Box().Label("标题栏分隔线").Style(style.Height(18), style.Width(1), style.Background(style.Palette.Border), style.Margin(0, 4))
+		host := ui.ButtonBase().Label(live(func() string { return a.Settings.host().Name })).Style(style.Gap(8), style.Padding(6, 8), style.Radius(6), style.FontSize(12), style.TextColor(style.Palette.Text), style.MaxWidth(180), style.MinWidth(60)).Disabled(live(func() bool { return l.Connecting })).OnClick(tap(func() { a.toggleMenu(&a.HostMenu) })).Style(style.Hover(style.Background(style.Palette.SurfaceHover)))
+
+		host.Children(func() {
+			ui.Text("●").Style(style.FontSize(9), style.TextColor(live(func() style.Color {
+				if l.Connected {
+					return style.Palette.Accent
+				}
+				return style.Palette.TextMuted
+			})))
+			ui.Text(live(func() string { return a.Settings.host().Name })).Style(style.SingleLine(true), style.MinWidth(0))
+			ui.Icon(live(func() *ui.SVG { return icons["chevron-down"] })).Style(style.FontSize(12))
+		})
+		a.menuPanel(host, &a.HostMenu, func(panel ui.Element) {
+			panel.Label("运行主机").Style(style.Width(272))
+			menuCaption("运行主机")
+			ui.Column().FocusGroup(ui.Vertical).Style(style.Gap(2)).Children(func() {
 				for i, h := range l.Config.Hosts {
-					selected := l.Config.ActiveHost == h.ID
-					option := menuOption(c.Key(h.ID), "laptop", h.Name, selected)
-					if selected {
+					selected := derived(func() bool { return l.Config.ActiveHost == h.ID })
+					option := menuOption("laptop", live(func() string { return h.Name }), selected.Get)
+					if selected.Peek() {
 						option.AutoFocus()
 					}
-					option.OnClick(func() { a.HostMenu = false; a.selectLiveHost(i) })
+					option.OnClick(tap(func() { a.HostMenu = false; a.selectLiveHost(i) }))
 				}
-				ui.Divider(c)
-				menuOption(c, "settings", "管理运行主机", false).OnClick(func() { a.HostMenu = false; a.openSettings("connections") })
+				ui.Divider()
+				menuOption("settings", "管理运行主机", false).OnClick(tap(func() { a.HostMenu = false; a.openSettings("connections") }))
 			})
 		})
-		if popup.Valid() {
-			popup.Label("运行主机").Width(272)
-		}
-		caption := a.connectionLabel()
-		if l.Connected {
-			caption = "本地已连接"
-			if !a.Settings.host().Local {
-				caption = "远程已连接"
+		caption := derived(func() string {
+			caption := a.connectionLabel()
+			if l.Connected {
+				caption = "本地已连接"
+				if !a.Settings.host().Local {
+					caption = "远程已连接"
+				}
 			}
-		}
-		ui.Text(c, caption).FontSize(11).TextColor(c.Theme().TextMuted)
+			return caption
+		})
+		ui.Text(caption.Get).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 
-		ui.Spacer(c)
-		if !a.Settings.Open {
-			iconButton(c, "terminal", "打开终端").OnClick(a.toggleTerminal)
-			iconButton(c, "panel-right", "切换工作台").OnClick(func() {
+		ui.Spacer()
+		ui.Show(live(func() bool { return !a.Settings.Open }), func() {
+
+			iconButton("terminal", "打开终端").OnClick(tap(a.toggleTerminal))
+			iconButton("panel-right", "切换工作台").OnClick(tap(func() {
 				a.Workbench = !a.Workbench
 				if a.Workbench {
 					a.openResource("files")
 				}
+			}))
+			ui.Show(live(func() bool { return !sidebarVisible() }), func() {
+
+				iconButton("settings", "设置").OnClick(tap(func() { a.openSettings("general") }))
+
 			})
-			if !sidebarVisible {
-				iconButton(c, "settings", "设置").OnClick(func() { a.openSettings("general") })
-			}
-		}
+
+		})
 	})
 }
 
@@ -121,291 +141,338 @@ func (a *preview) liveChrome(c *ui.Context) {
 // which they are grouped under date headings.
 const sidebarBucketThreshold = 8
 
-func (a *preview) liveSidebar(c *ui.Context) {
+func (a *preview) liveSidebar() {
 	l := a.Live
-	sidebar := ui.Column(c).Background(c.Theme().Surface)
-	if phoneClient {
-		sidebar.FillWidth()
-	} else {
-		sidebar.Width(260)
-	}
-	sidebar.BorderWidth(0, 1, 0, 0).BorderColor(c.Theme().Border).Children(func() {
-		ui.Column(c).Padding(14).Gap(12).Children(func() {
-			flatButton(c, "user", "管家").Justify(ui.Start).Disabled(!l.Connected || l.Loading["steward"] || l.Loading["create-session"]).Tooltip("唯一的常驻对话：统筹目标、创建任务会话、跟踪结果").OnClick(a.openSteward)
-			flatButton(c, "activity", "任务跟进").Justify(ui.Start).OnClick(func() {
+	sidebar := ui.Column().Style(style.Background(style.Palette.Surface)).Style(style.When(live(func() bool { return (phoneClient) }), style.Width(style.Fill))).Style(style.When(live(func() bool { return (true) && !(phoneClient) }), style.Width(260)))
+
+	sidebar.Style(style.BorderWidth(0), style.BorderColor(style.Palette.Border)).Children(func() {
+		ui.Column().Style(style.Padding(14), style.Gap(12)).Children(func() {
+			flatButton("user", "管家").Style(style.Justify(style.Start)).Disabled(live(func() bool { return !l.Connected || l.Loading["steward"] || l.Loading["create-session"] })).Tooltip("唯一的常驻对话：统筹目标、创建任务会话、跟踪结果").OnClick(tap(a.openSteward))
+			flatButton("activity", "任务跟进").Style(style.Justify(style.Start)).OnClick(tap(func() {
 				a.openWork()
 				if phoneClient {
 					a.Sidebar = false
 				}
+			}))
+			ui.Row().Style(style.Gap(8)).Children(func() {
+				a.text("对话").Style(style.FontWeight(style.Bold))
+				ui.Spacer()
+				iconButton("refresh", "刷新会话").OnClick(tap(func() { a.refreshLiveSessions("") }))
 			})
-			ui.Row(c).Gap(8).Children(func() {
-				a.text(c, "对话").Bold()
-				ui.Spacer(c)
-				iconButton(c, "refresh", "刷新会话").OnClick(func() { a.refreshLiveSessions("") })
-			})
-			ui.Row(c).Gap(6).Children(func() {
-				group := ui.Row(c).Grow(1).Gap(0).AlignItems(ui.Stretch)
+			ui.Row().Style(style.Gap(6)).Children(func() {
+				group := ui.Row().Style(style.Grow(1), style.Gap(0), style.Align(style.Stretch))
 				group.Children(func() {
 					tip := "在当前会话所在的项目里新建"
 					if a.current().AgentID == desktopStewardID {
 						tip = "管家使用同一个会话；选择其他项目或模式可新建会话"
 					}
-					flatButton(c, "plus", "新建会话").Tooltip(a.tr(tip)).Grow(1).Height(36).Radius(6, 0, 0, 6).Padding(8, 10).TextColor(c.Theme().Accent).Background(c.Theme().Accent.Alpha(.07)).Border(1, c.Theme().Accent.Alpha(.28)).Disabled(!l.Connected || l.configBusy() || l.Loading["create-session"]).OnClick(a.newSession)
-					flatButton(c, "chevron-down", "").Label("选择模式").Tooltip("选择模式").Width(26).Height(36).Padding(8, 6).Radius(0, 6, 6, 0).BorderWidth(1, 1, 1, 0).BorderColor(c.Theme().Border).Background(c.Theme().Surface).Disabled(!l.Connected || l.configBusy() || l.Loading["create-session"]).OnClick(func() {
+					// TODO(mygo 1.0): .Background(style.Palette.Accent.Alpha(.07)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .Border(style.Palette.Accent.Alpha(.28)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Border(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					flatButton("plus", "新建会话").Tooltip(live(func() string { return a.tr(tip) })).Style(style.Grow(1), style.Height(36), style.Padding(8, 10), style.TextColor(style.Palette.Accent), style.Background(style.Palette.Accent.Alpha(.07)), style.BorderWidth(1), style.BorderColor(style.Palette.Accent.Alpha(.28)), style.Radius(6, 0, 0, 6)).Disabled(live(func() bool { return !l.Connected || l.configBusy() || l.Loading["create-session"] })).OnClick(tap(a.newSession))
+					flatButton("chevron-down", "").Label("选择模式").Tooltip("选择模式").Style(style.Width(26), style.Height(36), style.Padding(8, 6), style.BorderColor(style.Palette.Border), style.Background(style.Palette.Surface), style.BorderWidth(1, 1, 1, 0), style.Radius(0, 6, 6, 0)).Disabled(live(func() bool { return !l.Connected || l.configBusy() || l.Loading["create-session"] })).OnClick(tap(func() {
 						a.toggleMenu(&a.NewMenu)
 						if a.NewMenu {
 							a.resource("business-agents", "/agents")
 						}
-					})
+					}))
 				})
-				popup := a.menuPanel(c, group, &a.NewMenu, func() {
+				a.menuPanel(group, &a.NewMenu, func(panel ui.Element) {
+					panel.Style(style.Width(group.Bounds().W))
 					for _, item := range []struct{ Name, Icon, Application string }{{"编程", "cpu", ""}} {
-						menuOption(c, item.Icon, item.Name, false).OnClick(func() { a.NewMenu = false; a.createLiveSessionIn("", a.current().Workspace, item.Application) })
+						menuOption(item.Icon, item.Name, false).OnClick(tap(func() { a.NewMenu = false; a.createLiveSessionIn("", a.current().Workspace, item.Application) }))
 					}
-					ui.Divider(c)
-					ui.Scroll(c).MaxHeight(240).MinHeight(0).Children(func() {
+					ui.Divider()
+					ui.ScrollView().Style(style.MaxHeight(240), style.MinHeight(0)).Children(func() {
 						for _, role := range a.businessAgents() {
 							if role.ID == desktopStewardID {
 								continue // 管家走侧栏专属入口，永不新建副本
 							}
 							if !role.Disabled {
-								menuOption(c.Key(role.ID), "user", role.Name, false).OnClick(func() { a.NewMenu = false; a.startBusinessSession(role.ID) })
+								menuOption("user", live(func() string { return role.Name }), false).OnClick(tap(func() { a.NewMenu = false; a.startBusinessSession(role.ID) }))
 							}
 						}
 					})
-					menuOption(c, "settings", "管理业务 Agent", false).OnClick(func() { a.openSettings("agents") })
+					menuOption("settings", "管理业务 Agent", false).OnClick(tap(func() { a.openSettings("agents") }))
 				})
-				if popup.Valid() {
-					popup.Width(group.Bounds().W)
-				}
-				iconButton(c, "folder", "选择项目目录").Bind(&l.FolderButton).Disabled(!l.Connected || l.configBusy() || l.Loading["create-session"] || l.Loading["folder-picker"]).OnClick(a.openWorkspacePicker)
+				// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+				iconButton("folder", "选择项目目录").Ref(&l.FolderButton).Disabled(live(func() bool {
+					return !l.Connected || l.configBusy() || l.Loading["create-session"] || l.Loading["folder-picker"]
+				})).OnClick(tap(a.openWorkspacePicker))
 			})
-			ui.Row(c).Height(32).Gap(7).Padding(0, 9).Background(searchSurface(c)).Border(1, c.Theme().Border).Radius(6).AlignItems(ui.Center).Children(func() {
-				icon(c, "search")
-				input := ui.TextInputBase(c, &a.Search).Label("搜索会话").Placeholder("搜索会话内容…").FontSize(12).Grow(1).MinWidth(0)
-				if l.SessionSearch.Focus {
+			ui.Row().Style(style.Height(32), style.Gap(7), style.Padding(0, 9), style.Background(searchSurface()), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(6), style.Align(style.Center)).Children(func() {
+				icon("search")
+				input := textInputBase(&a.Search).Placeholder("搜索会话内容…")
+				input.Label("搜索会话").Style(style.FontSize(12), style.Grow(1), style.MinWidth(0))
+				ui.Show(live(func() bool { return l.SessionSearch.Focus }), func() {
 					input.AutoFocus()
 					l.SessionSearch.Focus = false
-				}
-				l.SessionSearch.Composing = input.Composing()
-				if input.Changed() && !input.Composing() {
-					a.queueSessionSearch()
-				}
-				if input.Submitted() {
+				})
+				ui.Watch(input.Composing, func(composing, previous bool) {
+					l.SessionSearch.Composing = composing
+					if previous && !composing {
+						a.queueSessionSearch()
+					}
+					if previous != composing {
+						touch()
+					}
+				})
+				input.OnChange(tap(func() {
+					if !input.Composing() {
+						a.queueSessionSearch()
+					}
+				}))
+				input.OnSubmit(tap(func() {
 					a.queueSessionSearch()
 					a.searchSessionPage(0)
-				}
-				if a.Search != "" {
-					iconButton(c, "x", "清除会话搜索").Size(22, 24).OnClick(func() { a.Search = ""; a.queueSessionSearch() })
-				}
-			})
-			if strings.TrimSpace(a.Search) != "" {
-				a.sessionSearchControls(c)
-				return
-			}
-			ui.Row(c).Gap(14).Children(func() {
-				flatButton(c, "", "最近").TextColor(func() ui.Color {
-					if !a.Archived {
-						return c.Theme().Accent
-					}
-					return c.Theme().TextMuted
-				}()).OnClick(func() { a.Archived = false })
-				flatButton(c, "", "已归档").TextColor(func() ui.Color {
-					if a.Archived {
-						return c.Theme().Accent
-					}
-					return c.Theme().TextMuted
-				}()).OnClick(func() { a.Archived = true })
-			})
-			if len(l.HiddenProjects) > 0 {
-				label := "显示已移除项目"
-				if l.ShowHiddenProjects {
-					label = "隐藏已移除项目"
-				}
-				flatButton(c, "", label).OnClick(func() { l.ShowHiddenProjects = !l.ShowHiddenProjects })
-			}
-		})
-		ui.Scroll(c).Grow(1).MinHeight(0).Padding(0, 10).Children(func() {
-			if strings.TrimSpace(a.Search) != "" {
-				a.sessionSearchResults(c)
-				return
-			}
-			groups := []string{}
-			byGroup := map[string][]*session{}
-			emptyByGroup := map[string]bool{}
-			workflowActors := a.workflowActorSessionMap()
-			hiddenWorkflow := 0
-			activeSession := a.current()
-			for _, s := range a.Sessions {
-				if s.Archived != a.Archived {
-					continue
-				}
-				if _, isActor := workflowActors[s.RemoteID]; isActor && s != activeSession && !l.ShowWorkflowSessions {
-					hiddenWorkflow++
-					continue
-				}
-				group := s.Workspace
-				if group != "" && l.HiddenProjects[l.Config.ActiveHost+"\x00"+group] && !l.ShowHiddenProjects {
-					continue
-				}
-				emptyWorkspaceGroup := false
-				if group == "" {
-					// 空 workspace 的会话按当前主机归组；标题用主机名而不是
-					// 「此 Mac/此电脑」文案——远程主机上它读起来指向错误设备。
-					emptyWorkspaceGroup = true
-					group = localHostName()
-					if index := a.Settings.Host; index >= 0 && index < len(l.Config.Hosts) {
-						if name := l.Config.Hosts[index].Name; name != "" {
-							group = name
-						}
-					}
-				}
-				if _, ok := byGroup[group]; !ok {
-					groups = append(groups, group)
-				}
-				emptyByGroup[group] = emptyWorkspaceGroup
-				byGroup[group] = append(byGroup[group], s)
-			}
-			for _, group := range groups {
-				groupKey := l.Config.ActiveHost + "/" + group
-				collapsed := l.CollapsedProjects[groupKey]
-				ui.Row(c.Key(groupKey)).MinWidth(0).Children(func() {
-					ui.ButtonBase(c).Grow(1).MinWidth(0).Label("折叠项目："+filepath.Base(group)).Gap(6).Padding(10, 7, 6, 7).Justify(ui.Start).OnClick(func() { l.CollapsedProjects[groupKey] = !l.CollapsedProjects[groupKey] }).Children(func() {
-						if collapsed {
-							icon(c, "chevron-right")
-						} else {
-							icon(c, "chevron-down")
-						}
-						icon(c, "folder")
-						title := filepath.Base(group)
-						ui.Text(c, title).FontSize(12).TextColor(c.Theme().TextMuted).Grow(1).MinWidth(0).MaxLines(1)
-						// A count of one says nothing; keep it when collapsed or useful.
-						if n := len(byGroup[group]); n > 1 || collapsed {
-							ui.Text(c, fmt.Sprint(n)).FontSize(11).Padding(1, 5).Radius(8).Background(c.Theme().SurfaceHover).TextColor(c.Theme().TextMuted)
-						}
-					})
-					if !emptyByGroup[group] {
-						iconButton(c, "plus", "在项目中新建对话："+filepath.Base(group)).Tooltip("在 "+filepath.Base(group)+" 中新建会话").Size(24, 28).Disabled(!l.Connected || l.Loading["create-session"]).OnClick(func() { a.createLiveSessionIn("", group, a.current().Application) })
-						key := l.Config.ActiveHost + "\x00" + group
-						if l.HiddenProjects[key] {
-							iconButton(c, "plus", "恢复项目："+filepath.Base(group)).Size(24, 28).OnClick(func() { a.setProjectHidden(key, false) })
-						} else {
-							iconButton(c, "x", "移除项目："+filepath.Base(group)).Size(24, 28).OnClick(func() {
-								l.Confirm = &nativeConfirmation{"移除项目？", "项目将从侧边栏隐藏；文件与会话都会保留。可通过显示已移除项目恢复。", func() { a.setProjectHidden(key, true) }}
-							})
-						}
-					}
+				}))
+				ui.Show(live(func() bool { return a.Search != "" }), func() {
+
+					iconButton("x", "清除会话搜索").Style(style.Width(22), style.Height(24)).OnClick(tap(func() { a.Search = ""; a.queueSessionSearch() }))
+
 				})
-				if collapsed {
-					continue
-				}
-				var stewardSession *session
-				var pinned []*session
-				buckets := [3][]*session{}
-				for _, s := range byGroup[group] {
-					if s.AgentID == desktopStewardID && !s.Archived {
-						stewardSession = s
-						continue
-					}
-					if s.Pinned {
-						pinned = append(pinned, s)
-						continue
-					}
-					buckets[sessionBucket(s.UpdatedAt)] = append(buckets[sessionBucket(s.UpdatedAt)], s)
-				}
-				// 管家会话是唯一常驻入口，固定显示在分组最上方。
-				if stewardSession != nil {
-					a.sessionRow(c, stewardSession)
-				}
-				for _, s := range pinned {
-					a.sessionRow(c, s)
-				}
-				// Date headings only help once a project has many sessions; below
-				// that they add a level and a count above every row.
-				if unpinned := len(byGroup[group]) - len(pinned); unpinned < sidebarBucketThreshold {
-					for _, list := range buckets {
-						for _, s := range list {
-							a.sessionRow(c, s)
-						}
-					}
-					continue
-				}
-				first := -1
-				for i, list := range buckets {
-					if len(list) > 0 {
-						first = i
-						break
-					}
-				}
-				for i, label := range sidebarBucketLabels {
-					list := buckets[i]
-					if len(list) == 0 {
-						continue
-					}
-					bucketKey := groupKey + "/bucket/" + label
-					open := i == first
-					if state, ok := l.CollapsedBuckets[bucketKey]; ok {
-						open = state
-					}
-					ui.ButtonBase(c.Key(bucketKey)).Label("折叠时间分组："+label).FillWidth().Height(28).Justify(ui.Start).Gap(6).Padding(4, 8, 4, 20).Radius(4).OnClick(func() { l.CollapsedBuckets[bucketKey] = !open }).Children(func() {
-						if open {
-							icon(c, "chevron-down")
-						} else {
-							icon(c, "chevron-right")
-						}
-						ui.Text(c, label).FontSize(11).TextColor(c.Theme().TextMuted)
-						ui.Text(c, fmt.Sprint(len(list))).FontSize(10).Padding(1, 5).Radius(8).Background(c.Theme().SurfaceHover).TextColor(c.Theme().TextMuted)
-					})
-					if !open {
-						continue
-					}
-					for _, s := range list {
-						a.sessionRow(c, s)
-					}
-				}
-			}
-			if len(groups) == 0 {
-				a.note(c, "没有匹配的会话")
-			}
-			if hiddenWorkflow > 0 || l.ShowWorkflowSessions {
-				label := fmt.Sprintf("已折叠 %d 个工作流角色会话", hiddenWorkflow)
-				if l.ShowWorkflowSessions {
-					label = "隐藏工作流角色会话"
-				}
-				ui.Row(c).Padding(8, 4, 4, 4).Children(func() {
-					flatButton(c, "activity", label).FontSize(11).TextColor(c.Theme().TextMuted).OnClick(func() {
-						l.ShowWorkflowSessions = !l.ShowWorkflowSessions
-					})
+			})
+			ui.Show(live(func() bool { return !(strings.TrimSpace(a.Search) != "") }), func() {
+				ui.Row().Style(style.Gap(14)).Children(func() {
+					flatButton("", "最近").Style(style.When(live(func() bool { return !a.Archived }), style.TextColor(style.Palette.Accent))).OnClick(tap(func() { a.Archived = false }))
+					flatButton("", "已归档").Style(style.When(live(func() bool { return a.Archived }), style.TextColor(style.Palette.Accent))).OnClick(tap(func() { a.Archived = true }))
 				})
-			}
+				ui.Show(live(func() bool { return len(l.HiddenProjects) > 0 }), func() {
+
+					flatButton("", live(func() string {
+						if l.ShowHiddenProjects {
+							return "隐藏已移除项目"
+						}
+						return "显示已移除项目"
+					})).OnClick(tap(func() { l.ShowHiddenProjects = !l.ShowHiddenProjects }))
+
+				})
+			}, func() {
+
+				a.sessionSearchControls()
+				return
+
+			})
 		})
-		ui.Column(c).Padding(12).Gap(6).BorderWidth(1, 0, 0, 0).BorderColor(c.Theme().Border).Children(func() {
-			ui.Row(c).Gap(10).Children(func() {
-				flatButton(c, "settings", "设置").Justify(ui.Start).OnClick(func() { a.openSettings("general") })
-				flatButton(c, "chat", "飞书").OnClick(func() { a.openSettings("feishu") })
+		ui.ScrollView().Style(style.Grow(1), style.MinHeight(0), style.Padding(0, 10)).Children(func() {
+			ui.Show(live(func() bool { return !(strings.TrimSpace(a.Search) != "") }), func() {
+				a.liveProjectList()
+			}, func() {
+
+				a.sessionSearchResults()
+				return
+
+			})
+		})
+		ui.Column().Style(style.Padding(12), style.Gap(6), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+			ui.Row().Style(style.Gap(10)).Children(func() {
+				flatButton("settings", "设置").Style(style.Justify(style.Start)).OnClick(tap(func() { a.openSettings("general") }))
+				flatButton("chat", "飞书").OnClick(tap(func() { a.openSettings("feishu") }))
 			})
 
 		})
 	})
 }
-func (a *preview) liveToolbar(c *ui.Context) {
+
+type sidebarProject struct {
+	name     string
+	empty    bool
+	sessions []*session
+}
+
+type sidebarProjects struct {
+	groups         []sidebarProject
+	hiddenWorkflow int
+}
+
+func (a *preview) sidebarProjects() sidebarProjects {
+	l := a.Live
+	var result sidebarProjects
+	positions := map[string]int{}
+	actors, active := a.workflowActorSessionMap(), a.current()
+	for _, session := range a.Sessions {
+		if session.Archived != a.Archived {
+			continue
+		}
+		if _, actor := actors[session.RemoteID]; actor && session != active && !l.ShowWorkflowSessions {
+			result.hiddenWorkflow++
+			continue
+		}
+		group := session.Workspace
+		if group != "" && l.HiddenProjects[l.Config.ActiveHost+"\x00"+group] && !l.ShowHiddenProjects {
+			continue
+		}
+		empty := group == ""
+		if empty {
+			group = localHostName()
+			if index := a.Settings.Host; index >= 0 && index < len(l.Config.Hosts) && l.Config.Hosts[index].Name != "" {
+				group = l.Config.Hosts[index].Name
+			}
+		}
+		index, exists := positions[group]
+		if !exists {
+			index = len(result.groups)
+			positions[group] = index
+			result.groups = append(result.groups, sidebarProject{name: group})
+		}
+		result.groups[index].empty = empty
+		result.groups[index].sessions = append(result.groups[index].sessions, session)
+	}
+	return result
+}
+
+func (a *preview) liveProjectList() {
+	l := a.Live
+	snapshot := derived(a.sidebarProjects)
+	ui.For(live(func() []sidebarProject { return snapshot.Get().groups }), func(group sidebarProject) string { return group.name }, func(group sidebarProject) {
+		key := l.Config.ActiveHost + "/" + group.name
+		collapsed := live(func() bool { return l.CollapsedProjects[key] })
+		ui.Row().Key(key).Style(style.MinWidth(0)).Children(func() {
+			ui.ButtonBase().Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.Padding(10, 7, 6, 7), style.Justify(style.Start)).Label("折叠项目：" + filepath.Base(group.name)).Expanded(live(func() bool { return !collapsed() })).OnClick(tap(func() { l.CollapsedProjects[key] = !l.CollapsedProjects[key] })).Children(func() {
+				ui.Icon(live(func() *ui.SVG {
+					if collapsed() {
+						return icons["chevron-right"]
+					}
+					return icons["chevron-down"]
+				})).Style(style.FontSize(16))
+				icon("folder")
+				ui.Text(filepath.Base(group.name)).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Grow(1), style.MinWidth(0), style.MaxLines(1))
+				ui.Show(live(func() bool { return len(group.sessions) > 1 || collapsed() }), func() {
+					ui.Text(fmt.Sprint(len(group.sessions))).Style(style.FontSize(11), style.Padding(1, 5), style.Radius(8), style.Background(style.Palette.SurfaceHover), style.TextColor(style.Palette.TextMuted))
+				})
+			})
+			if !group.empty {
+				iconButton("plus", "在项目中新建对话："+filepath.Base(group.name)).Tooltip("在 "+filepath.Base(group.name)+" 中新建会话").Style(style.Width(24), style.Height(28)).Disabled(live(func() bool { return !l.Connected || l.Loading["create-session"] })).OnClick(tap(func() { a.createLiveSessionIn("", group.name, a.current().Application) }))
+				hiddenKey := l.Config.ActiveHost + "\x00" + group.name
+				ui.Show(live(func() bool { return l.HiddenProjects[hiddenKey] }), func() {
+					iconButton("plus", "恢复项目："+filepath.Base(group.name)).Style(style.Width(24), style.Height(28)).OnClick(tap(func() { a.setProjectHidden(hiddenKey, false) }))
+				}, func() {
+					iconButton("x", "移除项目："+filepath.Base(group.name)).Style(style.Width(24), style.Height(28)).OnClick(tap(func() {
+						l.Confirm = &nativeConfirmation{"移除项目？", "项目将从侧边栏隐藏；文件与会话都会保留。可通过显示已移除项目恢复。", func() { a.setProjectHidden(hiddenKey, true) }}
+					}))
+				})
+			}
+		})
+		ui.Show(live(func() bool { return !collapsed() }), func() {
+			steward := derived(func() *session {
+				for _, item := range group.sessions {
+					if item.AgentID == desktopStewardID && !item.Archived {
+						return item
+					}
+				}
+				return nil
+			})
+			pinned := derived(func() []*session {
+				var out []*session
+				for _, item := range group.sessions {
+					if item.Pinned && item != steward.Get() {
+						out = append(out, item)
+					}
+				}
+				return out
+			})
+			type bucketData struct {
+				lists    [3][]*session
+				first    int
+				unpinned int
+			}
+			buckets := derived(func() bucketData {
+				out := bucketData{first: -1, unpinned: len(group.sessions) - len(pinned.Get())}
+				for _, item := range group.sessions {
+					if item == steward.Get() || item.Pinned {
+						continue
+					}
+					i := sessionBucket(item.UpdatedAt)
+					out.lists[i] = append(out.lists[i], item)
+				}
+				for i, list := range out.lists {
+					if len(list) > 0 {
+						out.first = i
+						break
+					}
+				}
+				return out
+			})
+			ui.Show(live(func() bool { return steward.Get() != nil }), func() {
+				ui.For(live(func() []*session {
+					if item := steward.Get(); item != nil {
+						return []*session{item}
+					}
+					return nil
+				}), func(item *session) int { return item.ID }, func(item *session) { a.sessionRow(item) })
+			})
+			ui.For(pinned, func(item *session) int { return item.ID }, func(item *session) { a.sessionRow(item) })
+			ui.Show(live(func() bool { return buckets.Get().unpinned < sidebarBucketThreshold }), func() {
+				for index := 0; index < len(sidebarBucketLabels); index++ {
+					i := index
+					ui.For(live(func() []*session { return buckets.Get().lists[i] }), func(item *session) int { return item.ID }, func(item *session) { a.sessionRow(item) })
+				}
+			}, func() {
+				for index, label := range sidebarBucketLabels {
+					i, title := index, label
+					items := live(func() []*session { return buckets.Get().lists[i] })
+					ui.Show(live(func() bool { return len(items()) > 0 }), func() {
+						bucketKey := key + "/bucket/" + title
+						open := live(func() bool {
+							if value, ok := l.CollapsedBuckets[bucketKey]; ok {
+								return value
+							}
+							return i == buckets.Get().first
+						})
+						ui.ButtonBase().Key(bucketKey).Label("折叠时间分组："+title).Expanded(open).Style(style.Width(style.Fill), style.Height(28), style.Justify(style.Start), style.Gap(6), style.Padding(4, 8, 4, 20), style.Radius(4)).OnClick(tap(func() { l.CollapsedBuckets[bucketKey] = !open() })).Children(func() {
+							ui.Icon(live(func() *ui.SVG {
+								if open() {
+									return icons["chevron-down"]
+								}
+								return icons["chevron-right"]
+							})).Style(style.FontSize(16))
+							ui.Text(title).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+							ui.Text(live(func() string { return fmt.Sprint(len(items())) })).Style(style.FontSize(10), style.Padding(1, 5), style.Radius(8), style.Background(style.Palette.SurfaceHover), style.TextColor(style.Palette.TextMuted))
+						})
+						ui.Show(open, func() {
+							ui.For(items, func(item *session) int { return item.ID }, func(item *session) { a.sessionRow(item) })
+						})
+					})
+				}
+			})
+		})
+	})
+	ui.Show(live(func() bool { return len(snapshot.Get().groups) == 0 }), func() { a.note("没有匹配的会话") })
+	ui.Show(live(func() bool { return snapshot.Get().hiddenWorkflow > 0 || l.ShowWorkflowSessions }), func() {
+		label := live(func() string {
+			if l.ShowWorkflowSessions {
+				return "隐藏工作流角色会话"
+			}
+			return fmt.Sprintf("已折叠 %d 个工作流角色会话", snapshot.Get().hiddenWorkflow)
+		})
+		ui.Row().Style(style.Padding(8, 4, 4, 4)).Children(func() {
+			flatButton("activity", label).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted)).OnClick(tap(func() { l.ShowWorkflowSessions = !l.ShowWorkflowSessions }))
+		})
+	})
+}
+
+func (a *preview) liveToolbar() {
+	c := ui.Current()
 	s := a.current()
 	l := a.Live
-	ui.Row(c).Height(52).Padding(0, 20).Gap(10).AlignItems(ui.Center).Children(func() {
-		width, height := c.Size()
-		if phoneClient && width > height {
-			iconButton(c, "panel", "会话列表").OnClick(func() { a.Sidebar = true; a.Workbench = false })
+	ui.Row().Style(style.Height(52), style.Padding(0, 20), style.Gap(10), style.Align(style.Center)).Children(func() {
+		size := c.Size()
+		if phoneClient && size.Peek().Width > size.Peek().Height {
+			iconButton("panel", "会话列表").OnClick(tap(func() { a.Sidebar = true; a.Workbench = false }))
 		}
-		ui.Row(c).Grow(1).MinWidth(0).Gap(14).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, s.Title).FontSize(14).FontWeight(500).MinWidth(0).SingleLine()
-			if s.AgentID != "" {
+		ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(14), style.Align(style.Center)).Children(func() {
+			ui.Text(live(func() string { return s.Title })).Style(style.FontSize(14), style.FontWeight(500), style.MinWidth(0), style.SingleLine(true))
+			ui.Show(live(func() bool { return s.AgentID != "" }), func() {
+
 				agentName := a.businessAgentName(s.AgentID)
-				if agentName != "" {
+				ui.Show(live(func() bool { return agentName != "" }), func() {
+
 					pillIcon := "user"
 					if s.AgentID == desktopStewardID {
 						pillIcon = "sparkle"
 					}
-					flatButton(c, pillIcon, agentName).Label("当前专家："+agentName).Tooltip("点击编辑「"+agentName+"」的知识来源、工具与说明").FontSize(11).TextColor(c.Theme().Accent).Background(c.Theme().Accent.Alpha(.12)).Border(1, c.Theme().Accent.Alpha(.30)).OnClick(func() {
+					// TODO(mygo 1.0): .Background(style.Palette.Accent.Alpha(.12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .Border(style.Palette.Accent.Alpha(.30)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Border(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					flatButton(pillIcon, agentName).Label("当前专家："+agentName).Tooltip("点击编辑「"+agentName+"」的知识来源、工具与说明").Style(style.FontSize(11), style.TextColor(style.Palette.Accent), style.Background(style.Palette.Accent.Alpha(.12)), style.BorderWidth(1), style.BorderColor(style.Palette.Accent.Alpha(.30))).OnClick(tap(func() {
 						a.openSettings("agents")
 						a.Settings.Business.ExpertTab = "agents"
 						for _, ag := range a.businessAgents() {
@@ -414,182 +481,220 @@ func (a *preview) liveToolbar(c *ui.Context) {
 								break
 							}
 						}
-					})
-				}
-			} else if s.TeamID != "" && s.TeamName != "" {
-				a.accentBadge(c, "团队："+s.TeamName)
-			}
-			if actorMeta, ok := a.workflowActorSessionMap()[s.RemoteID]; ok && actorMeta.RunID != "" {
-				wfLabel := "工作流"
-				if actorMeta.RunName != "" {
-					wfLabel = "工作流：" + actorMeta.RunName
-				}
-				flatButton(c, "activity", wfLabel).FontSize(11).TextColor(c.Theme().Accent).Background(c.Theme().Accent.Alpha(.1)).Border(1, c.Theme().Accent.Alpha(.28)).OnClick(func() {
-					a.openWorkflowWorkbench(actorMeta.RunID)
+					}))
+
 				})
+
+			}, func() {
+				ui.Show(live(func() bool { return s.TeamID != "" && s.TeamName != "" }), func() {
+
+					a.accentBadge("团队：" + s.TeamName)
+
+				})
+			})
+			if actorMeta, ok := a.workflowActorSessionMap()[s.RemoteID]; ok && actorMeta.RunID != "" {
+				wfLabel := derived(func() string {
+					wfLabel := "工作流"
+					if actorMeta.RunName != "" {
+						wfLabel = "工作流：" + actorMeta.RunName
+					}
+					return wfLabel
+				})
+				// TODO(mygo 1.0): .Background(style.Palette.Accent.Alpha(.1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Border(style.Palette.Accent.Alpha(.28)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Border(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				flatButton("activity", wfLabel.Get).Style(style.FontSize(11), style.TextColor(style.Palette.Accent), style.Background(style.Palette.Accent.Alpha(.1)), style.BorderWidth(1), style.BorderColor(style.Palette.Accent.Alpha(.28))).OnClick(tap(func() {
+					a.openWorkflowWorkbench(actorMeta.RunID)
+				}))
 			}
 			if s.ParentSessionID != "" {
 				for _, parent := range a.Sessions {
 					if parent.RemoteID == s.ParentSessionID {
-						flatButton(c, "", "返回："+parent.Title).OnClick(func() {
+						flatButton("", live(func() string { return "返回：" + parent.Title })).OnClick(tap(func() {
 							a.openSessionSearchHit(sessionSearchHit{SessionID: parent.RemoteID, Title: parent.Title, Workspace: parent.Workspace})
-						})
+						}))
 						break
 					}
 				}
 			}
-			if !(s.AgentID != "" && strings.HasPrefix(s.Project, "agent-")) {
-				ui.Row(c).MaxWidth(160).MinWidth(0).Gap(5).AlignItems(ui.Center).TextColor(c.Theme().TextMuted).Children(func() {
-					icon(c, "folder")
-					ui.Text(c, s.Project).FontSize(11).SingleLine().MinWidth(0).Tooltip(s.Workspace)
+			ui.Show(live(func() bool { return !(s.AgentID != "" && strings.HasPrefix(s.Project, "agent-")) }), func() {
+
+				ui.Row().Style(style.MaxWidth(160), style.MinWidth(0), style.Gap(5), style.Align(style.Center), style.TextColor(style.Palette.TextMuted)).Children(func() {
+					icon("folder")
+					ui.Text(live(func() string { return s.Project })).Style(style.FontSize(11), style.SingleLine(true), style.MinWidth(0)).Tooltip(live(func() string { return s.Workspace }))
 				})
-			}
+
+			})
 		})
-		if phoneClient && a.livePermission() == "完全权限" {
-			ui.Text(c, "完全权限").FontSize(11).TextColor(c.Theme().Warning)
-		}
-		ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
+		ui.Show(live(func() bool { return phoneClient && a.livePermission() == "完全权限" }), func() {
+
+			ui.Text("完全权限").Style(style.FontSize(11), style.TextColor(style.Palette.Warning))
+
+		})
+		ui.Row().Style(style.Gap(5), style.Align(style.Center)).Children(func() {
 			// Without a host the run state is unknown; say so instead of 「就绪」.
-			status, dot := s.statusText(), c.Theme().Accent
-			if !l.Connected {
-				status, dot = a.connectionLabel(), c.Theme().TextMuted
-			}
-			ui.Text(c, "●").FontSize(9).TextColor(dot)
-			ui.Text(c, status).FontSize(11).TextColor(c.Theme().TextMuted)
+			ui.Text("●").Style(style.FontSize(9), style.TextColor(live(func() style.Color {
+				if !l.Connected {
+					return style.Palette.TextMuted
+				}
+				return style.Palette.Accent
+			})))
+			ui.Text(live(func() string {
+				if !l.Connected {
+					return a.connectionLabel()
+				}
+				return s.statusText()
+			})).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 		})
-		if n := a.runningBackgroundTasks(s); n > 0 {
-			flatButton(c, "terminal", fmt.Sprintf("后台 %d", n)).Label("后台任务").Tooltip("本会话有后台命令正在运行").FontSize(11).OnClick(func() { a.openResource("background") })
+		ui.Show(live(func() bool { return a.runningBackgroundTasks(s) > 0 }), func() {
+			flatButton("terminal", live(func() string { return fmt.Sprintf("后台 %d", a.runningBackgroundTasks(s)) })).Label("后台任务").Tooltip("本会话有后台命令正在运行").Style(style.FontSize(11)).OnClick(tap(func() { a.openResource("background") }))
+		})
+		if phoneClient && size.Peek().Width > size.Peek().Height {
+			a.phoneStewardButton()
 		}
-		if phoneClient && width > height {
-			a.phoneStewardButton(c)
-		}
-		more := iconButton(c, "menu", "会话操作").OnClick(func() { a.toggleMenu(&a.MoreMenu) })
-		a.menuPanel(c, more, &a.MoreMenu, func() {
-			menuOption(c, "", "重命名会话", false).Disabled(s.RemoteID == "").OnClick(func() { a.renameNativeSession(s) })
-			menuOption(c, "file", "生成交接单 (/handoff)", false).Disabled(s.RemoteID == "" || s.Running).OnClick(func() {
+		more := iconButton("menu", "会话操作").OnClick(tap(func() { a.toggleMenu(&a.MoreMenu) }))
+		a.menuPanel(more, &a.MoreMenu, func(panel ui.Element) {
+			menuOption("", "重命名会话", false).Disabled(live(func() bool { return s.RemoteID == "" })).OnClick(tap(func() { a.renameNativeSession(s) }))
+			menuOption("file", "生成交接单 (/handoff)", false).Disabled(live(func() bool { return s.RemoteID == "" || s.Running })).OnClick(tap(func() {
 				a.MoreMenu = false
 				s.Draft = "/handoff"
 				a.submitLive()
-			})
-			menuOption(c, "external-link", "接力到其他主机…", false).OnClick(func() { a.openHandoffModal("") })
+			}))
+			menuOption("external-link", "接力到其他主机…", false).OnClick(tap(func() { a.openHandoffModal("") }))
 			if len(s.AutoApprove) > 0 {
-				menuOption(c, "shield", "撤销本会话的自动批准", false).OnClick(func() { s.AutoApprove = nil; a.MoreMenu = false; a.Live.Notice = "已撤销本会话的自动批准" })
+				menuOption("shield", "撤销本会话的自动批准", false).OnClick(tap(func() { s.AutoApprove = nil; a.MoreMenu = false; a.Live.Notice = "已撤销本会话的自动批准" }))
 			}
 			label := "置顶会话"
 			if s.Pinned {
 				label = "取消置顶"
 			}
-			menuOption(c, "pin", label, false).Disabled(s.RemoteID == "").OnClick(func() { a.patchLiveSession(map[string]any{"pinned": !s.Pinned}) })
+			menuOption("pin", label, false).Disabled(live(func() bool { return s.RemoteID == "" })).OnClick(tap(func() { a.patchLiveSession(map[string]any{"pinned": !s.Pinned}) }))
 			label = "归档会话"
 			if s.Archived {
 				label = "恢复会话"
 			}
-			menuOption(c, "archive", label, false).Disabled(s.RemoteID == "" || s.Running).OnClick(func() { a.patchLiveSession(map[string]any{"archived": !s.Archived}) })
-			menuOption(c, "copy", "复制会话文本", false).OnClick(func() {
+			menuOption("archive", label, false).Disabled(live(func() bool { return s.RemoteID == "" || s.Running })).OnClick(tap(func() { a.patchLiveSession(map[string]any{"archived": !s.Archived}) }))
+			menuOption("copy", "复制会话文本", false).OnClick(tap(func() {
 				c.WriteClipboard(copyNativeConversation(s))
 				a.MoreMenu = false
-			})
-			menuCaption(c, "显示密度")
+			}))
+			menuCaption("显示密度")
 			for _, choice := range []struct{ id, label string }{{"summary", "简洁"}, {"normal", "标准"}, {"verbose", "详细"}} {
-				menuOption(c.Key(choice.id), "", choice.label, s.Density == choice.id || s.Density == "" && choice.id == "normal").OnClick(func() { s.Density = choice.id; a.MoreMenu = false })
+				menuOption("", choice.label, live(func() bool { return s.Density == choice.id || s.Density == "" && choice.id == "normal" })).OnClick(tap(func() { s.Density = choice.id; a.MoreMenu = false }))
 			}
-			menuOption(c, "search", "搜索当前会话", false).OnClick(func() { s.FindOpen = true; s.FindFocus = true; a.MoreMenu = false })
-			menuOption(c, "activity", "检查上下文", false).Disabled(s.RemoteID == "").OnClick(func() { a.openResource("context"); a.MoreMenu = false })
-			menuOption(c, "", "删除会话", false).Disabled(s.RemoteID == "" || s.Running || s.Pending).OnClick(func() {
+			menuOption("search", "搜索当前会话", false).OnClick(tap(func() { s.FindOpen = true; s.FindFocus = true; a.MoreMenu = false }))
+			menuOption("activity", "检查上下文", false).Disabled(live(func() bool { return s.RemoteID == "" })).OnClick(tap(func() { a.openResource("context"); a.MoreMenu = false }))
+			menuOption("", "删除会话", false).Disabled(live(func() bool { return s.RemoteID == "" || s.Running || s.Pending })).OnClick(tap(func() {
 				id := s.RemoteID
 				l.Confirm = &nativeConfirmation{"删除会话？", s.Title + "；这会永久删除当前主机上的会话记录。", func() {
 					a.operation("delete-session", "DELETE", sessionPath(id), nil, func(any) { a.refreshLiveSessions("") })
 				}}
 				a.MoreMenu = false
-			})
+			}))
 		})
 	})
 }
-func (a *preview) liveComposer(c *ui.Context) {
+func (a *preview) liveComposer() {
+	c := ui.Current()
 	s := a.current()
 	l := a.Live
-	viewportWidth, viewportHeight := c.Size()
-	compactPhone := phoneClient && viewportWidth > viewportHeight
-	ui.Column(c).Padding(8, 20, 14, 20).Children(func() {
-		ui.Column(c).FillWidth().MaxWidth(776).MinWidth(0).Margin(0, ui.Auto).Gap(9).Children(func() {
+	sizeWindow := c.Size()
+	compactPhone := phoneClient && sizeWindow.Peek().Width > sizeWindow.Peek().Height
+	ui.Column().Style(style.Padding(8, 20, 14, 20)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.MaxWidth(776), style.MinWidth(0), style.Margin(0, style.AutoMargin), style.Gap(9)).Children(func() {
+			ui.Show(live(func() bool { return len(s.Confirmations) > 0 }), func() {
 
-			if len(s.Confirmations) > 0 {
-				a.liveApproval(c, s)
-			}
-			if len(s.Queue.Items) > 0 {
-				ui.Column(c).Gap(6).Padding(10).Background(c.Theme().Surface).Radius(8).Children(func() {
-					ui.Row(c).Children(func() {
+				a.liveApproval(s)
+
+			})
+			ui.Show(live(func() bool { return len(s.Queue.Items) > 0 }), func() {
+
+				ui.Column().Style(style.Gap(6), style.Padding(10), style.Background(style.Palette.Surface), style.Radius(8)).Children(func() {
+					ui.Row().Children(func() {
 						label := "当前任务结束后执行"
 						if s.Queue.Paused {
 							label = "待发队列已暂停"
 						}
-						a.note(c, fmt.Sprintf(label+" · %d", len(s.Queue.Items)))
-						ui.Spacer(c)
+						a.note(live(func() string { return fmt.Sprintf(label+" · %d", len(s.Queue.Items)) }))
+						ui.Spacer()
 						label, act := "暂停队列", "pause"
 						if s.Queue.Paused {
 							label, act = "继续队列", "resume"
 						}
-						a.action(c, label).Disabled(l.Loading["queue/"+s.RemoteID]).OnClick(func() { a.queueAction(s, act, "", "") })
+						a.action(label).Disabled(live(func() bool { return l.Loading["queue/"+s.RemoteID] })).OnClick(tap(func() { a.queueAction(s, act, "", "") }))
 					})
 					if err := l.ResourceErrors["queue/"+s.RemoteID]; err != "" {
-						ui.Text(c, err).FontSize(11).TextColor(c.Theme().Danger)
+						ui.Text(err).Style(style.FontSize(11), style.TextColor(style.Palette.Danger))
 					}
-					for index, item := range s.Queue.Items {
-						ui.Row(c.Key(item.ID)).Gap(6).Children(func() {
-							ui.Text(c, fmt.Sprint(index+1)).FontSize(11).TextColor(c.Theme().TextMuted)
-							if l.EditQueueOwner == s && l.EditQueueID == item.ID {
-								id := item.ID
-								ui.Column(c).Grow(1).MinWidth(0).Gap(6).Children(func() {
-									ui.TextArea(c, &l.QueueDraft).Lines(2, 5).Label("编辑待发消息").AutoFocus().Disabled(l.Loading["queue/"+s.RemoteID])
-									ui.Row(c).Gap(6).Children(func() {
-										a.primary(c, "保存待发消息").Disabled(strings.TrimSpace(l.QueueDraft) == "" || l.Loading["queue/"+s.RemoteID]).OnClick(func() {
-											a.queueAction(s, "edit", id, l.QueueDraft, func() {
-												if l.EditQueueOwner == s && l.EditQueueID == id {
+					ui.For(indexedItems(live(func() []queueItem { return s.Queue.Items })), func(entry indexed[queueItem]) int { return entry.Index }, func(entry indexed[queueItem]) {
+						index, item := entry.Index, entry.Item
+
+						ui.Row().Key(item.ID).Style(style.Gap(6)).Children(func() {
+							ui.Text(fmt.Sprint(index+1)).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+							ui.Show(live(func() bool { return !(l.EditQueueOwner == s && l.EditQueueID == item.ID) }), func() {
+								ui.Text(live(func() string { return item.Prompt })).Tooltip(live(func() string { return item.Prompt })).Style(style.FontSize(12), style.MaxLines(2), style.Grow(1), style.MinWidth(0))
+								if count := len(list(item.Inputs["attachments"])) + len(list(item.Inputs["files"])); count > 0 {
+									a.note(fmt.Sprintf("%d 个上下文", count))
+								}
+								a.action("编辑").Disabled(live(func() bool { return l.Loading["queue/"+s.RemoteID] })).OnClick(tap(func() { l.EditQueueID = item.ID; l.QueueDraft = item.Prompt; l.EditQueueOwner = s }))
+								a.action("立即发送").Disabled(live(func() bool { return l.Loading["queue/"+s.RemoteID] })).OnClick(tap(func() { a.queueAction(s, "send_now", item.ID, "") }))
+								iconButton("x", "移出队列").Disabled(live(func() bool { return l.Loading["queue/"+s.RemoteID] })).OnClick(tap(func() { a.queueAction(s, "remove", item.ID, "") }))
+							}, func() {
+
+								id := derived(func() string { return item.ID })
+								ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(6)).Children(func() {
+									textArea(&l.QueueDraft).Lines(2, 5).Label("编辑待发消息").AutoFocus().Disabled(live(func() bool { return l.Loading["queue/"+s.RemoteID] }))
+									ui.Row().Style(style.Gap(6)).Children(func() {
+										a.primary("保存待发消息").Disabled(live(func() bool { return strings.TrimSpace(l.QueueDraft) == "" || l.Loading["queue/"+s.RemoteID] })).OnClick(tap(func() {
+											a.queueAction(s, "edit", id.Get(), l.QueueDraft, func() {
+												if l.EditQueueOwner == s && l.EditQueueID == id.Get() {
 													l.EditQueueID = ""
 													l.EditQueueOwner = nil
 												}
 											})
-										})
-										a.action(c, "取消编辑待发消息").Disabled(l.Loading["queue/"+s.RemoteID]).OnClick(func() { l.EditQueueID = ""; l.EditQueueOwner = nil })
+										}))
+										a.action("取消编辑待发消息").Disabled(live(func() bool { return l.Loading["queue/"+s.RemoteID] })).OnClick(tap(func() { l.EditQueueID = ""; l.EditQueueOwner = nil }))
 									})
 								})
 								return
-							}
-							ui.Text(c, item.Prompt).Tooltip(item.Prompt).FontSize(12).MaxLines(2).Grow(1).MinWidth(0)
-							if count := len(list(item.Inputs["attachments"])) + len(list(item.Inputs["files"])); count > 0 {
-								a.note(c, fmt.Sprintf("%d 个上下文", count))
-							}
-							a.action(c, "编辑").Disabled(l.Loading["queue/"+s.RemoteID]).OnClick(func() { l.EditQueueID = item.ID; l.QueueDraft = item.Prompt; l.EditQueueOwner = s })
-							a.action(c, "立即发送").Disabled(l.Loading["queue/"+s.RemoteID]).OnClick(func() { a.queueAction(s, "send_now", item.ID, "") })
-							iconButton(c, "x", "移出队列").Disabled(l.Loading["queue/"+s.RemoteID]).OnClick(func() { a.queueAction(s, "remove", item.ID, "") })
+
+							})
 						})
-					}
-				})
-			}
-			if l.PendingVoice != nil {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
-					ui.Text(c, "录音未转写").FontSize(12).TextColor(c.Theme().Warning).Grow(1)
-					a.action(c, "重试转写").Disabled(!l.Connected || l.Config.ActiveHost != l.PendingVoice.Host || l.Loading["voice"]).OnClick(a.retryVoice)
-					a.action(c, "放弃录音").Disabled(l.Loading["voice"]).OnClick(a.discardPendingVoice)
-				})
-			}
-			if l.Loading["compact"] || l.Loading["compact/"+s.RemoteID] {
-				ui.Row(c).Gap(10).FillWidth().AlignItems(ui.Center).Margin(2, 0).Children(func() {
-					ui.Divider(c).Grow(1)
-					ui.Text(c, "正在压缩上下文").FontSize(12).TextColor(c.Theme().TextMuted)
-					ui.Divider(c).Grow(1)
-				})
-			}
-			box := ui.Column(c).Label("输入面板").Padding(13, 14, 10, 14).Gap(6).Radius(12).Background(composerSurface(c)).Border(1, c.Theme().Accent.Alpha(.32))
-			box.Children(func() {
-				if s.SelectedExpertID != "" {
-					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, "发给专家："+s.SelectedExpertName).FontSize(12).TextColor(c.Theme().Accent)
-						iconButton(c, "x", "移除专家").Size(22, 22).OnClick(func() { s.SelectedExpertID, s.SelectedExpertName = "", "" })
+
 					})
-				}
-				a.inputReferences(c, s)
-				a.attachmentChips(c, s)
+				})
+
+			})
+			ui.Show(live(func() bool { return l.PendingVoice != nil }), func() {
+
+				ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
+					ui.Text("录音未转写").Style(style.FontSize(12), style.TextColor(style.Palette.Warning), style.Grow(1))
+					a.action("重试转写").Disabled(live(func() bool { return !l.Connected || l.Config.ActiveHost != l.PendingVoice.Host || l.Loading["voice"] })).OnClick(tap(a.retryVoice))
+					a.action("放弃录音").Disabled(live(func() bool { return l.Loading["voice"] })).OnClick(tap(a.discardPendingVoice))
+				})
+
+			})
+			ui.Show(live(func() bool { return l.Loading["compact"] || l.Loading["compact/"+s.RemoteID] }), func() {
+
+				ui.Row().Style(style.Gap(10), style.Width(style.Fill), style.Align(style.Center), style.Margin(2, 0)).Children(func() {
+					ui.Divider().Style(style.Grow(1))
+					ui.Text("正在压缩上下文").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+					ui.Divider().Style(style.Grow(1))
+				})
+
+			})
+			// TODO(mygo 1.0): .Border(style.Palette.Accent.Alpha(.32)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Border(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			box := ui.Column().Label("输入面板").Style(style.Padding(13, 14, 10, 14), style.Gap(6), style.Radius(12), style.Background(composerSurface()), style.BorderWidth(1), style.BorderColor(style.Palette.Accent.Alpha(.32)))
+			box.Children(func() {
+				ui.Show(live(func() bool { return s.SelectedExpertID != "" }), func() {
+
+					ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+						ui.Text(live(func() string { return "发给专家：" + s.SelectedExpertName })).Style(style.FontSize(12), style.TextColor(style.Palette.Accent))
+						iconButton("x", "移除专家").Style(style.Width(22), style.Height(22)).OnClick(tap(func() { s.SelectedExpertID, s.SelectedExpertName = "", "" }))
+					})
+
+				})
+				a.inputReferences(s)
+				a.attachmentChips(s)
 				renderInput := func() {
 					minLines, maxLines := 2, 6
 					if phoneClient {
@@ -599,11 +704,11 @@ func (a *preview) liveComposer(c *ui.Context) {
 					if !phoneClient {
 						placeholder = "描述你想完成的事…  / 技能和命令 · @ 专家 · # 文件"
 					}
-					input := ui.TextAreaBase(c.Key(fmt.Sprintf("draft-%d", s.ID)), &s.Draft).Bind(&a.Composer).Lines(minLines, maxLines).FontSize(14).LineHeight(1.75).MinWidth(0).Grow(1).Label("消息输入").Placeholder(placeholder).Disabled(s.Archived)
-					services := c.Services()
-					input.OnPaste(func(string) bool { return a.pasteAttachments(services, s) })
-					composing := input.Composing()
-					if input.Changed() && !composing {
+					input := textAreaBase(&s.Draft).Lines(minLines, maxLines).Placeholder(placeholder)
+					input.Key(fmt.Sprintf("draft-%d", s.ID)).Ref(&a.Composer).Style(style.FontSize(14), style.LineHeight(1.75), style.MinWidth(0), style.Grow(1)).Label("消息输入").Disabled(live(func() bool { return s.Archived }))
+					clipboard := c.Clipboard()
+					input.OnPaste(tapB1(func(string) bool { return a.pasteAttachments(clipboard, s) }))
+					updateDraft := func() {
 						if s.composerHistoryActive && s.Draft != s.composerHistoryValue {
 							s.clearComposerHistory()
 						}
@@ -621,8 +726,19 @@ func (a *preview) liveComposer(c *ui.Context) {
 						}
 						a.SlashMenu = strings.HasPrefix(s.Draft, "/") && !strings.ContainsAny(s.Draft, " \n")
 					}
-					input.OnTextKey(func(ev ui.TextKey) bool {
-						if composing || a.current() != s || s.Archived {
+					input.OnChange(tap(func() {
+						if !input.Composing() {
+							updateDraft()
+						}
+					}))
+					ui.Watch(input.Composing, func(composing, previous bool) {
+						if previous && !composing {
+							updateDraft()
+							touch()
+						}
+					})
+					input.OnTextKey(tapB1(func(ev ui.TextKey) bool {
+						if input.Composing() || a.current() != s || s.Archived {
 							return false
 						}
 						s.Draft = ev.Text()
@@ -707,107 +823,139 @@ func (a *preview) liveComposer(c *ui.Context) {
 							return true
 						}
 						return false
-					})
+					}))
 				}
-				ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Gap(4), style.Align(style.Center)).Children(func() {
 					if phoneClient {
-						_, _, keyboardBottom, _ := c.SafeArea()
-						if compactPhone && keyboardBottom > 80 {
-							a.phoneStewardButton(c)
+						insets := c.SafeArea()
+						if compactPhone && insets.Peek().Bottom > 80 {
+							a.phoneStewardButton()
 						}
-						iconButton(c, "plus", "更多输入工具").OnClick(func() { a.PhoneTools = !a.PhoneTools })
+						iconButton("plus", "更多输入工具").OnClick(tap(func() { a.PhoneTools = !a.PhoneTools }))
 					}
 					renderInput()
 					if phoneClient {
-						a.voiceControls(c, s)
-						if s.Running {
-							iconButton(c, "stop", "停止任务").OnClick(a.stop)
-						}
+						a.voiceControls(s)
+						ui.Show(live(func() bool { return s.Running }), func() {
+
+							iconButton("stop", "停止任务").OnClick(tap(a.stop))
+
+						})
 						label := "发送消息"
 						if s.Running || s.Pending {
 							label = "加入发送队列"
 						}
-						iconButton(c, "send", label).Size(44, 44).Background(c.Theme().Accent).TextColor(c.Theme().AccentText).Disabled(!l.Connected || strings.TrimSpace(s.Draft) == "" || s.Sending || s.Archived || l.Loading["queue-add/"+s.RemoteID] || l.Loading["attachments/"+s.RemoteID] || l.Loading["voice"] || l.Voice != nil).OnClick(a.submit)
+						iconButton("send", label).Style(style.Width(44), style.Height(44)).Style(style.Background(style.Palette.Accent), style.TextColor(style.Palette.AccentText)).Disabled(live(func() bool {
+							return !l.Connected || strings.TrimSpace(s.Draft) == "" || s.Sending || s.Archived || l.Loading["queue-add/"+s.RemoteID] || l.Loading["attachments/"+s.RemoteID] || l.Loading["voice"] || l.Voice != nil
+						})).OnClick(tap(a.submit))
 					}
 				})
-				if phoneClient && !l.Connected {
-					ui.Text(c, "主机未连接，草稿已保留；连接恢复后可发送").FontSize(12).TextColor(c.Theme().Warning).Role(ui.RoleStatus)
-				} else if phoneClient && s.Sending {
-					ui.Text(c, "正在发送…").FontSize(12).TextColor(c.Theme().TextMuted).Role(ui.RoleStatus)
-				}
-				tools := ui.Row(c).Gap(3).AlignItems(ui.Center).Wrap()
-				if phoneClient && !a.PhoneTools {
-					tools.Height(0).Clip()
-				}
+				ui.Show(live(func() bool { return phoneClient && !l.Connected }), func() {
+
+					ui.Text("主机未连接，草稿已保留；连接恢复后可发送").Style(style.FontSize(12), style.TextColor(style.Palette.Warning)).Role(ui.RoleStatus)
+
+				}, func() {
+					ui.Show(live(func() bool { return phoneClient && s.Sending }), func() {
+
+						ui.Text("正在发送…").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted)).Role(ui.RoleStatus)
+
+					})
+				})
+				tools := ui.Row().Style(style.Gap(3), style.Align(style.Center), style.Wrap(true)).Style(style.When(live(func() bool { return (phoneClient && !a.PhoneTools) }), style.Height(0), style.Overflow(style.Clip)))
+
 				tools.Children(func() {
-					iconButton(c, "plus", "添加附件").Disabled(!l.Connected || s.Archived || s.Sending || l.Loading["create-session"] || l.Loading["attachments/"+s.RemoteID]).OnClick(a.pickAttachments)
-					permission := flatButton(c, "shield", a.livePermission()).Disabled(s.Running || s.Pending || s.Sending || l.configBusy()).OnClick(func() { a.toggleMenu(&a.PermissionMenu) })
-					if a.livePermission() == "完全权限" {
-						// Auto-approval must stand out from the neutral default.
-						permission.TextColor(c.Theme().Warning).Background(c.Theme().Warning.Alpha(.12)).Tooltip("完全权限：普通工具的修改与命令会自动批准")
-					}
-					a.menuPanel(c, permission, &a.PermissionMenu, func() {
-						menuCaption(c, "工具权限")
-						ui.Column(c).FocusGroup(ui.Vertical).Gap(2).Children(func() {
+					iconButton("plus", "添加附件").Disabled(live(func() bool {
+						return !l.Connected || s.Archived || s.Sending || l.Loading["create-session"] || l.Loading["attachments/"+s.RemoteID]
+					})).OnClick(tap(a.pickAttachments))
+					permission := flatButton("shield", live(func() string { return a.livePermission() })).Disabled(live(func() bool { return s.Running || s.Pending || s.Sending || l.configBusy() })).Style(style.When(live(func() bool { return a.livePermission() == "完全权限" }), style.TextColor(style.Palette.Warning), style.Background(style.Palette.Warning.Alpha(.12)))).Tooltip(live(func() string {
+						if a.livePermission() == "完全权限" {
+							return "完全权限：普通工具的修改与命令会自动批准"
+						}
+						return ""
+					})).OnClick(tap(func() { a.toggleMenu(&a.PermissionMenu) }))
+					a.menuPanel(permission, &a.PermissionMenu, func(panel ui.Element) {
+						menuCaption("工具权限")
+						ui.Column().FocusGroup(ui.Vertical).Style(style.Gap(2)).Children(func() {
 							for _, mode := range []string{"每次询问", "完全权限"} {
-								selected := a.livePermission() == mode
-								option := menuOption(c.Key(mode), "shield", mode, selected).Label("权限：" + mode).Disabled(l.Loading["permission/"+s.RemoteID])
-								if selected {
+								selected := derived(func() bool { return a.livePermission() == mode })
+								option := menuOption("shield", mode, selected.Get).Label("权限：" + mode).Disabled(live(func() bool { return l.Loading["permission/"+s.RemoteID] }))
+								if selected.Peek() {
 									option.AutoFocus()
 								}
-								option.OnClick(func() { a.switchLivePermission(mode) })
+								option.OnClick(tap(func() { a.switchLivePermission(mode) }))
 								text := "有风险的操作执行前由你确认"
 								if mode == "完全权限" {
 									text = "自动批准普通工具的修改与命令"
 								}
-								ui.Text(c, text).Padding(0, 8, 6, 8).FontSize(11).TextColor(c.Theme().TextMuted)
+								ui.Text(text).Style(style.Padding(0, 8, 6, 8), style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 							}
-							a.note(c, "只影响当前会话。MCP 独立批准规则及工作区访问限制仍然生效；服务重启后恢复启动配置。")
+							a.note("只影响当前会话。MCP 独立批准规则及工作区访问限制仍然生效；服务重启后恢复启动配置。")
 						})
 					})
 					// Context usage appears once the host reports it; an empty grey
 					// 「上下文」 read as a disabled control.
-					if len(s.Usage) > 0 {
-						usage, tip, share := "上下文", "查看上下文占用", 0.0
-						if window := number(s.Usage["context_window"]); window > 0 {
-							used := number(s.Usage["estimated_tokens"])
-							share = 100 * used / window
-							usage = fmt.Sprintf("%.0f%%", share)
-							tip = fmt.Sprintf("上下文已用约 %.0f / %.0f tokens（%.1f%%）", used, window, share)
-							if share >= 80 {
-								tip += "；接近上限，可以用 /compact 压缩"
+					ui.Show(live(func() bool { return len(s.Usage) > 0 }), func() {
+
+						share := live(func() float64 {
+							if window := number(s.Usage["context_window"]); window > 0 {
+								return 100 * number(s.Usage["estimated_tokens"]) / window
 							}
+							return 0
+						})
+						usage := live(func() string {
+							if number(s.Usage["context_window"]) > 0 {
+								return fmt.Sprintf("%.0f%%", share())
+							}
+							return "上下文"
+						})
+						tip := live(func() string {
+							window := number(s.Usage["context_window"])
+							if window <= 0 {
+								return "查看上下文占用"
+							}
+							text := fmt.Sprintf("上下文已用约 %.0f / %.0f tokens（%.1f%%）", number(s.Usage["estimated_tokens"]), window, share())
+							if share() >= 80 {
+								text += "；接近上限，可以用 /compact 压缩"
+							}
+							return text
+						})
+						usageButton := flatButton("activity", usage).Label("上下文占用").Tooltip(tip).OnClick(tap(func() { a.toggleMenu(&a.ContextMenu) })).Style(style.When(live(func() bool { return share() >= 80 }), style.TextColor(style.Palette.Warning)))
+
+						a.menuPanel(usageButton, &a.ContextMenu, func(panel ui.Element) {
+							panel.Style(style.Width(332), style.Padding(16))
+							a.contextUsagePanel(s)
+						})
+
+					})
+					name := derived(func() string {
+						name := s.Model
+						if name == "" {
+							name = "选择模型"
 						}
-						usageButton := flatButton(c, "activity", usage).Label("上下文占用").Tooltip(tip).OnClick(func() { a.toggleMenu(&a.ContextMenu) })
-						if share >= 80 {
-							usageButton.TextColor(c.Theme().Warning)
-						}
-						usagePopup := a.menuPanel(c, usageButton, &a.ContextMenu, func() { a.contextUsagePanel(c, s) })
-						if usagePopup.Valid() {
-							usagePopup.Width(332).Padding(16)
-						}
-					}
-					name := s.Model
-					if name == "" {
-						name = "选择模型"
-					}
-					model := flatButton(c, "cpu", name).MaxWidth(180).MinWidth(60).Clip().Tooltip(name).Disabled(s.Running || s.Pending || s.Sending || l.configBusy()).OnClick(func() {
+						return name
+					})
+					model := flatButton("cpu", name.Get).Style(style.MaxWidth(180), style.MinWidth(60), style.Overflow(style.Clip)).Tooltip(name.Get).Disabled(live(func() bool { return s.Running || s.Pending || s.Sending || l.configBusy() })).OnClick(tap(func() {
 						a.toggleMenu(&a.ModelMenu)
 						a.ModelSearch = ""
 						l.ModelIndex = 0
 						l.ModelJump = true
 						a.refreshModels()
-					})
-					a.liveModelPicker(c, model)
-					iconButton(c, "file", "先记下来").Disabled(strings.TrimSpace(s.Draft) == "" || s.Sending || len(s.Attachments) > 0 || len(s.FileReferences) > 0 || l.Loading["capture-save"]).OnClick(func() { a.saveDraftToInbox(s) })
-					flatButton(c, "", "/ 命令").Label("斜杠命令").Tooltip("打开命令菜单（在输入框开头输入 / 也可以）").OnClick(func() { a.toggleMenu(&a.SlashMenu) })
+					}))
+					a.liveModelPicker(model)
+					iconButton("file", "先记下来").Disabled(live(func() bool {
+						return strings.TrimSpace(s.Draft) == "" || s.Sending || len(s.Attachments) > 0 || len(s.FileReferences) > 0 || l.Loading["capture-save"]
+					})).OnClick(tap(func() { a.saveDraftToInbox(s) }))
+					flatButton("", "/ 命令").Label("斜杠命令").Tooltip("打开命令菜单（在输入框开头输入 / 也可以）").OnClick(tap(func() { a.toggleMenu(&a.SlashMenu) }))
+					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if !phoneClient {
-						ui.Spacer(c)
-						a.voiceControls(c, s)
+						ui.Spacer()
+						a.voiceControls(s)
 					}
-					if s.Running && !phoneClient {
-						iconButton(c, "stop", "停止任务").Size(34, 34).Background(c.Theme().Accent).TextColor(c.Theme().AccentText).OnClick(a.stop)
-					}
+					ui.Show(live(func() bool { return s.Running && !phoneClient }), func() {
+
+						iconButton("stop", "停止任务").Style(style.Width(34), style.Height(34)).Style(style.Background(style.Palette.Accent), style.TextColor(style.Palette.AccentText)).OnClick(tap(a.stop))
+
+					})
 					label := "发送消息"
 					if s.Running || s.Pending {
 						label = "加入发送队列"
@@ -817,71 +965,88 @@ func (a *preview) liveComposer(c *ui.Context) {
 						if phoneClient {
 							size = 44
 						}
-						iconButton(c, "send", label).Size(size, size).Background(c.Theme().Accent).TextColor(c.Theme().AccentText).Disabled(!l.Connected || strings.TrimSpace(s.Draft) == "" || s.Sending || s.Archived || l.Loading["queue-add/"+s.RemoteID] || l.Loading["attachments/"+s.RemoteID] || l.Loading["voice"] || l.Voice != nil).OnClick(a.submit)
+						iconButton("send", label).Style(style.Width(size), style.Height(size)).Style(style.Background(style.Palette.Accent), style.TextColor(style.Palette.AccentText)).Disabled(live(func() bool {
+							return !l.Connected || strings.TrimSpace(s.Draft) == "" || s.Sending || s.Archived || l.Loading["queue-add/"+s.RemoteID] || l.Loading["attachments/"+s.RemoteID] || l.Loading["voice"] || l.Voice != nil
+						})).OnClick(tap(a.submit))
 					}
 				})
 			})
-			if value, ok := ui.Drop[fileReference](box); ok {
-				a.addFileReference(s, value)
-			}
-			a.promptFileMentions(c, box, s)
-			a.promptExpertMentions(c, box, s)
-			if paths := box.DroppedFiles(); len(paths) > 0 {
-				a.attachNativeFiles(s, paths)
-			}
-			popup := a.menuPanel(c, box, &a.SlashMenu, func() {
-				menuCaption(c, "命令 · Tab 补全 · Esc 关闭")
-				ui.Scroll(c).Label("命令列表").MaxHeight(300).Children(func() {
-					for index, cmd := range a.commandMatches(s.Draft) {
-						row := menuOption(c.Key(cmd.Name), "", cmd.Name+" · "+cmd.Description, l.CommandIndex == index).OnClick(func() { s.Draft = cmd.Name + " "; a.SlashMenu = false; a.ReturnToComposer = true })
-						if l.CommandJump && l.CommandIndex == index {
-							row.ScrollIntoView()
-						}
-					}
+			box.OnDrop(tap2(func(value fileReference, _ ui.Point) { a.addFileReference(s, value) }))
+			a.promptFileMentions(box, s)
+			a.promptExpertMentions(box, s)
+			box.OnFileDrop(tap1(func(paths []string) {
+				if len(paths) > 0 {
+					a.attachNativeFiles(s, paths)
+				}
+			}))
+			a.menuPanel(box, &a.SlashMenu, func(panel ui.Element) {
+				panel.Label("命令菜单").Style(style.Width(max(240, box.Bounds().W)))
+				menuCaption("命令 · Tab 补全 · Esc 关闭")
+				ui.ScrollView().Label("命令列表").Style(style.MaxHeight(300)).Children(func() {
+					ui.For(indexedItems(live(func() []nativeCommand { return a.commandMatches(s.Draft) })), func(entry indexed[nativeCommand]) string { return entry.Item.Name }, func(entry indexed[nativeCommand]) {
+						index, cmd := entry.Index, entry.Item
+						row := menuOption("", cmd.Name+" · "+cmd.Description, live(func() bool { return l.CommandIndex == index })).OnClick(tap(func() { s.Draft = cmd.Name + " "; a.SlashMenu = false; a.ReturnToComposer = true }))
+						ui.Watch(live(func() bool { return l.CommandJump && l.CommandIndex == index }), func(jump, _ bool) {
+							if jump {
+								row.ScrollIntoView(ui.ScrollIntoViewOptions{})
+								l.CommandJump = false
+								touch()
+							}
+						})
+					})
 				})
-			})
-			l.CommandJump = false
-			if popup.Valid() {
-				popup.Label("命令菜单").AttachTo(box, ui.AnchorTopLeft, ui.AnchorBottomLeft).Width(max(240, box.Bounds().W)).Margin(0, 0, 8, 0)
-			}
+			}, ui.Placement{Side: ui.SideTop, Align: style.Start, Offset: 8})
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if !phoneClient {
-				ui.Row(c).Gap(10).Children(func() {
-					ui.Text(c, "Enter 发送 · Shift+Enter 换行 · 空输入框 ↑↓ 历史").FontSize(11).TextColor(c.Theme().TextMuted)
-					ui.Spacer(c)
-					newSessionShortcut := a.shortcutLabel("新会话")
-					if newSessionShortcut == "" {
-						newSessionShortcut = "⌘ N"
-					}
-					ui.Text(c, newSessionShortcut+" "+a.tr("新会话")).FontSize(11).TextColor(c.Theme().TextMuted)
+				ui.Row().Style(style.Gap(10)).Children(func() {
+					ui.Text("Enter 发送 · Shift+Enter 换行 · 空输入框 ↑↓ 历史").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+					ui.Spacer()
+					newSessionShortcut := derived(func() string {
+						newSessionShortcut := a.shortcutLabel("新会话")
+						if newSessionShortcut == "" {
+							newSessionShortcut = "⌘ N"
+						}
+						return newSessionShortcut
+					})
+					ui.Text(live(func() string { return newSessionShortcut.Get() + " " + a.tr("新会话") })).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 				})
 			}
 		})
 	})
 }
 
-func (a *preview) voiceControls(c *ui.Context, s *session) {
+func (a *preview) voiceControls(s *session) {
 	l := a.Live
-	if l.Voice != nil {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).Gap(2).AlignItems(ui.Center).Height(18).Children(func() {
-				for _, lvl := range l.Voice.Levels() {
-					ui.Box(c).Width(3).Height(max(4, lvl*16)).Radius(1.5).Background(c.Theme().Accent)
+	ui.Show(live(func() bool { return l.Voice != nil }), func() {
+
+		ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+			ui.Row().Style(style.Gap(2), style.Align(style.Center), style.Height(18)).Children(func() {
+				for i := 0; i < 6; i++ {
+					ui.Box().Style(style.Width(3), style.Height(live(func() float32 {
+						if l.Voice == nil {
+							return 4
+						}
+						return max(4, l.Voice.Levels()[i]*16)
+					})), style.Radius(1.5), style.Background(style.Palette.Accent))
 				}
 			})
-			ui.Text(c, fmt.Sprintf("录音 %ds", int(time.Since(l.VoiceStarted).Seconds()))).FontSize(11).TextColor(c.Theme().Accent)
+			ui.Text(live(func() string { return fmt.Sprintf("录音 %ds", int(time.Since(l.VoiceStarted).Seconds())) })).Style(style.FontSize(11), style.TextColor(style.Palette.Accent))
 		})
 		if phoneClient {
-			flatButton(c, "x", "取消").Label("取消录音").Height(44).OnClick(a.cancelVoice)
-			flatButton(c, "stop", "转写").Label("结束录音并转写").Height(44).OnClick(a.startVoice)
+			flatButton("x", "取消").Label("取消录音").Style(style.Height(44)).OnClick(tap(a.cancelVoice))
+			flatButton("stop", "转写").Label("结束录音并转写").Style(style.Height(44)).OnClick(tap(a.startVoice))
 		} else {
-			iconButton(c, "x", "取消录音").OnClick(a.cancelVoice)
-			iconButton(c, "stop", "结束录音并转写").OnClick(a.startVoice)
+			iconButton("x", "取消录音").OnClick(tap(a.cancelVoice))
+			iconButton("stop", "结束录音并转写").OnClick(tap(a.startVoice))
 		}
-	} else if phoneClient {
-		iconButton(c, "mic", "语音输入").Disabled(!l.Connected || s.Archived || l.Loading["voice"] || l.PendingVoice != nil).OnClick(a.startVoice)
-	} else {
-		iconButton(c, "mic", "语音输入").Disabled(!l.Connected || s.Archived || l.Loading["voice"] || l.PendingVoice != nil).OnClick(a.startVoice)
-	}
+
+	}, func() {
+		if phoneClient {
+			iconButton("mic", "语音输入").Disabled(live(func() bool { return !l.Connected || s.Archived || l.Loading["voice"] || l.PendingVoice != nil })).OnClick(tap(a.startVoice))
+		} else {
+			iconButton("mic", "语音输入").Disabled(live(func() bool { return !l.Connected || s.Archived || l.Loading["voice"] || l.PendingVoice != nil })).OnClick(tap(a.startVoice))
+		}
+	})
 }
 func (a *preview) queueAction(s *session, action, id, text string, done ...func()) {
 	if s == nil || a.Live.configBusy() {
@@ -899,87 +1064,144 @@ func (a *preview) queueAction(s *session, action, id, text string, done ...func(
 		}
 	})
 }
-func (a *preview) liveApproval(c *ui.Context, s *session) {
-	if a.autoApprove(s) {
-		return
-	}
-	value := s.Confirmations[0]
+func (a *preview) liveApproval(s *session) {
 	l := a.Live
-	card := ui.Column(c).Label("工具审批").Padding(12, 14).Gap(8).Background(c.Theme().Surface).Border(1, c.Theme().Accent.Alpha(.4)).Radius(8)
-	// Shortcuts act only with focus in the card, so a ⌘↩ typed in the
-	// composer can never approve a command by accident.
-	inCard := card.FocusWithin()
-	card.Children(func() {
-		_, hasQuestions := object(value.Args)["questions"]
-		if hasQuestions || value.ToolName == "ask_user_question" {
-			a.text(c, "需要你回答的问题").Bold()
-			a.questionFields(c, s, value)
-		} else {
-			busy := l.Loading["confirm/"+s.RemoteID]
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				a.text(c, "工具需要你的批准").Bold()
-				ui.Text(c, value.ToolName).Font("monospace").FontSize(11).Padding(1, 6).Radius(4).Background(c.Theme().SurfaceHover).TextColor(c.Theme().TextMuted)
-			})
-			// The reason (e.g. which danger rule matched) is what the user decides on.
-			if value.Description != "" {
-				reason := ui.Text(c, value.Description).Label("审批原因").FontSize(13).LineHeight(1.6)
-				if value.ToolName == "bash" {
-					reason.TextColor(c.Theme().Warning)
-				}
-			}
-			if value.Args != nil {
-				ui.Text(c, pretty(value.Args)).Font("monospace").FontSize(12).MaxLines(5)
-			}
-			ui.TextInput(c, &s.RejectReason).Label("拒绝原因").Placeholder("拒绝原因（可选，会告诉模型）").FontSize(12)
-			if inCard && !busy && c.Shortcut(ui.Cmd, ui.KeyEnter) {
-				a.confirmLive(true)
-			} else if inCard && !busy && c.Shortcut(0, ui.KeyEscape) {
-				a.confirmLive(false)
-			}
-			ui.Row(c).Gap(8).Wrap().Children(func() {
-				a.primary(c, "允许一次 ⌘↩").Label("允许一次").Tooltip("焦点在审批卡片内时可按 ⌘↩").Disabled(busy).OnClick(func() { a.confirmLive(true) })
-				if key, label := approvalScope(value); key != "" {
-					a.action(c, label).Disabled(busy).OnClick(func() { a.allowForSession(key) })
-				}
-				a.action(c, "拒绝 Esc").Label("拒绝").Disabled(busy).OnClick(func() { a.confirmLive(false) })
-			})
+	type autoRequest struct {
+		run, id  string
+		eligible bool
+	}
+	ui.Watch(live(func() autoRequest {
+		if len(s.Confirmations) == 0 {
+			return autoRequest{}
+		}
+		item, run := s.Confirmations[0], s.runID()
+		key, _ := approvalScope(item)
+		alreadySent := s.confirmationAttempted && s.confirmationAttemptRun == run && s.confirmationAttemptID == item.ID
+		return autoRequest{run, item.ID, key != "" && s.AutoApprove[key] && !l.Loading["confirm/"+s.RemoteID] && !alreadySent}
+	}), func(request, _ autoRequest) {
+		if request.eligible && a.autoApprove(s) {
+			touch()
 		}
 	})
-}
-func (a *preview) liveModals(c *ui.Context) {
-	a.mcpEditor(c)
-	a.marketLightbox(c)
-	a.imageLightbox(c)
-	l := a.Live
-	confirm := l.Confirm != nil
-	ui.Modal(c, &confirm, func() {
-		if l.Confirm == nil {
+	type approvalKey struct{ run, id string }
+	remountOn(live(func() approvalKey {
+		if len(s.Confirmations) == 0 {
+			return approvalKey{}
+		}
+		return approvalKey{s.runID(), s.Confirmations[0].ID}
+	}), func() {
+		if len(s.Confirmations) == 0 {
 			return
 		}
-		value := l.Confirm
-		ui.Text(c, value.Title).FontSize(18).Bold()
-		a.note(c, value.Description)
-		ui.Row(c).Gap(10).Children(func() {
-			a.action(c, "取消").OnClick(func() { l.Confirm = nil })
-			a.primary(c, "确认").OnClick(func() { l.Confirm = nil; value.Action() })
+		id, run := s.Confirmations[0].ID, s.runID()
+		value := derived(func() confirmation {
+			if len(s.Confirmations) == 0 || s.runID() != run || s.Confirmations[0].ID != id {
+				return confirmation{}
+			}
+			return s.Confirmations[0]
 		})
-	})
-	if !confirm {
-		l.Confirm = nil
-	}
-	ui.Modal(c, &l.Rename, func() {
-		a.heading(c, "重命名会话")
-		field := ui.TextInput(c, &l.TitleInput).Label("会话名称").Placeholder("输入会话名称").AutoFocus()
-		if field.Submitted() {
-			a.saveRename()
+		busy := live(func() bool { return l.Loading["confirm/"+s.RemoteID] })
+		stillCurrent := func() bool {
+			return a.current() == s && s.runID() == run && len(s.Confirmations) > 0 && s.Confirmations[0].ID == id && !busy()
 		}
-		ui.Row(c).Gap(8).Children(func() {
-			a.action(c, "取消").OnClick(func() { l.Rename = false })
-			a.primary(c, "保存").Disabled(strings.TrimSpace(l.TitleInput) == "").OnClick(a.saveRename)
+		card := ui.Column().Label("工具审批").Style(style.Padding(12, 14), style.Gap(8), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Accent.Alpha(.4)), style.Radius(8))
+		// A shortcut belongs to this card only, and never answers a question.
+		card.OnKey(func(event ui.KeyEvent) bool {
+			if event.Repeat || !stillCurrent() {
+				return false
+			}
+			item := value.Peek()
+			_, hasQuestions := object(item.Args)["questions"]
+			if hasQuestions || item.ToolName == "ask_user_question" {
+				return false
+			}
+			switch {
+			case event.Mods == ui.Cmd && event.Key == ui.KeyEnter:
+				a.confirmLive(true)
+			case event.Mods == 0 && event.Key == ui.KeyEscape:
+				a.confirmLive(false)
+			default:
+				return false
+			}
+			touch()
+			return true
+		})
+		card.Children(func() {
+			ui.Show(live(func() bool {
+				item := value.Get()
+				_, hasQuestions := object(item.Args)["questions"]
+				return hasQuestions || item.ToolName == "ask_user_question"
+			}), func() {
+				a.text("需要你回答的问题").Style(style.FontWeight(style.Bold))
+				a.questionFields(s, value.Peek())
+			}, func() {
+				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+					a.text("工具需要你的批准").Style(style.FontWeight(style.Bold))
+					ui.Text(live(func() string { return value.Get().ToolName })).Style(style.Font("monospace"), style.FontSize(11), style.Padding(1, 6), style.Radius(4), style.Background(style.Palette.SurfaceHover), style.TextColor(style.Palette.TextMuted))
+				})
+				ui.Show(live(func() bool { return value.Get().Description != "" }), func() {
+					ui.Text(live(func() string { return value.Get().Description })).Label("审批原因").Style(style.FontSize(13), style.LineHeight(1.6), style.When(live(func() bool { return value.Get().ToolName == "bash" }), style.TextColor(style.Palette.Warning)))
+				})
+				ui.Show(live(func() bool { return value.Get().Args != nil }), func() {
+					ui.Text(live(func() string { return pretty(value.Get().Args) })).Style(style.Font("monospace"), style.FontSize(12), style.MaxLines(5))
+				})
+				textInput(&s.RejectReason).Placeholder("拒绝原因（可选，会告诉模型）").Label("拒绝原因").Style(style.FontSize(12))
+				ui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
+					a.primary("允许一次 ⌘↩").Label("允许一次").Tooltip("焦点在审批卡片内时可按 ⌘↩").Disabled(busy).OnClick(tap(func() {
+						if stillCurrent() {
+							a.confirmLive(true)
+						}
+					}))
+					ui.Show(live(func() bool { key, _ := approvalScope(value.Get()); return key != "" }), func() {
+						label := live(func() string { _, label := approvalScope(value.Get()); return label })
+						a.action(label).Disabled(busy).OnClick(tap(func() {
+							if stillCurrent() {
+								key, _ := approvalScope(value.Get())
+								if key != "" {
+									a.allowForSession(key)
+								}
+							}
+						}))
+					})
+					a.action("拒绝 Esc").Label("拒绝").Disabled(busy).OnClick(tap(func() {
+						if stillCurrent() {
+							a.confirmLive(false)
+						}
+					}))
+				})
+			})
 		})
 	})
-	a.workspacePathDialog(c)
-	a.handoffModal(c)
+}
+func (a *preview) liveModals() {
+	a.mcpEditor()
+	a.marketLightbox()
+	a.imageLightbox()
+	l := a.Live
+	ui.DialogFor(modalFor(&l.Confirm, func() bool { return true }), func(value *nativeConfirmation, panel ui.Element) {
+		ui.Text(value.Title).Style(style.FontSize(18), style.FontWeight(style.Bold))
+		a.note(value.Description)
+		ui.Row().Style(style.Gap(10)).Children(func() {
+			a.action("取消").OnClick(tap(func() { l.Confirm = nil }))
+			a.primary("确认").OnClick(tap(func() {
+				l.Confirm = nil
+				if value.Action != nil {
+					value.Action()
+				}
+			}))
+		})
+	})
+	ui.Dialog(mirror(&l.Rename), func(panel ui.Element) {
+		a.heading("重命名会话")
+		field := textInput(&l.TitleInput).Placeholder("输入会话名称").OnSubmit(tap(a.saveRename))
+		field.Label("会话名称").AutoFocus()
+		ui.Row().Style(style.Gap(8)).Children(func() {
+			a.action("取消").OnClick(tap(func() { l.Rename = false }))
+			a.primary("保存").Disabled(live(func() bool { return strings.TrimSpace(l.TitleInput) == "" })).OnClick(tap(a.saveRename))
+		})
+	})
+	a.workspacePathDialog()
+	a.handoffModal()
 }
 
 type nativeCommand struct{ Name, Description string }

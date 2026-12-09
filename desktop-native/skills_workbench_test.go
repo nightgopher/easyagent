@@ -47,7 +47,7 @@ func TestSkillsWorkbenchShowsProjectSkillsAndSummarisesPersonalOnes(t *testing.T
 	for _, width := range []int{1240, 900} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			a := fixtureSkillsWorkbench(t)
-			tt := ui.NewTester(a.View, width, 900)
+			tt := ui.NewTester(a.View, float32(width), 900)
 			for _, want := range []string{
 				"本项目技能 · 2", "deploy-notes", "claude-style", "整理部署记录",
 				".agents/skills/deploy-notes/SKILL.md", ".claude/skills/claude-style/SKILL.md",
@@ -161,6 +161,15 @@ func TestSkillsWorkbenchRefreshRescansAndReloadsTheList(t *testing.T) {
 	if !tt.HasText("just-added") || !tt.HasText("本项目技能 · 1") {
 		t.Fatalf("the refreshed list was not shown: %v", tt.Texts())
 	}
+	// A later reload may change metadata while keeping the same source path.
+	data := object(a.Live.Data["capabilities"])
+	object(list(data["skills"])[0])["description"] = "更新后的描述"
+	data["skills"] = append(list(data["skills"]), map[string]any{"name": "personal-new", "scope": "personal"})
+	touch()
+	tt.Frame()
+	if !tt.HasText("更新后的描述") || !tt.HasText("本会话还加载了 1 个个人技能") {
+		t.Fatalf("updated skill metadata or personal summary is stale: %v", tt.Texts())
+	}
 }
 
 func TestSkillsWorkbenchRefreshWaitsForARunningTask(t *testing.T) {
@@ -191,6 +200,7 @@ func TestSkillsWorkbenchHidesOpenFolderOnRemoteHosts(t *testing.T) {
 	}
 	a.Live.Config.Hosts = []hostConfig{{ID: "mini", Name: "迷你主机", URL: "http://192.0.2.10:8080"}}
 	a.Live.Config.ActiveHost = "mini"
+	touch()
 	tt.Frame()
 	if tt.HasText("打开文件夹") {
 		t.Fatal("a remote host's folders are not on this machine")

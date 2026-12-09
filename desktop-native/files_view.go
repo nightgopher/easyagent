@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -143,206 +144,289 @@ func fuzzyPaths(paths []string, query string) []string {
 	}
 	return out
 }
-func (a *preview) nativeTreeNode(c *ui.Context, path, name string, isDir bool, depth int) {
+func (a *preview) nativeTreeNode(path, name string, isDir bool, depth int) {
 	w := &a.Live.Workbench
 	if !isDir {
-		fileButton(c, name).Label("打开文件："+path).Drag(fileReference{Path: path, Workspace: a.current().Workspace, Host: a.Live.Config.ActiveHost}).Justify(ui.Start).FillWidth().MinWidth(0).Padding(5, 8+float32(depth)*13).FontSize(12).Tooltip(path).OnClick(func() { a.openNativeFile(path) })
+		fileButton(name).Label("打开文件："+path).Drag(fileReference{Path: path, Workspace: a.current().Workspace, Host: a.Live.Config.ActiveHost}).Style(style.Justify(style.Start), style.Width(style.Fill), style.MinWidth(0), style.Padding(5, 8+float32(depth)*13), style.FontSize(12)).Tooltip(path).OnClick(tap(func() { a.openNativeFile(path) }))
 		return
 	}
 	d := w.Directories[path]
-	expanded := d != nil && d.Open
+	expanded := derived(func() bool { return d != nil && d.Open })
 	glyph := "chevron-right"
-	if expanded {
+	if expanded.Peek() {
 		glyph = "chevron-down"
 	}
-	ui.ButtonBase(c.Key(path)).Label("目录："+path).Expanded(expanded).Justify(ui.Start).FillWidth().MinWidth(0).Padding(5, 8+float32(depth)*13).Gap(6).FontSize(12).OnClick(func() {
+	ui.ButtonBase().Key(path).Label("目录："+path).Expanded(expanded.Get).Style(style.Justify(style.Start), style.Width(style.Fill), style.MinWidth(0), style.Padding(5, 8+float32(depth)*13), style.Gap(6), style.FontSize(12)).OnClick(tap(func() {
 		if d == nil {
 			a.readNativeDirectory(path)
 		} else {
 			d.Open = !d.Open
 		}
-	}).Children(func() { icon(c, glyph); icon(c, "folder"); ui.Text(c, name).SingleLine().MinWidth(0) })
-	if !expanded {
+	})).Children(func() {
+		icon(glyph)
+		icon("folder")
+		ui.Text(name).Style(style.SingleLine(true), style.MinWidth(0))
+	})
+	if !expanded.Peek() {
 		return
 	}
-	if d.Loading {
-		a.note(c, "正在读取目录…")
-		return
-	}
-	if d.Error != "" {
-		ui.Column(c).Padding(8, 16).Gap(8).Children(func() {
-			a.note(c, d.Error)
-			a.action(c, "重试目录").AlignSelf(ui.Start).OnClick(func() { delete(w.Directories, path); a.readNativeDirectory(path) })
+	ui.Show(live(func() bool { return !(d.Loading) }), func() {
+		ui.Show(live(func() bool { return !(d.Error != "") }), func() {
+			ui.For(indexedItems(live(func() []any { return d.Entries })), func(row indexed[any]) int { return row.Index }, func(row indexed[any]) {
+				_, raw := row.Index, row.Item
+
+				entry := derived(func() map[string]any { return object(raw) })
+				a.nativeTreeNode(str(entry.Peek()["path"]), str(entry.Peek()["name"]), boolean(entry.Peek()["isDir"]), depth+1)
+
+			})
+		}, func() {
+
+			ui.Column().Style(style.Padding(8, 16), style.Gap(8)).Children(func() {
+				a.note(live(func() string { return d.Error }))
+				a.action("重试目录").Style(style.AlignSelf(style.Start)).OnClick(tap(func() { delete(w.Directories, path); a.readNativeDirectory(path) }))
+			})
+			return
+
 		})
+	}, func() {
+
+		a.note("正在读取目录…")
 		return
-	}
-	for _, raw := range d.Entries {
-		entry := object(raw)
-		a.nativeTreeNode(c.Key(str(entry["path"])), str(entry["path"]), str(entry["name"]), boolean(entry["isDir"]), depth+1)
-	}
+
+	})
 }
-func (a *preview) filesWorkbench(c *ui.Context) {
+func (a *preview) filesWorkbench() {
+	c := ui.Current()
 	l, w, s := a.Live, &a.Live.Workbench, a.current()
 	a.bindFileScope()
 	a.restoreFileTabs()
-	if s.Workspace == "" {
-		ui.Column(c).Grow(1).Padding(20).Children(func() { a.note(c, "选择项目后浏览文件。") })
-		return
-	}
-	f := w.Files[w.ActiveFile]
-	if f != nil && (f.Host != l.Config.ActiveHost || f.Workspace != s.Workspace) {
-		f = nil
-	}
-	browsing := w.ShowTree || f == nil
-	ui.Row(c).Height(36).Gap(4).Padding(0, 6).BorderWidth(0, 0, 1, 0).BorderColor(c.Theme().Border).Children(func() {
-		label := "目录"
-		glyph := "folder"
-		if browsing && f != nil {
-			label = "返回文件"
-			glyph = "arrow-left"
+	ui.Show(live(func() bool { return !(s.Workspace == "") }), func() {
+		type filePaneKey struct {
+			active string
+			tree   bool
+			file   *nativeFile
 		}
-		flatButton(c, glyph, label).FontSize(11).Disabled(f == nil).OnClick(func() { w.ShowTree = !w.ShowTree })
-		ui.ScrollHorizontal(c).Grow(1).MinWidth(0).Height(34).Children(func() {
-			ui.Row(c).Gap(2).Children(func() {
-				for _, key := range w.Tabs {
-					file := w.Files[key]
-					if file == nil || file.Host != l.Config.ActiveHost || file.Workspace != s.Workspace {
-						continue
-					}
-					ui.Row(c.Key(key)).Gap(1).Background(func() ui.Color {
-						if key == w.ActiveFile {
-							return c.Theme().SurfaceHover
-						}
-						return c.Theme().Background
-					}()).Children(func() {
-						title := portableBase(file.Path)
-						if file.Code != nil && file.Code.Buffer.Modified() {
-							title += " •"
-						}
-						flatButton(c, "file", title).Label("文件标签：" + file.Path).FontSize(11).MaxWidth(160).MinWidth(0).OnClick(func() { w.ActiveFile = key; w.ShowTree = false })
-						iconButton(c, "x", "关闭标签："+file.Path).Size(22, 26).OnClick(func() { a.requestCloseNativeFile(key) })
+		remountOn(live(func() filePaneKey { return filePaneKey{w.ActiveFile, w.ShowTree, w.Files[w.ActiveFile]} }), func() {
+			f := w.Files[w.ActiveFile]
+			if f != nil && (f.Host != l.Config.ActiveHost || f.Workspace != s.Workspace) {
+				f = nil
+			}
+			browsing := derived(func() bool { return w.ShowTree || f == nil })
+			ui.Row().Style(style.Height(36), style.Gap(4), style.Padding(0, 6), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+				label := "目录"
+				glyph := "folder"
+				if browsing.Peek() && f != nil {
+					label = "返回文件"
+					glyph = "arrow-left"
+				}
+				flatButton(glyph, label).Style(style.FontSize(11)).Disabled(live(func() bool { return f == nil })).OnClick(tap(func() { w.ShowTree = !w.ShowTree }))
+				ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Grow(1), style.MinWidth(0), style.Height(34)).Children(func() {
+					ui.Row().Style(style.Gap(2)).Children(func() {
+						ui.For(indexedItems(live(func() []string { return w.Tabs })), func(entry indexed[string]) int { return entry.Index }, func(entry indexed[string]) {
+							_, key := entry.Index, entry.Item
+
+							file := w.Files[key]
+							if file == nil || file.Host != l.Config.ActiveHost || file.Workspace != s.Workspace {
+								return
+							}
+							tabColor := func() style.Color {
+								if key == w.ActiveFile {
+									return style.Palette.SurfaceHover
+								}
+								return style.Palette.Background
+							}()
+							ui.Row().Key(key).Style(style.Gap(1), style.Background(tabColor)).Children(func() {
+								title := derived(func() string {
+									title := portableBase(file.Path)
+									if file.Code != nil && file.Code.Buffer.Modified() {
+										title += " •"
+									}
+									return title
+								})
+								flatButton("file", title.Get).Label(live(func() string { return "文件标签：" + file.Path })).Style(style.FontSize(11), style.MaxWidth(160), style.MinWidth(0)).OnClick(tap(func() { w.ActiveFile = key; w.ShowTree = false }))
+								iconButton("x", live(func() string { return "关闭标签：" + file.Path })).Style(style.Width(22), style.Height(26)).OnClick(tap(func() { a.requestCloseNativeFile(key) }))
+							})
+
+						})
 					})
-				}
-			})
-		})
-		if f != nil && !browsing {
-			iconButton(c, "download", "导出文件").Size(26, 28).OnClick(func() { a.exportNativeFile(f) })
-			open := iconButton(c, "menu", "文件打开方式").Size(26, 28).OnClick(func() { w.FileOpenMenu = !w.FileOpenMenu })
-			a.menuPanel(c, open, &w.FileOpenMenu, func() {
-				menuOption(c, "copy", "复制文件路径", false).OnClick(func() { c.WriteClipboard(f.Path); w.FileOpenMenu = false })
-				menuOption(c, "folder", "在 Finder 中显示", false).Disabled(!a.Settings.host().Local).OnClick(func() { w.FileOpenMenu = false; go mygo.Shell.ShowItemInFolder(f.Path) })
-				menuOption(c, "terminal", "在终端中打开", false).Disabled(!a.Settings.host().Local).OnClick(func() {
-					w.FileOpenMenu = false
-					a.sendToTerminal("cd " + shellQuote(filepath.Dir(f.Path)) + "\r")
 				})
-				menuOption(c, "plus", "添加到消息", false).OnClick(func() {
-					a.addFileReference(s, fileReference{Path: f.Path, Workspace: s.Workspace, Host: l.Config.ActiveHost})
-					w.FileOpenMenu = false
-					a.ReturnToComposer = true
-				})
-			})
-		}
-	})
-	if browsing {
-		ui.Column(c).Padding(8, 12).Gap(8).Children(func() {
-			ui.Text(c, portableBase(s.Workspace)).FontSize(12).FontWeight(500).Tooltip(s.Workspace)
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				icon(c, "search")
-				input := ui.TextInputBase(c, &w.Search).Label("搜索工作区文件").Placeholder("搜索文件名…").Grow(1).MinWidth(0).FontSize(12)
-				if input.Changed() && strings.TrimSpace(w.Search) != "" {
-					a.searchNativeFiles()
-				}
-				if w.Search != "" {
-					iconButton(c, "x", "清除文件搜索").Size(20, 22).OnClick(func() { w.Search = "" })
-				}
-			})
-		})
-		ui.Scroll(c.Key("tree/"+w.FileScope)).Grow(1).MinHeight(0).Padding(0, 6, 12, 6).Children(func() {
-			if strings.TrimSpace(w.Search) != "" {
-				if w.SearchLoading {
-					a.note(c, "正在搜索…")
-					return
-				}
-				if err := l.ResourceErrors["file-search"]; err != "" {
-					a.note(c, err)
-					a.action(c, "重试搜索").OnClick(a.searchNativeFiles)
-					return
-				}
-				results := fuzzyPaths(w.SearchFiles, w.Search)
-				if len(results) == 0 {
-					a.note(c, "没有匹配的文件。")
-				}
-				for _, rel := range results {
-					path := strings.TrimRight(s.Workspace, "/\\") + "/" + rel
-					ui.Column(c.Key(path)).Children(func() {
-						fileButton(c, portableBase(rel)).Label("打开文件：" + path).Drag(fileReference{Path: path, Workspace: s.Workspace, Host: l.Config.ActiveHost}).Justify(ui.Start).FillWidth().MinWidth(0).FontSize(12).OnClick(func() { a.openNativeFile(path) })
-						if dir := filepath.Dir(rel); dir != "." {
-							ui.Text(c, dir).FontSize(10).TextColor(c.Theme().TextMuted).Padding(0, 26, 4, 26)
-						}
+				ui.Show(live(func() bool { return f != nil && !browsing.Get() }), func() {
+
+					iconButton("download", "导出文件").Style(style.Width(26), style.Height(28)).OnClick(tap(func() { a.exportNativeFile(f) }))
+					open := iconButton("menu", "文件打开方式").Style(style.Width(26), style.Height(28)).OnClick(tap(func() { w.FileOpenMenu = !w.FileOpenMenu }))
+					a.menuPanel(open, &w.FileOpenMenu, func(panel ui.Element) {
+						menuOption("copy", "复制文件路径", false).OnClick(tap(func() { c.WriteClipboard(f.Path); w.FileOpenMenu = false }))
+						menuOption("folder", "在 Finder 中显示", false).Disabled(live(func() bool { return !a.Settings.host().Local })).OnClick(tap(func() { w.FileOpenMenu = false; go mygo.Shell.ShowItemInFolder(f.Path) }))
+						menuOption("terminal", "在终端中打开", false).Disabled(live(func() bool { return !a.Settings.host().Local })).OnClick(tap(func() {
+							w.FileOpenMenu = false
+							a.sendToTerminal("cd " + shellQuote(filepath.Dir(f.Path)) + "\r")
+						}))
+						menuOption("plus", "添加到消息", false).OnClick(tap(func() {
+							a.addFileReference(s, fileReference{Path: f.Path, Workspace: s.Workspace, Host: l.Config.ActiveHost})
+							w.FileOpenMenu = false
+							a.ReturnToComposer = true
+						}))
 					})
-				}
+
+				})
+			})
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if browsing.Peek() {
+				ui.Column().Style(style.Padding(8, 12), style.Gap(8)).Children(func() {
+					ui.Text(live(func() string { return portableBase(s.Workspace) })).Style(style.FontSize(12), style.FontWeight(500)).Tooltip(live(func() string { return s.Workspace }))
+					ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+						icon("search")
+						input := textInputBase(&w.Search).Placeholder("搜索文件名…").Label("搜索工作区文件").Style(style.Grow(1), style.MinWidth(0), style.FontSize(12))
+						input.OnChange(tap(func() {
+							if strings.TrimSpace(w.Search) != "" {
+								a.searchNativeFiles()
+							}
+						}))
+						ui.Show(live(func() bool { return w.Search != "" }), func() {
+
+							iconButton("x", "清除文件搜索").Style(style.Width(20), style.Height(22)).OnClick(tap(func() { w.Search = "" }))
+
+						})
+					})
+				})
+				ui.ScrollView().Key("tree/"+w.FileScope).Style(style.Grow(1), style.MinHeight(0), style.Padding(0, 6, 12, 6)).Children(func() {
+					ui.Show(live(func() bool { return strings.TrimSpace(w.Search) != "" }), func() {
+						ui.Show(live(func() bool { return w.SearchLoading }), func() {
+							a.note("正在搜索…")
+						}, func() {
+							ui.Show(live(func() bool { return l.ResourceErrors["file-search"] != "" }), func() {
+								a.note(live(func() string { return l.ResourceErrors["file-search"] }))
+								a.action("重试搜索").OnClick(tap(a.searchNativeFiles))
+							}, func() {
+								results := derived(func() []string { return fuzzyPaths(w.SearchFiles, w.Search) })
+								ui.Show(live(func() bool { return len(results.Get()) == 0 }), func() { a.note("没有匹配的文件。") })
+								ui.For(indexedItems(results.Get), func(row indexed[string]) int { return row.Index }, func(row indexed[string]) {
+									rel := row.Item
+									path := strings.TrimRight(s.Workspace, "/\\") + "/" + rel
+									ui.Column().Key(path).Children(func() {
+										fileButton(portableBase(rel)).Label("打开文件："+path).Drag(fileReference{Path: path, Workspace: s.Workspace, Host: l.Config.ActiveHost}).Style(style.Justify(style.Start), style.Width(style.Fill), style.MinWidth(0), style.FontSize(12)).OnClick(tap(func() { a.openNativeFile(path) }))
+										if dir := filepath.Dir(rel); dir != "." {
+											ui.Text(dir).Style(style.FontSize(10), style.TextColor(style.Palette.TextMuted), style.Padding(0, 26, 4, 26))
+										}
+									})
+								})
+							})
+						})
+					}, func() {
+						ui.Watch(live(func() bool { return w.Directories[s.Workspace] == nil }), func(load, _ bool) {
+							if load {
+								a.readNativeDirectory(s.Workspace)
+							}
+						})
+						a.nativeTreeNode(s.Workspace, portableBase(s.Workspace), true, 0)
+					})
+				})
 				return
 			}
-			if w.Directories[s.Workspace] == nil {
-				a.readNativeDirectory(s.Workspace)
-			}
-			a.nativeTreeNode(c, s.Workspace, portableBase(s.Workspace), true, 0)
+			ui.Show(live(func() bool { return !(f.Loading) }), func() {
+				ui.Show(live(func() bool { return !(f.Error != "") }), func() {
+					ui.Row().Style(style.Wrap(true), style.Gap(6), style.Padding(6, 10), style.Align(style.Center)).Children(func() {
+						ui.Text(live(func() string {
+							return portableBase(s.Workspace) + " › " + strings.ReplaceAll(relativeWorkspace(s.Workspace, f.Path), "/", " › ")
+						})).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.Grow(1), style.MinWidth(0), style.SingleLine(true)).Tooltip(live(func() string { return f.Path }))
+						ui.Show(live(func() bool { return f.Code != nil }), func() {
+
+							ui.Show(live(func() bool { return f.Editing }), func() {
+
+								ui.Show(live(func() bool { return f.Code.Buffer.Modified() }), func() {
+
+									ui.Text("未保存").Style(style.FontSize(11), style.TextColor(style.Palette.Warning))
+
+								})
+								a.action("取消编辑").Style(style.FontSize(11)).OnClick(tap(func() { f.Code.Buffer.Reset(f.Original); f.Editing = false }))
+								a.primary("保存").Style(style.FontSize(11)).Disabled(live(func() bool { return l.Loading["file-save"] })).OnClick(tap(func() { a.saveNativeFile(f) }))
+
+							}, func() {
+
+								ui.Show(live(func() bool { return markdownPath(f.Path) }), func() {
+
+									tabButton("预览", live(func() bool { return f.Preview })).Style(style.FontSize(11)).OnClick(tap(func() { f.Preview = true }))
+									tabButton("源码", live(func() bool { return !f.Preview })).Style(style.FontSize(11)).OnClick(tap(func() { f.Preview = false }))
+
+								})
+								flatButton("edit", "编辑").Style(style.FontSize(11)).OnClick(tap(func() { f.Editing = true }))
+
+							})
+
+						})
+					})
+					ui.Show(live(func() bool { return f.Kind == "pdf" }), func() {
+
+						a.pdfFileView(f)
+
+					}, func() {
+						ui.Show(live(func() bool { return f.Image != nil || f.SVG != nil }), func() {
+
+							ui.ScrollView().Style(style.Grow(1), style.Padding(12)).TrackScroll(f.Scroll.get()).Children(func() {
+								ui.Show(live(func() bool { return f.Image != nil }), func() {
+
+									ui.Image(live(func() ui.ImageSource { return f.Image })).Fit(ui.Contain).Style(style.Width(style.Fill))
+
+								}, func() {
+
+									ui.Image(live(func() ui.ImageSource { return f.SVG })).Fit(ui.Contain).Style(style.Width(style.Fill))
+
+								})
+							})
+
+						}, func() {
+							ui.Show(live(func() bool { return f.Preview && !f.Editing && markdownPath(f.Path) }), func() {
+
+								ui.ScrollView().Style(style.Grow(1), style.MinHeight(0), style.Padding(14)).TrackScroll(f.Scroll.get()).Children(func() { a.renderSessionMarkdown(&f.Markdown, f.Code.Buffer.String(), a.current(), f.Path, false) })
+
+							}, func() {
+								ui.Show(live(func() bool { return f.Code != nil }), func() {
+
+									remountOn(live(func() bool { return f.Editing }), func() {
+										f.Code.ReadOnly = !f.Editing
+										editor.View(f.Code).Style(style.Grow(1), style.Width(style.Fill)).Label("文件编辑器").OnKey(func(event ui.KeyEvent) bool {
+											if f.Editing && event.Mods == ui.Cmd && event.Key == ui.KeyS && !event.Repeat {
+												a.saveNativeFile(f)
+												touch()
+												return true
+											}
+											return false
+										})
+									})
+
+								}, func() {
+
+									ui.Column().Style(style.Grow(1), style.Padding(20), style.Gap(10)).Children(func() {
+										a.note("此文件不支持文本预览。")
+										a.action("导出文件").Style(style.AlignSelf(style.Start)).OnClick(tap(func() { a.exportNativeFile(f) }))
+									})
+
+								})
+							})
+						})
+					})
+				}, func() {
+
+					ui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
+						ui.Text(live(func() string { return f.Error })).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
+						a.action("重新打开文件").Style(style.AlignSelf(style.Start)).OnClick(tap(func() { a.closeNativeFile(w.ActiveFile); a.openNativeFile(f.Path) }))
+					})
+					return
+
+				})
+			}, func() {
+
+				ui.Text("正在读取文件…").Style(style.Padding(16))
+				return
+
+			})
 		})
+	}, func() {
+
+		ui.Column().Style(style.Grow(1), style.Padding(20)).Children(func() { a.note("选择项目后浏览文件。") })
 		return
-	}
-	if f.Loading {
-		ui.Text(c, "正在读取文件…").Padding(16)
-		return
-	}
-	if f.Error != "" {
-		ui.Column(c).Padding(16).Gap(10).Children(func() {
-			ui.Text(c, f.Error).FontSize(12).TextColor(c.Theme().Danger)
-			a.action(c, "重新打开文件").AlignSelf(ui.Start).OnClick(func() { a.closeNativeFile(w.ActiveFile); a.openNativeFile(f.Path) })
-		})
-		return
-	}
-	ui.Row(c).Wrap().Gap(6).Padding(6, 10).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, portableBase(s.Workspace)+" › "+strings.ReplaceAll(relativeWorkspace(s.Workspace, f.Path), "/", " › ")).FontSize(11).TextColor(c.Theme().TextMuted).Grow(1).MinWidth(0).SingleLine().Tooltip(f.Path)
-		if f.Code != nil {
-			if f.Editing {
-				if f.Code.Buffer.Modified() {
-					ui.Text(c, "未保存").FontSize(11).TextColor(c.Theme().Warning)
-				}
-				a.action(c, "取消编辑").FontSize(11).OnClick(func() { f.Code.Buffer.Reset(f.Original); f.Editing = false })
-				a.primary(c, "保存").FontSize(11).Disabled(l.Loading["file-save"]).OnClick(func() { a.saveNativeFile(f) })
-			} else {
-				if markdownPath(f.Path) {
-					tabButton(c, "预览", f.Preview).FontSize(11).OnClick(func() { f.Preview = true })
-					tabButton(c, "源码", !f.Preview).FontSize(11).OnClick(func() { f.Preview = false })
-				}
-				flatButton(c, "edit", "编辑").FontSize(11).OnClick(func() { f.Editing = true })
-			}
-		}
+
 	})
-	if f.Kind == "pdf" {
-		a.pdfFileView(c, f)
-	} else if f.Image != nil || f.SVG != nil {
-		ui.Scroll(c).Grow(1).TrackScroll(&f.Scroll).Padding(12).Children(func() {
-			if f.Image != nil {
-				ui.Image(c, f.Image).FillWidth().Fit(ui.Contain)
-			} else {
-				ui.Image(c, f.SVG).FillWidth().Fit(ui.Contain)
-			}
-		})
-	} else if f.Preview && !f.Editing && markdownPath(f.Path) {
-		ui.Scroll(c).Grow(1).MinHeight(0).TrackScroll(&f.Scroll).Padding(14).Children(func() { a.renderSessionMarkdown(c, &f.Markdown, f.Code.Buffer.String(), a.current(), f.Path, false) })
-	} else if f.Code != nil {
-		f.Code.ReadOnly = !f.Editing
-		editor.View(c, f.Code).Grow(1).FillWidth().Label("文件编辑器")
-		if f.Editing && f.Code.Focused() && c.Shortcut(ui.Cmd, ui.KeyS) {
-			a.saveNativeFile(f)
-		}
-	} else {
-		ui.Column(c).Grow(1).Padding(20).Gap(10).Children(func() {
-			a.note(c, "此文件不支持文本预览。")
-			a.action(c, "导出文件").AlignSelf(ui.Start).OnClick(func() { a.exportNativeFile(f) })
-		})
-	}
 }
 func shellQuote(text string) string { return "'" + strings.ReplaceAll(text, "'", "'\\''") + "'" }
 func markdownPath(path string) bool {
@@ -369,25 +453,22 @@ func (a *preview) openNativeFile(path string) {
 	}
 	key := workspaceFileKey(host, workspace, path)
 	if w.Files[key] != nil {
-		w.ActiveFile = key
-		w.ShowTree = false
+		w.ActiveFile, w.ShowTree = key, false
 		return
 	}
 	f := &nativeFile{Path: path, SessionID: sid, Workspace: workspace, Host: host, Loading: true, Zoom: 1}
 	w.Files[key] = f
 	w.Tabs = append(w.Tabs, key)
-	w.ActiveFile = key
-	w.ShowTree = false
+	w.ActiveFile, w.ShowTree = key, false
 	ext := strings.ToLower(filepath.Ext(path))
 	resource := "read-file"
 	switch ext {
 	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg":
-		f.Kind = "image"
-		resource = "read-file-base64"
+		f.Kind, resource = "image", "read-file-base64"
 	case ".pdf":
-		f.Kind = "pdf"
-		resource = "file-data"
+		f.Kind, resource = "pdf", "file-data"
 	}
+	kind := f.Kind
 	epoch, ctx, b := l.epoch, l.hostCtx, l.Client
 	go func() {
 		var value map[string]any
@@ -397,7 +478,7 @@ func (a *preview) openNativeFile(path string) {
 		var svg *ui.SVG
 		if err == nil && resource != "read-file" {
 			data, err = base64.StdEncoding.DecodeString(str(value["data"]))
-			if err == nil && f.Kind == "image" {
+			if err == nil && kind == "image" {
 				if ext == ".svg" {
 					svg, err = ui.ParseSVG(data)
 				} else {
@@ -414,9 +495,7 @@ func (a *preview) openNativeFile(path string) {
 				f.Error = err.Error()
 				return
 			}
-			f.Data = data
-			f.Image = bitmap
-			f.SVG = svg
+			f.Data, f.Image, f.SVG = data, bitmap, svg
 			if resource == "read-file" {
 				f.Original = str(value["content"])
 				if !strings.ContainsRune(f.Original, 0) {
@@ -430,7 +509,7 @@ func (a *preview) openNativeFile(path string) {
 					}
 				}
 			}
-			if f.Kind == "pdf" {
+			if kind == "pdf" {
 				a.loadPDFPage(f, 0)
 			}
 		})
@@ -456,26 +535,32 @@ func (a *preview) loadPDFPage(f *nativeFile, page int) {
 		})
 	}()
 }
-func (a *preview) pdfFileView(c *ui.Context, f *nativeFile) {
-	ui.Row(c).Gap(8).Padding(6, 12).Children(func() {
-		iconButton(c, "arrow-left", "PDF 上一页").Disabled(f.PDFPage <= 0 || f.Loading).OnClick(func() { a.loadPDFPage(f, f.PDFPage-1) })
-		ui.Text(c, fmt.Sprintf("%d / %d", f.PDFPage+1, f.PDFCount)).FontSize(12)
-		iconButton(c, "chevron-right", "PDF 下一页").Disabled(f.PDFPage+1 >= f.PDFCount || f.Loading).OnClick(func() { a.loadPDFPage(f, f.PDFPage+1) })
-		ui.Spacer(c)
-		flatButton(c, "", "−").Label("缩小 PDF").OnClick(func() { f.Zoom = max(.5, f.Zoom-.25) })
-		flatButton(c, "", fmt.Sprintf("%.0f%%", f.Zoom*100)).OnClick(func() { f.Zoom = 1 })
-		flatButton(c, "", "+").Label("放大 PDF").OnClick(func() { f.Zoom = min(3, f.Zoom+.25) })
+func (a *preview) pdfFileView(f *nativeFile) {
+	ui.Row().Style(style.Gap(8), style.Padding(6, 12)).Children(func() {
+		iconButton("arrow-left", "PDF 上一页").Disabled(live(func() bool { return f.PDFPage <= 0 || f.Loading })).OnClick(tap(func() { a.loadPDFPage(f, f.PDFPage-1) }))
+		ui.Text(live(func() string { return fmt.Sprintf("%d / %d", f.PDFPage+1, f.PDFCount) })).Style(style.FontSize(12))
+		iconButton("chevron-right", "PDF 下一页").Disabled(live(func() bool { return f.PDFPage+1 >= f.PDFCount || f.Loading })).OnClick(tap(func() { a.loadPDFPage(f, f.PDFPage+1) }))
+		ui.Spacer()
+		flatButton("", "−").Label("缩小 PDF").OnClick(tap(func() { f.Zoom = max(.5, f.Zoom-.25) }))
+		flatButton("", live(func() string { return fmt.Sprintf("%.0f%%", f.Zoom*100) })).OnClick(tap(func() { f.Zoom = 1 }))
+		flatButton("", "+").Label("放大 PDF").OnClick(tap(func() { f.Zoom = min(3, f.Zoom+.25) }))
 	})
-	if f.Image != nil {
-		ui.Scroll(c).Grow(1).TrackScroll(&f.Scroll).Padding(12).Children(func() {
-			ui.ScrollHorizontal(c).Children(func() {
+	ui.Show(live(func() bool { return f.Image != nil }), func() {
+
+		ui.ScrollView().Style(style.Grow(1), style.Padding(12)).TrackScroll(f.Scroll.get()).Children(func() {
+			ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX)).Children(func() {
 				iw, ih := f.Image.Size()
-				width := max(200, a.Settings.Preferences.WorkbenchWidth-80)
-				if width < 300 {
-					width = 340
-				}
-				ui.Image(c, f.Image).Width(width * f.Zoom).Height(width * f.Zoom * float32(ih) / float32(iw))
+				width := derived(func() float32 {
+					width := max(200, a.Settings.Preferences.WorkbenchWidth-80)
+					if width < 300 {
+						width = 340
+					}
+					return width
+				})
+				// TODO(mygo 1.0): .Height(width * f.Zoom * float32(ih) / float32(iw)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Image(live(func() ui.ImageSource { return f.Image })).Style(style.Width(width.Peek()*f.Zoom), style.Height(width.Peek()*f.Zoom*float32(ih)/float32(iw)))
 			})
 		})
-	}
+
+	})
 }

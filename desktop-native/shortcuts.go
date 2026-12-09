@@ -13,7 +13,7 @@ type nativeShortcut struct {
 	ID          string
 	Label, Keys string
 	DefaultKeys string
-	match       func(c *ui.Context, a *preview) bool
+	match       func(a *preview) bool
 	run         func(a *preview)
 }
 
@@ -32,13 +32,13 @@ func init() {
 	for i := range nativeShortcuts {
 		switch nativeShortcuts[i].ID {
 		case "new_session":
-			nativeShortcuts[i].match = func(c *ui.Context, a *preview) bool {
-				return a.matchShortcut("new_session", c) && !a.Settings.Open
+			nativeShortcuts[i].match = func(a *preview) bool {
+				return !a.Settings.Open
 			}
 			nativeShortcuts[i].run = func(a *preview) { a.newSession() }
 		case "files":
-			nativeShortcuts[i].match = func(c *ui.Context, a *preview) bool {
-				return a.matchShortcut("files", c) && !a.Settings.Open
+			nativeShortcuts[i].match = func(a *preview) bool {
+				return !a.Settings.Open
 			}
 			nativeShortcuts[i].run = func(a *preview) {
 				if a.Live != nil && (!a.Workbench || a.Live.Workbench.Tab != "files") {
@@ -48,18 +48,18 @@ func init() {
 				}
 			}
 		case "terminal":
-			nativeShortcuts[i].match = func(c *ui.Context, a *preview) bool {
-				return a.Live != nil && !a.Settings.Open && a.matchShortcut("terminal", c)
+			nativeShortcuts[i].match = func(a *preview) bool {
+				return a.Live != nil && !a.Settings.Open
 			}
 			nativeShortcuts[i].run = func(a *preview) { a.toggleTerminal() }
 		case "review":
-			nativeShortcuts[i].match = func(c *ui.Context, a *preview) bool {
-				return a.Live != nil && a.matchShortcut("review", c)
+			nativeShortcuts[i].match = func(a *preview) bool {
+				return a.Live != nil
 			}
 			nativeShortcuts[i].run = func(a *preview) { a.openResource("review") }
 		case "settings":
-			nativeShortcuts[i].match = func(c *ui.Context, a *preview) bool {
-				return a.matchShortcut("settings", c)
+			nativeShortcuts[i].match = func(a *preview) bool {
+				return true
 			}
 			nativeShortcuts[i].run = func(a *preview) { a.openSettings("general") }
 		}
@@ -196,19 +196,6 @@ func parseShortcut(keys string) (ui.Modifiers, ui.Key, bool) {
 	return mods, key, true
 }
 
-func (a *preview) matchShortcut(id string, c *ui.Context) bool {
-	for i := range nativeShortcuts {
-		s := &nativeShortcuts[i]
-		if s.ID == id {
-			mods, key, ok := parseShortcut(s.Keys)
-			if ok {
-				return c.Shortcut(mods, key)
-			}
-		}
-	}
-	return false
-}
-
 func (a *preview) shortcutLabel(label string) string {
 	for i := range nativeShortcuts {
 		if nativeShortcuts[i].Label == label {
@@ -262,8 +249,13 @@ func (a *preview) applyCustomShortcut(id, keys string) error {
 	return nil
 }
 
-func detectPressedShortcut(c *ui.Context) (string, bool) {
-	modifiersList := []struct {
+func (a *preview) captureNativeShortcut() {
+	c := ui.Current()
+	ui.Shortcut(0, ui.KeyEscape, tap(func() {
+		a.Settings.CapturingShortcutID = ""
+		a.Settings.ShortcutConflict = ""
+	}))
+	modifiers := []struct {
 		mods   ui.Modifiers
 		prefix string
 	}{
@@ -273,11 +265,10 @@ func detectPressedShortcut(c *ui.Context) (string, bool) {
 		{ui.Ctrl, "Ctrl "},
 		{ui.Alt, "⌥ "},
 	}
-	type keyEntry struct {
-		k ui.Key
-		n string
-	}
-	keys := []keyEntry{
+	keys := []struct {
+		key  ui.Key
+		name string
+	}{
 		{ui.KeyA, "A"}, {ui.KeyB, "B"}, {ui.KeyC, "C"}, {ui.KeyD, "D"},
 		{ui.KeyE, "E"}, {ui.KeyF, "F"}, {ui.KeyG, "G"}, {ui.KeyH, "H"},
 		{ui.KeyI, "I"}, {ui.KeyJ, "J"}, {ui.KeyK, "K"}, {ui.KeyL, "L"},
@@ -291,40 +282,44 @@ func detectPressedShortcut(c *ui.Context) (string, bool) {
 		{ui.KeyBackquote, "`"}, {ui.KeyComma, ","}, {ui.KeyPeriod, "."},
 		{ui.KeySlash, "/"}, {ui.KeySemicolon, ";"}, {ui.KeyMinus, "-"}, {ui.KeyEqual, "="},
 	}
-
-	for _, m := range modifiersList {
-		for _, ke := range keys {
-			if c.Shortcut(m.mods, ke.k) {
-				return m.prefix + ke.n, true
-			}
+	for _, mod := range modifiers {
+		for _, key := range keys {
+			ui.Shortcut(mod.mods, key.key, tap(func() {
+				id := a.Settings.CapturingShortcutID
+				if id == "" {
+					return
+				}
+				if err := a.applyCustomShortcut(id, mod.prefix+key.name); err != nil {
+					a.Settings.ShortcutConflict = err.Error()
+				} else {
+					a.Settings.CapturingShortcutID = ""
+					a.Settings.ShortcutConflict = ""
+					c.Toast(a.tr("已更新快捷键"))
+				}
+			}))
 		}
 	}
-	return "", false
 }
 
-// dispatchNativeShortcuts runs the global keyboard shortcuts before layout.
-func (a *preview) dispatchNativeShortcuts(c *ui.Context) {
-	if a.Settings.CapturingShortcutID != "" {
-		if c.Shortcut(0, ui.KeyEscape) {
-			a.Settings.CapturingShortcutID = ""
-			a.Settings.ShortcutConflict = ""
-			return
-		}
-		if newKeys, ok := detectPressedShortcut(c); ok {
-			if err := a.applyCustomShortcut(a.Settings.CapturingShortcutID, newKeys); err != nil {
-				a.Settings.ShortcutConflict = err.Error()
-			} else {
-				a.Settings.CapturingShortcutID = ""
-				a.Settings.ShortcutConflict = ""
-				c.Toast(a.tr("已更新快捷键"))
-			}
-			return
-		}
-	}
+// dispatchNativeShortcuts registers shortcuts while their bindings and
+// eligibility hold. Capturing a new binding suspends ordinary dispatch.
+func (a *preview) dispatchNativeShortcuts() {
+	ui.Show(live(func() bool { return a.Settings.CapturingShortcutID != "" }), func() {
+		a.captureNativeShortcut()
+	})
 	for i := range nativeShortcuts {
 		shortcut := &nativeShortcuts[i]
-		if shortcut.match != nil && shortcut.match(c, a) {
-			shortcut.run(a)
+		if shortcut.match == nil || shortcut.run == nil {
+			continue
 		}
+		ui.DynamicOn(live(func() string { return shortcut.Keys }), func(keys string) {
+			mods, key, ok := parseShortcut(keys)
+			if !ok || key == 0 {
+				return
+			}
+			ui.Show(live(func() bool { return a.Settings.CapturingShortcutID == "" && shortcut.match(a) }), func() {
+				ui.Shortcut(mods, key, tap(func() { shortcut.run(a) }))
+			})
+		})
 	}
 }

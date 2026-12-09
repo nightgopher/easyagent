@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/updater"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -41,77 +42,89 @@ func (a *preview) tr(text string) string {
 	}
 	return text
 }
-func (a *preview) text(c *ui.Context, text string) ui.Element { return ui.Text(c, a.tr(text)) }
-func (a *preview) action(c *ui.Context, label string) ui.Element {
-	return flatButton(c, "", a.tr(label)).Padding(6, 10).Background(c.Theme().Surface).Border(1, c.Theme().Border).TextColor(c.Theme().Text)
+
+// The text helpers take a string, or a function of state (live(func() string
+// { ... })) for text that changes while the view is shown.
+func (a *preview) text(text any) ui.Element {
+	return ui.Text(live(func() string { return a.tr(textOf(text)) }))
 }
-func (a *preview) primary(c *ui.Context, label string) ui.Element {
-	return a.action(c, label).Background(c.Theme().Accent).TextColor(c.Theme().AccentText).Border(0, c.Theme().Accent)
+func (a *preview) action(label any) ui.Element {
+	return flatButton("", live(func() string { return a.tr(textOf(label)) })).Style(style.Padding(6, 10), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.TextColor(style.Palette.Text))
+}
+func (a *preview) primary(label any) ui.Element {
+	return a.action(label).Style(style.Background(style.Palette.Accent), style.TextColor(style.Palette.AccentText), style.BorderWidth(0), style.BorderColor(style.Palette.Accent))
 }
 
 // danger marks a destructive action (uninstall, remove, delete) so it reads
 // as one before the confirmation dialog opens.
-func (a *preview) danger(c *ui.Context, label string) ui.Element {
-	return a.action(c, label).TextColor(c.Theme().Danger)
+func (a *preview) danger(label any) ui.Element {
+	return a.action(label).Style(style.TextColor(style.Palette.Danger))
 }
-func (a *preview) note(c *ui.Context, text string) {
-	if strings.TrimSpace(text) == "" {
-		return
-	}
-	a.text(c, text).FontSize(12).LineHeight(1.6).TextColor(c.Theme().TextMuted)
+func (a *preview) note(text any) {
+	ui.Show(live(func() bool { return strings.TrimSpace(a.tr(textOf(text))) != "" }), func() {
+		a.text(text).Style(style.FontSize(12), style.LineHeight(1.6), style.TextColor(style.Palette.TextMuted))
+	})
 }
-func (a *preview) heading(c *ui.Context, text string) {
-	a.text(c, text).FontSize(14).FontWeight(600).Margin(12, 0, 2, 0)
+func (a *preview) heading(text any) ui.Element {
+	return a.text(text).Style(style.FontSize(14), style.FontWeight(600), style.Margin(12, 0, 2, 0))
 }
-func (a *preview) input(c *ui.Context, label string, value *string, placeholder string, secret bool) ui.Element {
+func (a *preview) input(label string, value *string, placeholder any, secret bool) ui.Element {
 	var e ui.Element
-	ui.Column(c).MinWidth(0).Gap(6).Children(func() {
-		a.text(c, label).FontSize(12).TextColor(c.Theme().TextMuted)
-		e = ui.TextInput(c.Key(label), value).Label(a.tr(label)).Placeholder(a.tr(placeholder)).FontSize(13).Padding(11, 13).Background(c.Theme().Surface).Border(1, c.Theme().Border)
-		if secret {
-			e.Password()
-		}
+	ui.Column().Style(style.MinWidth(0), style.Gap(6)).Children(func() {
+		a.text(label).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+		e = textInput(value).Placeholder(live(func() string { return a.tr(textOf(placeholder)) })).Password(secret).Key(label).Label(live(func() string { return a.tr(label) })).Style(style.FontSize(13), style.Padding(11, 13), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border))
 	})
 	return e
 }
-func (a *preview) multiline(c *ui.Context, label string, value *string, min, max int) {
-	ui.Column(c).MinWidth(0).Gap(6).Children(func() {
-		a.text(c, label).FontSize(12).TextColor(c.Theme().TextMuted)
-		ui.TextArea(c.Key(label), value).Label(a.tr(label)).Lines(min, max).Font("monospace").FontSize(12).Padding(8).Background(c.Theme().Surface).Border(1, c.Theme().Border)
+func (a *preview) multiline(label string, value *string, min, max int) {
+	ui.Column().Style(style.MinWidth(0), style.Gap(6)).Children(func() {
+		a.text(label).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+		textArea(value).Lines(min, max).Key(label).Label(live(func() string { return a.tr(label) })).Style(style.Font("monospace"), style.FontSize(12), style.Padding(8), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border))
 	})
 }
-func (a *preview) dropdown(c *ui.Context, label string, value *string, choices []string) ui.Element {
+func (a *preview) dropdown(label string, value *string, choices []string) ui.Element {
 	var e ui.Element
-	ui.Column(c).MinWidth(0).Gap(6).Children(func() {
-		a.text(c, label).FontSize(12).TextColor(c.Theme().TextMuted)
-		e = a.selectControl(c.Key(label), label, value, choices).Height(42)
+	ui.Column().Style(style.MinWidth(0), style.Gap(6)).Children(func() {
+		a.text(label).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+		e = a.selectControl(label, value, choices).Style(style.Height(42))
 	})
 	return e
 }
-func (a *preview) selectControl(c *ui.Context, label string, value *string, choices []string) ui.Element {
-	return a.selectControlWithText(c, label, value, choices, a.text)
+func (a *preview) selectControl(label string, value *string, choices []string) ui.Element {
+	return a.selectControlWithText(label, value, choices, a.text)
 }
-func (a *preview) selectControlWithText(c *ui.Context, label string, value *string, choices []string, text func(*ui.Context, string) ui.Element) ui.Element {
-	sel := ui.SelectBase(c, value)
-	sel.Trigger.Label(a.tr(label)).Gap(8).Padding(6, 8).Radius(6).Background(c.Theme().Surface).Border(1, c.Theme().Border).FontSize(12).TextColor(c.Theme().Text).Children(func() {
-		text(c, *value).Grow(1).MinWidth(0).SingleLine()
-		icon(c, "chevron-down")
+func (a *preview) selectControlWithText(label string, value *string, choices []string, text func(any) ui.Element) ui.Element {
+	c := ui.Current()
+	sig := mirror(value)
+	sel := ui.SelectBase(sig)
+	sel.Trigger.OnChange(func() { *value = sig.Peek(); touch() }).Label(live(func() string { return a.tr(label) })).Style(style.Gap(8), style.Padding(6, 8), style.Radius(6), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.FontSize(12), style.TextColor(style.Palette.Text)).Children(func() {
+		// The trigger shows the field's choice, which code may assign as well as the user.
+		ui.DynamicOn(live(func() string { return *value }), func(choice string) { text(choice).Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true)) })
+		icon("chevron-down")
 	})
 	sel.Popup(func(panel ui.Element) {
-		panel.Padding(4).Gap(2).Radius(6).MinWidth(max(180, sel.Trigger.Bounds().W)).MaxWidth(480).Background(c.Theme().SurfaceHover).Border(1, c.Theme().Border).Margin(4, 0, 0, 0)
+		panel.Style(style.Padding(4), style.Gap(2), style.Radius(6), style.MinWidth(live(func() float64 { return max(180, float64(sel.Trigger.Bounds().W)) })), style.MaxWidth(480), style.Background(style.Palette.SurfaceHover), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Margin(4, 0, 0, 0))
+		size := c.Size()
 		// SelectBase reveals keyboard highlights once; keep wheel scrolling independent.
-		_, height := c.Size()
-		ui.Scroll(c).Label(a.tr(label) + "选项列表").MaxHeight(min(260, height-24)).Shrink(0).Gap(2).Children(func() {
+		var pointer ui.Point
+		var pointerKnown bool
+		ui.ScrollView().Label(live(func() string { return a.tr(label) + "选项列表" })).Style(style.MaxHeight(live(func() float64 { return min(260, float64(size.Get().Height-24)) })), style.NoShrink(true), style.Gap(2)).Children(func() {
 			for _, choice := range choices {
-				option := sel.Item(choice).Label(a.tr(choice)).Justify(ui.Start).Padding(7, 8).Gap(8).Radius(4).FontSize(12).TextColor(c.Theme().Text)
-				if option.Highlighted() {
-					option.Background(c.Theme().Accent.Alpha(.12)).TextColor(c.Theme().Accent)
-				}
-				option.Children(func() {
-					text(c, choice).Grow(1).MinWidth(0).SingleLine()
-					if choice == *value {
-						icon(c, "check")
+				item := sel.Item(choice)
+				// Replace SelectBase's hover handler: scrolling can put an item
+				// under a stationary pointer and steal the keyboard focus. Pointer
+				// tracking also runs for modifier changes, so compare coordinates.
+				item.OnHover(func(bool) {}).OnPointerMove(func(x, y float32) {
+					bounds := item.Bounds()
+					at := ui.Point{X: bounds.X + x, Y: bounds.Y + y}
+					if pointerKnown && pointer == at {
+						return
 					}
+					pointer, pointerKnown = at, true
+					item.Focus(ui.FocusOptions{PreventScroll: true})
+				}).Label(live(func() string { return a.tr(choice) })).Style(style.Justify(style.Start), style.Padding(7, 8), style.Gap(8), style.Radius(4), style.FontSize(12), style.TextColor(style.Palette.Text), style.Focused(style.Background(style.Palette.Accent.Alpha(.12)), style.TextColor(style.Palette.Accent))).Children(func() {
+					text(choice).Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+					ui.Show(live(func() bool { return *value == choice }), func() { icon("check") })
 				})
 			}
 		})
@@ -119,16 +132,27 @@ func (a *preview) selectControlWithText(c *ui.Context, label string, value *stri
 	return sel.Trigger
 }
 
-func (a *preview) preferenceRow(c *ui.Context, label, detail string, control func()) ui.Element {
-	return ui.Row(c).Label("设置项："+label).Gap(12).Wrap().AlignItems(ui.Center).Padding(14, 0).BorderWidth(0, 0, 1, 0).BorderColor(c.Theme().Border).Children(func() {
-		ui.Column(c).Basis(220).Grow(1).MinWidth(0).Gap(3).Children(func() { a.text(c, label).FontSize(13).FontWeight(500); a.note(c, detail) })
+// preferenceRow is a setting under label, explained by detail, with its
+// control to the right; label and detail may be functions of state.
+func (a *preview) preferenceRow(label, detail any, control func()) ui.Element {
+	return ui.Row().Label(live(func() string { return "设置项：" + textOf(label) })).Style(style.Gap(12), style.Wrap(true), style.Align(style.Center), style.Padding(14, 0), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+		ui.Column().Style(style.Basis(220), style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() { a.text(label).Style(style.FontSize(13), style.FontWeight(500)); a.note(detail) })
 		control()
 	})
 }
 
+// cliInstall is what the command line's target holds: its status, and
+// whether it could be read at all.
+type cliInstall struct {
+	status cliInstallStatus
+	detail string
+	ok     bool
+}
+
 // commandLineRow 渲染「命令行」设置行：把应用内嵌的 CLI 安装到 ~/.easyagent/bin
 // （VS Code「Install 'code' command」模式），终端即可使用 easyagent 命令。
-func (a *preview) commandLineRow(c *ui.Context) {
+func (a *preview) commandLineRow() {
+	c := ui.Current()
 	exe, err := os.Executable()
 	if err != nil {
 		return
@@ -137,20 +161,25 @@ func (a *preview) commandLineRow(c *ui.Context) {
 	if err != nil {
 		return // 无内嵌核心（如经 PATH 部署的形态），无可安装
 	}
-	status, _, err := inspectCLIInstall(corePath)
-	if err != nil {
-		return
-	}
 	target, err := cliInstallTarget()
 	if err != nil {
 		return
 	}
-	detail := cliManagementDetail(status, target, cachedCLIBuildVersion(target))
-	switch status {
-	case cliNotInstalled:
-		a.preferenceRow(c, "命令行", detail, func() {
-			a.action(c, "安装命令行").OnClick(func() {
+	readInstall := func() cliInstall {
+		status, _, err := inspectCLIInstall(corePath)
+		return cliInstall{status: status, detail: cliManagementDetail(status, target, cachedCLIBuildVersion(target)), ok: err == nil}
+	}
+	install := ui.NewSignal(readInstall())
+	refresh := func() { install.Set(readInstall()) }
+	detail := func() string { return install.Get().detail }
+	of := func(status cliInstallStatus) func() bool {
+		return live(func() bool { current := install.Get(); return current.ok && current.status == status })
+	}
+	ui.Show(of(cliNotInstalled), func() {
+		a.preferenceRow("命令行", detail, func() {
+			a.action("安装命令行").OnClick(tap(func() {
 				installed, rcPath, err := installCLI(corePath)
+				refresh()
 				if err != nil {
 					c.Toast("安装失败：" + err.Error())
 					return
@@ -168,12 +197,14 @@ func (a *preview) commandLineRow(c *ui.Context) {
 					return
 				}
 				c.Toast("已安装命令行，终端可直接使用 easyagent")
-			})
+			}))
 		})
-	case cliInstalledHere:
-		a.preferenceRow(c, "命令行", detail, func() {
-			a.action(c, "卸载命令行").OnClick(func() {
+	})
+	ui.Show(of(cliInstalledHere), func() {
+		a.preferenceRow("命令行", detail, func() {
+			a.action("卸载命令行").OnClick(tap(func() {
 				removed, message, err := uninstallCLI(corePath)
+				refresh()
 				if err != nil {
 					c.Toast("卸载失败：" + err.Error())
 					return
@@ -183,11 +214,12 @@ func (a *preview) commandLineRow(c *ui.Context) {
 					return
 				}
 				c.Toast("已卸载命令行")
-			})
+			}))
 		})
-	case cliInstallConflict:
-		a.preferenceRow(c, "命令行", detail, func() {})
-	}
+	})
+	ui.Show(of(cliInstallConflict), func() {
+		a.preferenceRow("命令行", detail, func() {})
+	})
 }
 
 // dirtySuffix marks form headings on pages with uncommitted edits; the save
@@ -198,191 +230,207 @@ func (a *preview) dirtySuffix() string {
 	}
 	return ""
 }
-func (a *preview) settingsView(c *ui.Context) {
+
+// settingsNavEntry is a line of the settings sidebar: a group's title, or a
+// page under it.
+type settingsNavEntry struct {
+	Title string
+	Page  settingsPage // zero for a group's title
+}
+
+func (e settingsNavEntry) key() string {
+	if e.Page.ID == "" {
+		return "group:" + e.Title
+	}
+	return "page:" + e.Page.ID
+}
+
+// settingsNav lists the pages matching search under their groups' titles, in
+// the order of settingsPages; nothing matches when it returns nothing.
+func settingsNav(search string) []settingsNavEntry {
+	var entries []settingsNavEntry
+	for group, title := range []string{"基础设置", "连接与能力", "业务能力"} {
+		shown := 0
+		for _, p := range settingsPages {
+			if p.Group != group || !settingsPageMatches(p, search) {
+				continue
+			}
+			if shown == 0 {
+				entries = append(entries, settingsNavEntry{Title: title})
+			}
+			shown++
+			entries = append(entries, settingsNavEntry{Title: title, Page: p})
+		}
+	}
+	return entries
+}
+
+func (a *preview) settingsView() {
 	s := &a.Settings
-	page := s.page()
-	if phoneClient && page.ID == "connections" {
-		page.Label = "连接电脑"
-		page.Description = "扫码配对、切换或管理已连接的电脑。"
-	}
-	if phoneClient && a.MobileSettingsMenu {
-		a.phoneSettingsMenu(c)
-		return
-	}
-	ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-		if !phoneClient {
-			ui.Column(c).Width(240).Gap(8).Background(c.Theme().Surface).BorderWidth(0, 1, 0, 0).BorderColor(c.Theme().Border).Padding(16, 12, 14, 12).Children(func() {
-				flatButton(c, "arrow-left", a.tr("返回工作区")).Shrink(0).Justify(ui.Start).Padding(6, 10).Height(32).TextColor(c.Theme().Text).OnClick(a.closeSettings)
-				ui.TextInput(c, &s.Search).Shrink(0).Label(a.tr("搜索设置")).Placeholder(a.tr("搜索设置…")).FontSize(12).Padding(7, 9).Background(searchSurface(c)).Border(1, c.Theme().Border)
-				ui.Scroll(c).Grow(1).MinHeight(0).Padding(4, 0, 14, 0).Children(func() {
-					total := 0
-					for group, title := range []string{"基础设置", "连接与能力", "业务能力"} {
-						count := 0
-						for _, p := range settingsPages {
-							if p.Group == group && settingsPageMatches(p, s.Search) {
-								count++
-							}
-						}
-						if count == 0 {
-							continue
-						}
-						total += count
-						a.text(c, title).FontSize(11).TextColor(c.Theme().TextMuted).Padding(8, 8, 6, 8)
-						for _, p := range settingsPages {
-							if p.Group != group || !settingsPageMatches(p, s.Search) {
-								continue
-							}
-							item := ui.ButtonBase(c.Key(p.ID)).Label(a.tr(p.Label)).Height(34).Justify(ui.Start).Gap(9).Padding(6, 10).Radius(6).TextColor(c.Theme().TextMuted).FontSize(13).Selected(p.ID == s.Tab).OnClick(func() { a.openSettings(p.ID) })
-							if s.Tab == p.ID {
-								item.Background(c.Theme().Accent.Alpha(.12)).TextColor(c.Theme().Accent)
-							} else if item.Hovered() {
-								item.Background(c.Theme().SurfaceHover).TextColor(c.Theme().Text)
-							}
-							item.Children(func() { icon(c, p.Icon); a.text(c, p.Label).SingleLine() })
-						}
-					}
-					if total == 0 {
-						a.note(c, "没有匹配的设置分区。")
-					}
-				})
-				ui.Row(c).Gap(8).Padding(10).Children(func() {
-					ui.Text(c, "ea·").FontSize(20).FontWeight(600).TextColor(c.Theme().Accent)
-					ui.Column(c).Gap(2).Children(func() {
-						ui.Text(c, "EasyAgent").FontSize(12)
-						version := "Go 原生 · " + nativeAppVersion()
-						a.text(c, version).FontSize(10).TextColor(c.Theme().TextMuted)
-					})
-				})
-			})
+	size := ui.Current().Size()
+	page := derived(func() settingsPage {
+		p := s.page()
+		if phoneClient && p.ID == "connections" {
+			p.Label = "连接电脑"
+			p.Description = "扫码配对、切换或管理已连接的电脑。"
 		}
-		padding := float32(32)
-		if phoneClient {
-			padding = 16
-		}
-		ui.Scroll(c.Key(s.Tab)).Grow(1).MinWidth(0).Padding(24, padding, 40, padding).Children(func() {
-			if phoneClient {
-				flatButton(c, "arrow-left", "设置目录").OnClick(func() { a.MobileSettingsMenu = true })
-			}
-			maxContent := float32(780)
-			width, height := c.Size()
-			if phoneClient && width > height {
-				maxContent = 560
-			}
-			ui.Column(c).FillWidth().MaxWidth(maxContent).MinWidth(0).Margin(0, ui.Auto).Gap(12).Children(func() {
-				ui.Column(c).Gap(6).Margin(0, 0, 12, 0).Children(func() {
-					ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-						a.text(c, page.Label).Bind(&s.Heading).Focusable().Role(ui.RoleHeading).FontSize(22).FontWeight(600)
-						if page.Effect != "" {
-							ui.Text(c, page.Effect).FontSize(10).Padding(2, 7).Radius(8).Background(c.Theme().Accent.Alpha(.1)).TextColor(c.Theme().Accent).Label("生效时机")
-						}
-						ui.Spacer(c)
-						if a.canResetPageDefaults(page.ID) {
-							a.action(c, "恢复默认").OnClick(func() {
-								a.resetPageDefaults(page.ID)
+		return p
+	})
+	nav := derived(func() []settingsNavEntry { return settingsNav(s.Search) })
+	ui.Show(live(func() bool { return !(phoneClient && a.MobileSettingsMenu) }), func() {
+		ui.Row().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
+			if !phoneClient {
+				ui.Column().Style(style.Width(240), style.Gap(8), style.Background(style.Palette.Surface), style.BorderColor(style.Palette.Border), style.Padding(16, 12, 14, 12), style.BorderWidth(0, 1, 0, 0)).Children(func() {
+					flatButton("arrow-left", live(func() string { return a.tr("返回工作区") })).Style(style.NoShrink(true), style.Justify(style.Start), style.Padding(6, 10), style.Height(32), style.TextColor(style.Palette.Text)).OnClick(tap(a.closeSettings))
+					textInput(&s.Search).Placeholder(live(func() string { return a.tr("搜索设置…") })).Style(style.NoShrink(true), style.FontSize(12), style.Padding(7, 9), style.Background(searchSurface()), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Label(live(func() string { return a.tr("搜索设置") }))
+					ui.ScrollView().Style(style.Grow(1), style.MinHeight(0), style.Padding(4, 0, 14, 0)).Children(func() {
+						ui.For(nav, settingsNavEntry.key, func(entry settingsNavEntry) {
+							if entry.Page.ID == "" {
+								a.text(entry.Title).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.Padding(8, 8, 6, 8))
+								return
+							}
+							p := entry.Page
+							ui.ButtonBase().Key(p.ID).Label(live(func() string { return a.tr(p.Label) })).Style(style.Height(34), style.Justify(style.Start), style.Gap(9), style.Padding(6, 10), style.Radius(6), style.TextColor(style.Palette.TextMuted), style.FontSize(13), style.When(live(func() bool { return s.Tab == p.ID }), style.Background(style.Palette.Accent.Alpha(.12)), style.TextColor(style.Palette.Accent)), style.When(live(func() bool { return s.Tab != p.ID }), style.Hover(style.Background(style.Palette.SurfaceHover), style.TextColor(style.Palette.Text)))).Selected(live(func() bool { return s.Tab == p.ID })).OnClick(tap(func() { a.openSettings(p.ID) })).Children(func() {
+								icon(p.Icon)
+								a.text(p.Label).Style(style.SingleLine(true))
 							})
-						}
+						})
+						ui.Show(live(func() bool { return len(nav.Get()) == 0 }), func() { a.note("没有匹配的设置分区。") })
 					})
-					a.note(c, page.Description)
-					if page.ID == "agents" || page.ID == "teams" || page.ID == "memory-knowledge" || page.ID == "models" || page.ID == "permissions" || page.ID == "connections" || page.ID == "mcp" || page.ID == "feishu" || page.ID == "capabilities" || page.ID == "hooks" || page.ID == "workflows" {
-						ui.Row(c).Gap(8).Padding(6, 0).TextColor(c.Theme().TextMuted).Children(func() {
-							kind := "laptop"
-							if !s.host().Local {
-								kind = "globe"
+					ui.Row().Style(style.Gap(8), style.Padding(10)).Children(func() {
+						ui.Text("ea·").Style(style.FontSize(20), style.FontWeight(600), style.TextColor(style.Palette.Accent))
+						ui.Column().Style(style.Gap(2)).Children(func() {
+							ui.Text("EasyAgent").Style(style.FontSize(12))
+							a.text("Go 原生 · "+nativeAppVersion()).Style(style.FontSize(10), style.TextColor(style.Palette.TextMuted))
+						})
+					})
+				})
+			}
+			padding := float32(32)
+			if phoneClient {
+				padding = 16
+			}
+			// A page is made anew as the tab changes, as one keyed by the tab
+			// was, from the top; its heading takes the focus.
+			remountOn(live(func() string { return s.Tab }), func() {
+				ui.ScrollView().Key(s.Tab).Style(style.Grow(1), style.MinWidth(0), style.Padding(24, padding, 40, padding)).Children(func() {
+					if phoneClient {
+						flatButton("arrow-left", "设置目录").OnClick(tap(func() { a.MobileSettingsMenu = true }))
+					}
+					ui.Column().Style(style.Width(style.Fill), style.MaxWidth(live(func() float64 {
+						if phoneClient && size.Get().Width > size.Get().Height {
+							return 560
+						}
+						return 780
+					})), style.MinWidth(0), style.Margin(0, style.AutoMargin), style.Gap(12)).Children(func() {
+						ui.Column().Style(style.Gap(6), style.Margin(0, 0, 12, 0)).Children(func() {
+							ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
+								a.text(live(func() string { return page.Get().Label })).Ref(&s.Heading).Focusable().Role(ui.RoleHeading).AutoFocus().Style(style.FontSize(22), style.FontWeight(600))
+								if page.Peek().Effect != "" {
+									ui.Text(live(func() string { return page.Get().Effect })).Style(style.FontSize(10), style.Padding(2, 7), style.Radius(8), style.Background(style.Palette.Accent.Alpha(.1)), style.TextColor(style.Palette.Accent)).Label("生效时机")
+								}
+								ui.Spacer()
+								ui.Show(live(func() bool { return a.canResetPageDefaults(page.Get().ID) }), func() {
+									a.action("恢复默认").OnClick(tap(func() { a.resetPageDefaults(page.Get().ID) }))
+								})
+							})
+							a.note(live(func() string { return page.Get().Description }))
+							switch page.Peek().ID {
+							case "agents", "teams", "memory-knowledge", "models", "permissions", "connections", "mcp", "feishu", "capabilities", "hooks", "workflows":
+								// The page configures the host it names.
+								ui.Row().Style(style.Gap(8), style.Padding(6, 0), style.TextColor(style.Palette.TextMuted)).Children(func() {
+									ui.Show(live(func() bool { return s.host().Local }), func() { icon("laptop") }, func() { icon("globe") })
+									ui.Text(live(func() string { return s.host().Name })).Style(style.FontSize(12))
+									ui.Show(live(func() bool { return a.Live == nil }), func() {
+										a.text("演示环境").Style(style.FontSize(12))
+									}, func() {
+										ui.Text(live(func() string { return a.connectionLabel() })).Style(style.FontSize(12))
+									})
+								})
 							}
-							icon(c, kind)
-							ui.Text(c, s.host().Name).FontSize(12)
-							if a.Live == nil {
-								a.text(c, "演示环境").FontSize(12)
-							} else {
-								ui.Text(c, a.connectionLabel()).FontSize(12)
+							ui.Show(live(func() bool { return a.Live == nil }), func() {
+								a.text("语言与外观保存在此设备；连接与能力设置仅为演示。").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+							}, func() {
+								switch id := page.Peek().ID; {
+								case id == "general" || id == "appearance":
+									a.note("语言与外观保存在此设备，修改后立即保存。")
+								case id == "models" && !phoneClient:
+									a.note("对话、识别和向量模型属于运行主机；朗读由当前设备提供。各项生效方式以对应说明为准。")
+								case id == "permissions":
+									a.note("权限配置应用于当前主机，选择后自动保存。")
+								case id != "capabilities" && id != "mcp" && id != "remote-access" && id != "workflows" && !(phoneClient && id == "connections"):
+									a.note("配置应用于当前主机；编辑后请保存。")
+								}
+							})
+						})
+						ui.Show(live(func() bool { return a.Live != nil }), func() {
+							a.liveSettingsPage()
+						}, func() {
+							switch page.Peek().ID {
+							case "workflows":
+								a.note("连接运行主机后可查看动态工作流。")
+							case "hooks":
+								a.note("连接运行主机后可配置工具执行 hooks。")
+							case "remote-access":
+								a.note("连接此 Mac 的本地核心后，可生成手机配对二维码并管理设备。")
+							case "agents":
+								a.businessSettings()
+							case "teams":
+								a.teamSettings()
+							case "memory-knowledge":
+								a.memoryKnowledgeSettings()
+							case "general":
+								a.generalSettings()
+							case "appearance":
+								a.appearanceSettings()
+							case "speech":
+								a.speechSettings()
+							case "models":
+								a.modelSettings()
+							case "usage":
+								a.usageSettings()
+							case "experiments":
+								a.experimentSettings()
+							case "connections":
+								a.connectionSettings()
+							case "mcp":
+								a.mcpSettings()
+							case "capabilities":
+								a.capabilitySettings()
+							case "skillMarket":
+								a.skillSettings()
+							case "feishu":
+								a.feishuSettings()
 							}
 						})
-					}
-					if a.Live == nil {
-						a.text(c, "语言与外观保存在此设备；连接与能力设置仅为演示。").FontSize(11).TextColor(c.Theme().TextMuted)
-					} else if page.ID == "general" || page.ID == "appearance" {
-						a.note(c, "语言与外观保存在此设备，修改后立即保存。")
-					} else if page.ID == "models" && !phoneClient {
-						a.note(c, "对话、识别和向量模型属于运行主机；朗读由当前设备提供。各项生效方式以对应说明为准。")
-					} else if page.ID == "permissions" {
-						a.note(c, "权限配置应用于当前主机，选择后自动保存。")
-					} else if page.ID != "capabilities" && page.ID != "mcp" && page.ID != "remote-access" && page.ID != "workflows" && !(phoneClient && page.ID == "connections") {
-						a.note(c, "配置应用于当前主机；编辑后请保存。")
-					}
+						ui.Show(live(func() bool { return s.Error != "" }), func() {
+							a.text(live(func() string { return s.Error })).Style(style.FontSize(12), style.TextColor(style.Palette.Danger)).Role(ui.RoleStatus)
+						})
+						ui.Show(live(func() bool { return s.Notice != "" }), func() {
+							a.text(live(func() string { return s.Notice })).Style(style.FontSize(12), style.TextColor(style.Palette.Accent)).Role(ui.RoleStatus)
+						})
+					})
 				})
-				if a.Live != nil {
-					a.liveSettingsPage(c)
-				} else {
-					switch page.ID {
-					case "workflows":
-						a.note(c, "连接运行主机后可查看动态工作流。")
-					case "hooks":
-						a.note(c, "连接运行主机后可配置工具执行 hooks。")
-					case "remote-access":
-						a.note(c, "连接此 Mac 的本地核心后，可生成手机配对二维码并管理设备。")
-					case "agents":
-						a.businessSettings(c)
-					case "teams":
-						a.teamSettings(c)
-					case "memory-knowledge":
-						a.memoryKnowledgeSettings(c)
-					case "general":
-						a.generalSettings(c)
-					case "appearance":
-						a.appearanceSettings(c)
-					case "speech":
-						a.speechSettings(c)
-					case "models":
-						a.modelSettings(c)
-					case "usage":
-						a.usageSettings(c)
-					case "experiments":
-						a.experimentSettings(c)
-					case "connections":
-						a.connectionSettings(c)
-					case "mcp":
-						a.mcpSettings(c)
-					case "capabilities":
-						a.capabilitySettings(c)
-					case "skillMarket":
-						a.skillSettings(c)
-					case "feishu":
-						a.feishuSettings(c)
-					}
-				}
-				if s.Error != "" {
-					a.text(c, s.Error).FontSize(12).TextColor(c.Theme().Danger).Role(ui.RoleStatus)
-				}
-				if s.Notice != "" {
-					a.text(c, s.Notice).FontSize(12).TextColor(c.Theme().Accent).Role(ui.RoleStatus)
-				}
 			})
 		})
-	})
-	if a.Live == nil && s.Confirm != nil {
-		confirm := s.Confirm != nil
-		ui.Modal(c, &confirm, func() {
-			if s.Confirm == nil {
-				return
-			}
-			value := s.Confirm
-			a.text(c, value.Title).FontSize(14).FontWeight(600)
-			a.text(c, value.Description).FontSize(12).TextColor(c.Theme().TextMuted)
-			ui.Row(c).Gap(10).Margin(12, 0, 0, 0).Children(func() {
-				a.action(c, "取消").OnClick(func() { s.Confirm = nil })
-				a.primary(c, "确认").OnClick(func() {
+		// A dialog dismissed, as by a press outside, is a request withdrawn.
+		ui.DialogFor(modalFor(&s.Confirm, func() bool { return a.Live == nil }), func(value *nativeConfirmation, panel ui.Element) {
+			a.text(live(func() string { return value.Title })).Style(style.FontSize(14), style.FontWeight(600))
+			a.text(live(func() string { return value.Description })).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+			ui.Row().Style(style.Gap(10), style.Margin(12, 0, 0, 0)).Children(func() {
+				a.action("取消").OnClick(tap(func() { s.Confirm = nil }))
+				a.primary("确认").OnClick(tap(func() {
 					action := value.Action
 					s.Confirm = nil
 					if action != nil {
 						action()
 					}
-				})
+				}))
 			})
 		})
-		if !confirm {
-			s.Confirm = nil
-		}
-	}
+	}, func() {
+		a.phoneSettingsMenu()
+	})
 }
 
 // The *Settings functions below (generalSettings through feishuSettings) render
@@ -390,73 +438,81 @@ func (a *preview) settingsView(c *ui.Context) {
 // app always takes the live* implementations in live_settings.go and
 // live_services.go. Their wording and behaviour are fixtures, not a spec —
 // change the live page first and only mirror a fixture when a test needs it.
-func (a *preview) settingsCard(c *ui.Context, key string, body func()) {
-	ui.Column(c.Key(key)).Padding(14, 16).Gap(8).Margin(4, 0).Radius(10).Background(c.Theme().Surface.Alpha(.88)).Border(1, c.Theme().Border).Children(body)
+func (a *preview) settingsCard(key string, body func()) {
+	// TODO(mygo 1.0): .Background(style.Palette.Surface.Alpha(.88)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Key(key).Style(style.Padding(14, 16), style.Gap(8), style.Margin(4, 0), style.Radius(10), style.Background(style.Palette.Surface.Alpha(.88)), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Children(body)
 }
-func (a *preview) generalSettings(c *ui.Context) {
+func (a *preview) generalSettings() {
+	c := ui.Current()
 	s := &a.Settings
-	ui.Column(c).Label("常规设置").Padding(0, 16).Background(c.Theme().Surface.Alpha(.88)).Border(1, c.Theme().Border).Radius(10).Children(func() {
-		a.preferenceRow(c, "界面语言", "选择应用的显示语言；默认中文。", func() {
-			if a.selectControl(c, "界面语言", &s.Preferences.Language, []string{"中文", "English"}).Width(180).Label(a.tr("语言选择")).Changed() {
+	// TODO(mygo 1.0): .Background(style.Palette.Surface.Alpha(.88)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Label("常规设置").Style(style.Padding(0, 16), style.Background(style.Palette.Surface.Alpha(.88)), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(10)).Children(func() {
+		a.preferenceRow("界面语言", "选择应用的显示语言；默认中文。", func() {
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			a.selectControl("界面语言", &s.Preferences.Language, []string{"中文", "English"}).Style(style.Width(180)).Label(live(func() string { return a.tr("语言选择") })).OnChange(tap(func() {
 				saved := s.savePreferences()
 				a.syncNativeLocale()
 				if saved {
 					c.Toast(a.tr("已保存"))
 				}
-			}
-			a.action(c, "恢复默认语言").Disabled(s.Preferences.Language == "中文").OnClick(func() {
+			}))
+			a.action("恢复默认语言").Disabled(live(func() bool { return s.Preferences.Language == "中文" })).OnClick(tap(func() {
 				s.Preferences.Language = "中文"
 				saved := s.savePreferences()
 				a.syncNativeLocale()
 				if saved {
 					c.Toast(a.tr("已保存"))
 				}
-			})
+			}))
 		})
 		version := "EasyAgent " + nativeAppVersion()
 		if phoneClient {
-			a.preferenceRow(c, "应用版本", version, func() {})
+			a.preferenceRow("应用版本", version, func() {})
 			return
 		}
-		a.preferenceRow(c, "桌面版本", version, func() {
-			a.action(c, "检查更新").Disabled(!a.UpdaterReady).OnClick(updater.CheckForUpdates)
+		a.preferenceRow("桌面版本", version, func() {
+			a.action("检查更新").Disabled(live(func() bool { return !a.UpdaterReady })).OnClick(tap(updater.CheckForUpdates))
 		})
 		if runtime.GOOS != "windows" {
-			a.commandLineRow(c)
+			a.commandLineRow()
 		}
 	})
 	if phoneClient {
 		return
 	}
-	if a.UpdaterReady {
-		a.settingsCard(c, "general-updates-card", func() {
-			a.heading(c, "自动更新与代理")
+	ui.Show(live(func() bool { return a.UpdaterReady }), func() {
+
+		a.settingsCard("general-updates-card", func() {
+			a.heading("自动更新与代理")
 			checks := updater.AutomaticChecks()
-			if ui.Checkbox(c, &checks, "自动检查更新").Changed() {
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			checkbox(&checks, "自动检查更新").OnChange(tap(func() {
 				updater.SetAutomaticChecks(checks)
-			}
+			}))
 			downloads := updater.AutomaticDownloads()
-			if ui.Checkbox(c, &downloads, "自动下载并安装更新，下次启动生效").Changed() {
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			checkbox(&downloads, "自动下载并安装更新，下次启动生效").OnChange(tap(func() {
 				updater.SetAutomaticDownloads(downloads)
-			}
-			a.preferenceRow(c, "更新代理", "更新检查与安装包下载使用的网络代理；默认跟随系统。", func() {
+			}))
+			a.preferenceRow("更新代理", "更新检查与安装包下载使用的网络代理；默认跟随系统。", func() {
 				mode := s.Preferences.UpdateProxyMode
 				if mode == "" {
 					mode = updateProxyDefault
 				}
-				if a.selectControl(c, "更新代理", &mode, []string{updateProxySystem, updateProxyDirect, updateProxyCustom}).Width(160).Label(a.tr("更新代理")).Changed() {
+				// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+				a.selectControl("更新代理", &mode, []string{updateProxySystem, updateProxyDirect, updateProxyCustom}).Style(style.Width(160)).Label(live(func() string { return a.tr("更新代理") })).OnChange(tap(func() {
 					s.Preferences.UpdateProxyMode = mode
 					if saved := s.savePreferences(); saved {
 						a.applyUpdateProxy()
 						c.Toast(a.tr("已保存"))
 					}
-				}
+				}))
 			})
-			if s.Preferences.UpdateProxyMode == updateProxyCustom {
-				a.preferenceRow(c, "代理地址", "支持 http、https、socks5；例如 http://127.0.0.1:7890。", func() {
-					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-						ui.TextInput(c.Key("更新代理地址"), &s.Preferences.UpdateProxyURL).Label(a.tr("代理地址")).Placeholder(a.tr("例如 http://127.0.0.1:7890")).FontSize(13).Padding(11, 13).Background(c.Theme().Surface).Border(1, c.Theme().Border).Width(280)
-						a.action(c, "应用").OnClick(func() {
+			ui.Show(live(func() bool { return s.Preferences.UpdateProxyMode == updateProxyCustom }), func() {
+				a.preferenceRow("代理地址", "支持 http、https、socks5；例如 http://127.0.0.1:7890。", func() {
+					ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+						textInput(&s.Preferences.UpdateProxyURL).Placeholder(live(func() string { return a.tr("例如 http://127.0.0.1:7890") })).Key("更新代理地址").Label(live(func() string { return a.tr("代理地址") })).Style(style.FontSize(13), style.Padding(11, 13), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Width(280))
+						a.action("应用").OnClick(tap(func() {
 							if _, err := updaterTransport(updateProxyCustom, s.Preferences.UpdateProxyURL); err != nil {
 								c.Toast(a.tr("代理地址无效"))
 								return
@@ -465,416 +521,451 @@ func (a *preview) generalSettings(c *ui.Context) {
 								a.applyUpdateProxy()
 								c.Toast(a.tr("已保存"))
 							}
-						})
+						}))
 					})
 				})
-			}
+			})
 			if last := updater.LastCheck(); !last.IsZero() {
-				a.note(c, "上次成功检查："+last.Local().Format("2006-01-02 15:04"))
+				a.note("上次成功检查：" + last.Local().Format("2006-01-02 15:04"))
 			}
-			a.note(c, "仅安装经过签名验证的原生更新包；运行中的任务或未保存文件会阻止重启。")
+			a.note("仅安装经过签名验证的原生更新包；运行中的任务或未保存文件会阻止重启。")
 		})
-	} else {
-		a.note(c, "仅安装经过签名验证的原生更新包；运行中的任务或未保存文件会阻止重启。")
-	}
-	a.heading(c, "常用快捷键")
-	a.note(c, "点击条目即可按下键盘自定义按键组合；冲突时自动提示。")
-	ui.Column(c).Background(c.Theme().Surface.Alpha(.88)).Border(1, c.Theme().Border).Radius(10).Children(func() {
-		for _, sc := range nativeShortcuts {
-			shortcut := sc
-			ui.Row(c.Key(shortcut.ID)).Padding(10, 16).BorderWidth(0, 0, 1, 0).BorderColor(c.Theme().Border).AlignItems(ui.Center).Children(func() {
-				ui.Column(c).Gap(2).Children(func() {
-					a.text(c, shortcut.Label).FontSize(12)
-					if s.CapturingShortcutID == shortcut.ID && s.ShortcutConflict != "" {
-						ui.Text(c, s.ShortcutConflict).FontSize(11).TextColor(c.Theme().Danger)
-					}
+
+	}, func() {
+
+		a.note("仅安装经过签名验证的原生更新包；运行中的任务或未保存文件会阻止重启。")
+
+	})
+	a.heading("常用快捷键")
+	a.note("点击条目即可按下键盘自定义按键组合；冲突时自动提示。")
+	// TODO(mygo 1.0): .Background(style.Palette.Surface.Alpha(.88)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(style.Background(style.Palette.Surface.Alpha(.88)), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(10)).Children(func() {
+		ui.For(indexedItems(live(func() []nativeShortcut { return nativeShortcuts })), func(entry indexed[nativeShortcut]) int { return entry.Index }, func(entry indexed[nativeShortcut]) {
+			_, sc := entry.Index, entry.Item
+
+			shortcut := derived(func() nativeShortcut { return sc })
+			ui.Row().Key(shortcut.Peek().ID).Style(style.Padding(10, 16), style.BorderColor(style.Palette.Border), style.Align(style.Center), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+				ui.Column().Style(style.Gap(2)).Children(func() {
+					a.text(live(func() string { return shortcut.Get().Label })).Style(style.FontSize(12))
+					ui.Show(live(func() bool { return s.CapturingShortcutID == shortcut.Get().ID && s.ShortcutConflict != "" }), func() {
+
+						ui.Text(live(func() string { return s.ShortcutConflict })).Style(style.FontSize(11), style.TextColor(style.Palette.Danger))
+
+					})
 				})
-				ui.Spacer(c)
-				if s.CapturingShortcutID == shortcut.ID {
-					ui.Text(c, "按下新按键… (Esc 取消)").FontSize(11).TextColor(c.Theme().Accent).Padding(3, 7).Radius(4).Background(c.Theme().Accent.Alpha(.1)).Border(1, c.Theme().Accent)
-					a.action(c, "取消").OnClick(func() {
+				ui.Spacer()
+				ui.Show(live(func() bool { return s.CapturingShortcutID == shortcut.Get().ID }), func() {
+
+					// TODO(mygo 1.0): .Background(style.Palette.Accent.Alpha(.1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text("按下新按键… (Esc 取消)").Style(style.FontSize(11), style.TextColor(style.Palette.Accent), style.Padding(3, 7), style.Radius(4), style.Background(style.Palette.Accent.Alpha(.1)), style.BorderWidth(1), style.BorderColor(style.Palette.Accent))
+					a.action("取消").OnClick(tap(func() {
 						s.CapturingShortcutID = ""
 						s.ShortcutConflict = ""
-					})
-				} else {
-					ui.ButtonBase(c).Label("改键："+shortcut.Label).Padding(3, 7).Radius(4).Background(c.Theme().SurfaceHover).Border(1, c.Theme().Border).OnClick(func() {
-						s.CapturingShortcutID = shortcut.ID
+					}))
+
+				}, func() {
+
+					ui.ButtonBase().Label(live(func() string { return "改键：" + shortcut.Get().Label })).Style(style.Padding(3, 7), style.Radius(4), style.Background(style.Palette.SurfaceHover), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).OnClick(tap(func() {
+						s.CapturingShortcutID = shortcut.Get().ID
 						s.ShortcutConflict = ""
-					}).Children(func() {
-						ui.Text(c, shortcut.Keys).Font("monospace").FontSize(11).TextColor(c.Theme().Text)
+					})).Children(func() {
+						ui.Text(live(func() string { return shortcut.Get().Keys })).Style(style.Font("monospace"), style.FontSize(11), style.TextColor(style.Palette.Text))
 					})
-					if shortcut.Keys != shortcut.DefaultKeys {
-						a.action(c, "重置").OnClick(func() {
-							a.resetSingleShortcut(shortcut.ID)
-						})
+					if shortcut.Peek().Keys != shortcut.Peek().DefaultKeys {
+						a.action("重置").OnClick(tap(func() {
+							a.resetSingleShortcut(shortcut.Get().ID)
+						}))
 					}
-				}
+
+				})
 			})
-		}
+
+		})
 	})
-	if a.Live == nil {
-		a.note(c, "文件工作台仅展示演示目录，代码审查尚未接入。")
-	}
+	ui.Show(live(func() bool { return a.Live == nil }), func() {
+
+		a.note("文件工作台仅展示演示目录，代码审查尚未接入。")
+
+	})
 }
-func (a *preview) appearanceSettings(c *ui.Context) {
+
+// themeOptions are the color themes the appearance page offers.
+var themeOptions = []struct{ id, label, detail string }{
+	{"dark", "青夜", "深青背景 · 柔和浅青"},
+	{"light", "浅色", "明亮表面 · 清晰文字"},
+	{"system", "跟随系统", "随系统外观自动切换"},
+}
+
+func (a *preview) appearanceSettings() {
+	c := ui.Current()
 	s := &a.Settings
-	a.settingsCard(c, "appearance-theme-card", func() {
-		a.heading(c, "配色主题")
-		a.note(c, "立即应用到当前界面，选择保留在此设备；默认「青夜」。")
-		ui.Row(c).AlignItems(ui.Stretch).Gap(12).Children(func() {
-			for _, option := range []struct{ id, label, detail string }{{"dark", "青夜", "深青背景 · 柔和浅青"}, {"light", "浅色", "明亮表面 · 清晰文字"}, {"system", "跟随系统", "随系统外观自动切换"}} {
-				selected := s.Preferences.Theme == option.id
-				e := ui.ButtonBase(c.Key(option.id)).Label(a.tr(option.label)).Grow(1).Basis(0).MinWidth(0).Column().AlignItems(ui.Stretch).Justify(ui.Start).TextColor(c.Theme().Text).Padding(10, 12).Gap(10).Radius(10).Background(c.Theme().Surface).Border(1, c.Theme().Border).Selected(selected).TextColor(c.Theme().Text).OnClick(func() {
+	a.settingsCard("appearance-theme-card", func() {
+		a.heading("配色主题")
+		a.note("立即应用到当前界面，选择保留在此设备；默认「青夜」。")
+		ui.Row().Style(style.Align(style.Stretch), style.Gap(12)).Children(func() {
+			for _, option := range themeOptions {
+				selected := derived(func() bool { return s.Preferences.Theme == option.id })
+				ui.ButtonBase().Key(option.id).Label(live(func() string { return a.tr(option.label) })).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Direction(style.Vertical), style.Align(style.Stretch), style.Justify(style.Start), style.TextColor(style.Palette.Text), style.Padding(10, 12), style.Gap(10), style.Radius(10), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.When(selected, style.BorderColor(style.Palette.Accent), style.Background(style.Palette.Accent.Alpha(.08)))).Selected(selected).OnClick(tap(func() {
 					s.Preferences.Theme = option.id
 					if s.savePreferences() {
 						c.Toast(a.tr("已保存"))
 					}
-				})
-				if selected {
-					e.BorderColor(c.Theme().Accent).Background(c.Theme().Accent.Alpha(.08))
-				}
-				e.Children(func() {
+				})).Children(func() {
 					dark := option.id != "light"
-					background := ui.Hex("#f8fbfa")
-					side := ui.Hex("#eef5f2")
-					color := ui.Hex("#087f78")
+					background, side, color := style.Hex("#f8fbfa"), style.Hex("#eef5f2"), style.Hex("#087f78")
 					if dark {
-						background = bg
-						side = elevated
-						color = accent
+						background, side, color = bg, elevated, accent
 					}
-					ui.Row(c).FillWidth().Height(64).Radius(6).Clip().Border(1, c.Theme().Border).Background(background).AlignItems(ui.Stretch).Children(func() {
+					ui.Row().Style(style.Width(style.Fill), style.Height(64), style.Radius(6), style.Overflow(style.Clip), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Background(background), style.Align(style.Stretch)).Children(func() {
 						if option.id == "system" {
-							ui.Box(c).Absolute().Right(0).Top(0).Bottom(0).WidthPercent(50).Background(ui.Hex("#f8fbfa"))
+							ui.Box().Style(style.Position(style.Absolute), style.Right(0), style.Top(0), style.Bottom(0), style.Width(style.Percent(50)), style.Background(style.Hex("#f8fbfa")))
 						}
-						ui.Box(c).WidthPercent(28).Background(side)
-						ui.Column(c).Grow(1).Padding(12, 10).Gap(8).Children(func() {
-							ui.Box(c).Height(4).WidthPercent(78).Radius(2).Background(muted)
-							ui.Box(c).Height(4).WidthPercent(50).Radius(2).Background(color)
+						ui.Box().Style(style.Width(style.Percent(28)), style.Background(side))
+						ui.Column().Style(style.Grow(1), style.Padding(12, 10), style.Gap(8)).Children(func() {
+							ui.Box().Style(style.Height(4), style.Width(style.Percent(78)), style.Radius(2), style.Background(muted))
+							ui.Box().Style(style.Height(4), style.Width(style.Percent(50)), style.Radius(2), style.Background(color))
 						})
 					})
-					ui.Row(c).Children(func() {
-						a.text(c, option.label).FontSize(13).FontWeight(500).TextColor(c.Theme().Text)
-						ui.Spacer(c)
-						if selected {
-							ui.Icon(c, icons["circle-check"]).FontSize(17).TextColor(c.Theme().Accent)
-						}
+					ui.Row().Children(func() {
+						a.text(option.label).Style(style.FontSize(13), style.FontWeight(500), style.TextColor(style.Palette.Text))
+						ui.Spacer()
+						ui.Show(selected, func() {
+							ui.Icon(icons["circle-check"]).Style(style.FontSize(17), style.TextColor(style.Palette.Accent))
+						})
 					})
-					a.text(c, option.detail).FontSize(11).TextColor(c.Theme().TextMuted)
+					a.text(option.detail).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 				})
 			}
 		})
-		a.action(c, "恢复默认主题").AlignSelf(ui.Start).Disabled(s.Preferences.Theme == "dark").OnClick(func() {
+		a.action("恢复默认主题").Style(style.AlignSelf(style.Start)).Disabled(live(func() bool { return s.Preferences.Theme == "dark" })).OnClick(tap(func() {
 			s.Preferences.Theme = "dark"
 			if s.savePreferences() {
 				c.Toast(a.tr("已保存"))
 			}
-		})
+		}))
 	})
-	a.wallpaperSettings(c)
+	a.wallpaperSettings()
 }
-func (a *preview) modelSettings(c *ui.Context) {
+func (a *preview) modelSettings() {
 	s := &a.Settings
-	ui.Row(c).Children(func() {
-		a.heading(c, SettingCopyGlobalModelConfig)
-		ui.Spacer(c)
-		a.action(c, SettingCopyRefreshModels).OnClick(func() { s.message("示例模型目录已刷新。") })
+	ui.Row().Children(func() {
+		a.heading(SettingCopyGlobalModelConfig)
+		ui.Spacer()
+		a.action(SettingCopyRefreshModels).OnClick(tap(func() { s.message("示例模型目录已刷新。") }))
 	})
-	ui.Text(c, s.host().Name+" · "+a.tr("当前模型")+"："+a.current().Model).FontSize(13)
-	if !s.host().Local {
-		a.heading(c, "模型配置属于服务主机")
-		a.note(c, SettingCopyRemoteModelNote)
-		a.action(c, "选择运行主机").OnClick(func() { a.openSettings("connections") })
-		return
-	}
-	a.heading(c, SettingCopyLocalSource)
-	ui.RadioGroup(c, func() {
-		ui.Row(c).Gap(24).Wrap().Children(func() {
-			for _, mode := range []string{SettingCopyCmdlineMode, SettingCopyDesktopMode} {
-				if ui.Radio(c, &s.Mode, mode, a.tr(mode)).Changed() {
-					s.Checked = false
-					s.Error = ""
+	ui.Text(live(func() string { return s.host().Name + " · " + a.tr("当前模型") + "：" + a.current().Model })).Style(style.FontSize(13))
+	ui.Show(live(func() bool { return s.host().Local }), func() {
+		a.heading(SettingCopyLocalSource)
+		ui.RadioGroup(func() {
+			ui.Row().Style(style.Gap(24), style.Wrap(true)).Children(func() {
+				for _, mode := range []string{SettingCopyCmdlineMode, SettingCopyDesktopMode} {
+					radio(&s.Mode, mode, a.tr(mode)).OnChange(tap(func() {
+						s.Checked = false
+						s.Error = ""
+					}))
+				}
+			})
+		})
+		ui.Show(live(func() bool { return s.Mode == SettingCopyCmdlineMode }), func() {
+			a.note(SettingCopyCmdlineNote)
+		}, func() {
+			a.dropdown("模型服务", &s.Provider, []string{"OpenAI 兼容服务 / 网关", "Anthropic", SettingCopyZhipuProvider}).OnChange(tap(func() {
+				s.APIKey = ""
+				s.Checked = false
+			}))
+			a.input("服务地址", &s.BaseURL, live(func() string {
+				switch s.Provider {
+				case "Anthropic":
+					return "https://api.anthropic.com"
+				case SettingCopyZhipuProvider:
+					return SettingCopyZhipuBaseURL
+				}
+				return "http://localhost:4001"
+			}), false).OnChange(tap(func() {
+				s.Checked = false
+				s.Notice = ""
+				s.Error = ""
+			}))
+			a.input("默认模型", &s.Model, "填写服务中的模型 ID", false).OnChange(tap(func() {
+				s.Checked = false
+				s.Notice = ""
+			}))
+			a.input("API Key", &s.APIKey, "演示输入（不保存）", true).OnChange(tap(func() {
+				s.Checked = false
+				s.Notice = ""
+			}))
+			a.note("此预览不会请求模型服务，密钥只在当前页面内存中暂存。")
+		})
+		missingHint := derived(func() string { return modelIncompleteHint(s.Mode, s.BaseURL, s.Model, true) })
+		running := derived(func() bool {
+			for _, session := range a.Sessions {
+				if session.Running {
+					return true
 				}
 			}
+			return false
 		})
+		ui.Row().Style(style.Gap(12), style.Wrap(true)).Children(func() {
+			a.action("检测连接").Disabled(live(func() bool { return missingHint.Get() != "" })).OnClick(tap(s.checkModel))
+			a.primary("应用并重新连接").Disabled(live(func() bool { return missingHint.Get() != "" || running.Get() })).OnClick(tap(func() {
+				s.checkModel()
+				if !s.Checked {
+					return
+				}
+				s.HasKey = s.APIKey != "" || s.HasKey
+				s.APIKey = ""
+				if s.Mode == "在桌面客户端配置" {
+					a.current().Model = strings.TrimSpace(s.Model)
+				}
+				s.message("演示模型配置已应用，未重启或连接真实 Agent。")
+			}))
+		})
+		a.note(live(func() string { return missingHint.Get() }))
+		ui.Show(live(func() bool { return s.Checked }), func() {
+			a.note("示例模型目录 · 不代表真实推理验证")
+			ui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
+				for _, name := range []string{"coding", "glm-5.3-flash", "deepseek-flash"} {
+					a.action(name).Disabled(live(func() bool { return s.Mode != "在桌面客户端配置" })).OnClick(tap(func() { s.Model = name }))
+				}
+			})
+		})
+	}, func() {
+		a.heading("模型配置属于服务主机")
+		a.note(SettingCopyRemoteModelNote)
+		a.action("选择运行主机").OnClick(tap(func() { a.openSettings("connections") }))
 	})
-	if s.Mode == SettingCopyCmdlineMode {
-		a.note(c, SettingCopyCmdlineNote)
-	} else {
-		if a.dropdown(c, "模型服务", &s.Provider, []string{"OpenAI 兼容服务 / 网关", "Anthropic", SettingCopyZhipuProvider}).Changed() {
-			s.APIKey = ""
-			s.Checked = false
-		}
-		placeholder := "http://localhost:4001"
-		switch s.Provider {
-		case "Anthropic":
-			placeholder = "https://api.anthropic.com"
-		case SettingCopyZhipuProvider:
-			placeholder = SettingCopyZhipuBaseURL
-		}
-		if a.input(c, "服务地址", &s.BaseURL, placeholder, false).Changed() {
-			s.Checked = false
-			s.Notice = ""
-			s.Error = ""
-		}
-		if a.input(c, "默认模型", &s.Model, "填写服务中的模型 ID", false).Changed() {
-			s.Checked = false
-			s.Notice = ""
-		}
-		if a.input(c, "API Key", &s.APIKey, "演示输入（不保存）", true).Changed() {
-			s.Checked = false
-			s.Notice = ""
-		}
-		a.note(c, "此预览不会请求模型服务，密钥只在当前页面内存中暂存。")
-	}
-	missingHint := modelIncompleteHint(s.Mode, s.BaseURL, s.Model, true)
-	ui.Row(c).Gap(12).Wrap().Children(func() {
-		incomplete := missingHint != ""
-		a.action(c, "检测连接").Disabled(incomplete).OnClick(s.checkModel)
-		running := false
-		for _, session := range a.Sessions {
-			if session.Running {
-				running = true
-			}
-		}
-		a.primary(c, "应用并重新连接").Disabled(incomplete || running).OnClick(func() {
-			s.checkModel()
-			if !s.Checked {
-				return
-			}
-			s.HasKey = s.APIKey != "" || s.HasKey
-			s.APIKey = ""
-			if s.Mode == "在桌面客户端配置" {
-				a.current().Model = strings.TrimSpace(s.Model)
-			}
-			s.message("演示模型配置已应用，未重启或连接真实 Agent。")
-		})
-	})
-	if missingHint != "" {
-		a.note(c, missingHint)
-	}
-	if s.Checked {
-		a.note(c, "示例模型目录 · 不代表真实推理验证")
-		ui.Row(c).Gap(8).Wrap().Children(func() {
-			for _, name := range []string{"coding", "glm-5.3-flash", "deepseek-flash"} {
-				a.action(c, name).Disabled(s.Mode != "在桌面客户端配置").OnClick(func() { s.Model = name })
-			}
-		})
-	}
 }
-func (a *preview) connectionSettings(c *ui.Context) {
+func (a *preview) connectionSettings() {
 	s := &a.Settings
-	a.heading(c, "运行主机")
-	a.note(c, "文件路径、工具和 MCP 均属于所选服务主机。")
-	ui.Column(c).Border(1, c.Theme().Border).Radius(8).Background(c.Theme().Surface).Children(func() {
-		for index, h := range s.Hosts {
-			e := ui.ButtonBase(c.Key(h.ID)).Label("连接："+h.Name).Justify(ui.Start).Padding(12, 16).Gap(16).BorderWidth(0, 0, 1, 0).BorderColor(c.Theme().Border).OnClick(func() { s.selectHost(index) })
-			if index == s.Host {
-				e.Background(c.Theme().Accent.Alpha(.1))
-			}
-			e.Children(func() {
-				ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-					ui.Text(c, h.Name).FontSize(13)
+	a.heading("运行主机")
+	a.note("文件路径、工具和 MCP 均属于所选服务主机。")
+	ui.Column().Style(style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(8), style.Background(style.Palette.Surface)).Children(func() {
+		ui.For(indexedItems(live(func() []demoHost { return s.Hosts })), func(entry indexed[demoHost]) int { return entry.Index }, func(entry indexed[demoHost]) {
+			index, h := entry.Index, entry.Item
+			ui.ButtonBase().Key(h.ID).Label(live(func() string { return "连接：" + h.Name })).Style(style.Justify(style.Start), style.Padding(12, 16), style.Gap(16), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0), style.When(live(func() bool { return index == s.Host }), style.Background(style.Palette.Accent.Alpha(.1)))).OnClick(tap(func() { s.selectHost(index) })).Children(func() {
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
+					ui.Text(h.Name).Style(style.FontSize(13))
 					detail := h.URL
 					if h.Local {
 						detail = a.tr("应用管理的本地 Agent")
 					}
-					ui.Text(c, detail).FontSize(12).TextColor(c.Theme().TextMuted).MaxLines(1)
+					ui.Text(detail).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.MaxLines(1))
 				})
-				label := "连接"
-				if index == s.Host {
-					label = "当前连接"
-				}
-				a.text(c, label).FontSize(12).TextColor(c.Theme().Accent)
-				icon(c, "arrow-right")
+				a.text(live(func() string {
+					if index == s.Host {
+						return "当前连接"
+					}
+					return "连接"
+				})).Style(style.FontSize(12), style.TextColor(style.Palette.Accent))
+				icon("arrow-right")
 			})
-		}
+		})
 	})
-	a.heading(c, "远程连接配置")
-	choices := []string{}
-	for _, h := range s.Hosts {
-		if !h.Local {
-			choices = append(choices, h.Name)
+	a.heading("远程连接配置")
+	choices := derived(func() []string {
+		choices := []string{}
+		for _, h := range s.Hosts {
+			if !h.Local {
+				choices = append(choices, h.Name)
+			}
 		}
-	}
-	choices = append(choices, "新增连接")
-	if a.dropdown(c, "选择配置", &s.EditHost, choices).Changed() {
-		s.HostToken = ""
-		if s.EditHost == "新增连接" {
-			s.HostName = ""
-			s.HostURL = ""
-		} else {
+		return append(choices, "新增连接")
+	})
+	// The select is made anew as its choices change, as it offers them as
+	// they are when it is made.
+	remountOn(live(func() string { return strings.Join(choices.Get(), "\x00") }), func() {
+		a.dropdown("选择配置", &s.EditHost, choices.Peek()).OnChange(tap(func() {
+			s.HostToken = ""
+			if s.EditHost == "新增连接" {
+				s.HostName = ""
+				s.HostURL = ""
+				return
+			}
 			for _, h := range s.Hosts {
 				if h.Name == s.EditHost {
 					s.HostName = h.Name
 					s.HostURL = h.URL
 				}
 			}
-		}
-	}
-	a.input(c, "名称", &s.HostName, "连接名称", false)
-	a.input(c, "Agent 服务地址", &s.HostURL, "http://192.0.2.10:8080", false)
-	a.input(c, "API 令牌", &s.HostToken, "演示输入（不保存）", true)
-	a.note(c, "预览模式仅保存当前窗口的演示配置，令牌不会写入偏好文件。")
-	a.primary(c, "保存并连接").Disabled(strings.TrimSpace(s.HostURL) == "").OnClick(s.saveHost)
-}
-func (a *preview) usageSettings(c *ui.Context) {
-	s := &a.Settings
-	ui.Row(c).Children(func() {
-		a.heading(c, "近 30 天用量概览")
-		ui.Spacer(c)
-		a.action(c, "刷新").OnClick(func() { s.message("演示用量已刷新。") })
+		}))
 	})
-	a.note(c, "以下为演示执行收据统计，未读取真实会话用量。")
-	ui.Grid(c).Columns(4).Gap(12).Children(func() {
+	a.input("名称", &s.HostName, "连接名称", false)
+	a.input("Agent 服务地址", &s.HostURL, "http://192.0.2.10:8080", false)
+	a.input("API 令牌", &s.HostToken, "演示输入（不保存）", true)
+	a.note("预览模式仅保存当前窗口的演示配置，令牌不会写入偏好文件。")
+	a.primary("保存并连接").Disabled(live(func() bool { return strings.TrimSpace(s.HostURL) == "" })).OnClick(tap(s.saveHost))
+}
+func (a *preview) usageSettings() {
+	s := &a.Settings
+	ui.Row().Children(func() {
+		a.heading("近 30 天用量概览")
+		ui.Spacer()
+		a.action("刷新").OnClick(tap(func() { s.message("演示用量已刷新。") }))
+	})
+	a.note("以下为演示执行收据统计，未读取真实会话用量。")
+	ui.Box().Style(style.Columns(style.Repeat(4, style.Fr(1))), style.Gap(12)).Children(func() {
 		for _, value := range []struct{ label, number string }{{"总 Tokens", "60.2K"}, {"输入 Tokens", "42.0K"}, {"输出 Tokens", "18.2K"}, {"总任务数 (Runs)", "17"}} {
-			ui.Column(c).Padding(12).Gap(4).Radius(8).Background(c.Theme().Surface).Border(1, c.Theme().Border).MinWidth(0).Children(func() {
-				a.text(c, value.label).FontSize(11).TextColor(c.Theme().TextMuted)
-				ui.Text(c, value.number).FontSize(20).FontWeight(600)
+			ui.Column().Style(style.Padding(12), style.Gap(4), style.Radius(8), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.MinWidth(0)).Children(func() {
+				a.text(value.label).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+				ui.Text(value.number).Style(style.FontSize(20), style.FontWeight(600))
 			})
 		}
 	})
-	a.heading(c, "会话消耗排行")
-	ui.Column(c).Background(c.Theme().Surface).Border(1, c.Theme().Border).Radius(8).Children(func() {
-		ui.Row(c).Padding(8, 12).Gap(8).Children(func() {
-			a.text(c, "会话").Grow(1).FontSize(12)
+	a.heading("会话消耗排行")
+	ui.Column().Style(style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(8)).Children(func() {
+		ui.Row().Style(style.Padding(8, 12), style.Gap(8)).Children(func() {
+			a.text("会话").Style(style.Grow(1), style.FontSize(12))
 			for _, label := range []string{"Runs", "输入", "输出", "合计"} {
-				a.text(c, label).Width(60).TextAlign(ui.End).FontSize(12)
+				a.text(label).Style(style.Width(60), style.TextAlign(style.End), style.FontSize(12))
 			}
 		})
-		for i, session := range a.Sessions {
-			if i > 2 {
-				break
+		top := derived(func() []indexed[*session] {
+			var top []indexed[*session]
+			for i, item := range a.Sessions {
+				if i > 2 {
+					break
+				}
+				top = append(top, indexed[*session]{Index: i, Item: item})
 			}
-			ui.ButtonBase(c.Key(session.ID)).Label("查看用量会话："+session.Title).Justify(ui.Start).Padding(10, 12).Gap(8).BorderWidth(1, 0, 0, 0).BorderColor(c.Theme().Border).OnClick(func() { a.selectSession(session.ID); a.closeSettings() }).Children(func() {
-				ui.Text(c, session.Title).FontSize(12).Grow(1).MinWidth(0).MaxLines(1)
+			return top
+		})
+		ui.For(top, func(entry indexed[*session]) int { return entry.Item.ID }, func(entry indexed[*session]) {
+			i, session := entry.Index, entry.Item
+			ui.ButtonBase().Key(session.ID).Label(live(func() string { return "查看用量会话：" + session.Title })).Style(style.Justify(style.Start), style.Padding(10, 12), style.Gap(8), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).OnClick(tap(func() { a.selectSession(session.ID); a.closeSettings() })).Children(func() {
+				ui.Text(live(func() string { return session.Title })).Style(style.FontSize(12), style.Grow(1), style.MinWidth(0), style.MaxLines(1))
 				for _, value := range []string{fmt.Sprint(8 - i*2), "14.0K", "6.1K", "20.1K"} {
-					ui.Text(c, value).FontSize(12).Width(60).TextAlign(ui.End).TextColor(c.Theme().TextMuted)
+					ui.Text(value).Style(style.FontSize(12), style.Width(60), style.TextAlign(style.End), style.TextColor(style.Palette.TextMuted))
 				}
 			})
-		}
+		})
 	})
 }
-func (a *preview) experimentSettings(c *ui.Context) {
+func (a *preview) experimentSettings() {
 	s := &a.Settings
-	a.action(c, "刷新状态").OnClick(func() { s.message("电脑控制演示状态已刷新。") })
-	a.note(c, "电脑控制可以读取屏幕与操作应用。此预览仅切换界面状态，不会请求系统权限或操作应用。")
-	ui.Column(c).Background(c.Theme().Surface).Border(1, c.Theme().Border).Radius(10).Children(func() {
-		a.preferenceRow(c, "启用电脑控制", "默认关闭。关闭时新会话不会暴露电脑控制工具。", func() { ui.Switch(c, &s.ComputerEnabled).Label(a.tr("启用电脑控制")) })
-		a.preferenceRow(c, "审批策略", "普通操作可自动执行；退出、注销、锁屏等操作仍会询问。", func() {
-			ui.Row(c).Gap(6).Children(func() {
+	a.action("刷新状态").OnClick(tap(func() { s.message("电脑控制演示状态已刷新。") }))
+	a.note("电脑控制可以读取屏幕与操作应用。此预览仅切换界面状态，不会请求系统权限或操作应用。")
+	ui.Column().Style(style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(10)).Children(func() {
+		a.preferenceRow("启用电脑控制", "默认关闭。关闭时新会话不会暴露电脑控制工具。", func() {
+			switchControl(&s.ComputerEnabled, "").Label(live(func() string { return a.tr("启用电脑控制") }))
+		})
+		a.preferenceRow("审批策略", "普通操作可自动执行；退出、注销、锁屏等操作仍会询问。", func() {
+			ui.Row().Style(style.Gap(6)).Children(func() {
 				for _, mode := range []string{"逐批询问", "自动执行"} {
-					e := a.action(c, mode).OnClick(func() { s.Approval = mode })
-					if mode == s.Approval {
-						e.Background(c.Theme().Accent).TextColor(c.Theme().AccentText)
-					}
+					a.action(mode).Style(style.When(live(func() bool { return mode == s.Approval }), style.Background(style.Palette.Accent), style.TextColor(style.Palette.AccentText))).OnClick(tap(func() { s.Approval = mode }))
 				}
 			})
 		})
-		a.preferenceRow(c, "Provider", "", func() { ui.Text(c, "native-preview").Font("monospace").FontSize(12) })
-		a.preferenceRow(c, "可用性", "", func() { a.text(c, "演示组件").FontSize(12) })
-		a.preferenceRow(c, "请求系统权限", "辅助功能与屏幕录制是两项独立授权。", func() {
-			a.action(c, "请求系统权限").OnClick(func() { s.message("预览不请求系统权限。正式客户端的授权流程保持原样。") })
+		a.preferenceRow("Provider", "", func() { ui.Text("native-preview").Style(style.Font("monospace"), style.FontSize(12)) })
+		a.preferenceRow("可用性", "", func() { a.text("演示组件").Style(style.FontSize(12)) })
+		a.preferenceRow("请求系统权限", "辅助功能与屏幕录制是两项独立授权。", func() {
+			a.action("请求系统权限").OnClick(tap(func() { s.message("预览不请求系统权限。正式客户端的授权流程保持原样。") }))
 		})
-		a.preferenceRow(c, "系统权限", "", func() { a.text(c, "未请求").FontSize(12) })
-		a.preferenceRow(c, "已控制应用（审计）", "实际被模型执行过操作的应用。", func() { a.text(c, "暂无").FontSize(12) })
-		a.preferenceRow(c, "当前占用", "", func() { a.text(c, "空闲").FontSize(12) })
+		a.preferenceRow("系统权限", "", func() { a.text("未请求").Style(style.FontSize(12)) })
+		a.preferenceRow("已控制应用（审计）", "实际被模型执行过操作的应用。", func() { a.text("暂无").Style(style.FontSize(12)) })
+		a.preferenceRow("当前占用", "", func() { a.text("空闲").Style(style.FontSize(12)) })
 	})
 }
-func (a *preview) skillSettings(c *ui.Context) {
+func (a *preview) skillSettings() {
+	c := ui.Current()
 	s := &a.Settings
-	if s.SkillDetail != "" {
+	shown := derived(func() *demoSkill {
 		for _, skill := range s.Skills {
-			if skill.Name != s.SkillDetail {
-				continue
+			if skill.Name == s.SkillDetail {
+				return skill
 			}
-			a.action(c, "返回技能列表").OnClick(func() { s.SkillDetail = "" })
-			a.text(c, skill.Title).FontSize(20).FontWeight(600)
-			ui.Text(c, skill.Name).Font("monospace").FontSize(12).TextColor(c.Theme().TextMuted)
-			a.note(c, skill.Description)
-			ui.Row(c).Gap(10).Children(func() {
-				if skill.Installed {
-					a.action(c, "卸载").OnClick(func() { s.ConfirmSkill = skill.Name })
-				} else {
-					a.primary(c, "安装技能").OnClick(func() { skill.Installed = true; s.message("示例技能已标记安装，未下载或写入文件。") })
-				}
-				a.action(c, "复制使用方式").OnClick(func() { c.WriteClipboard("$" + skill.Name); s.message("使用方式已复制。") })
-			})
-			a.heading(c, "使用方式")
-			ui.Text(c, "$"+skill.Name).Font("monospace").Padding(10).Background(c.Theme().Surface).Radius(6)
-			doc := markdownDocument{}
-			doc.render(c, skill.Content)
-			a.heading(c, "技能文件")
-			ui.Text(c, "SKILL.md  ·  演示预览").Font("monospace").FontSize(12)
 		}
-	} else {
-		ui.TextInput(c, &s.SkillQuery).Label(a.tr("搜索技能")).Placeholder(a.tr("搜索技能…")).Padding(8, 10).Background(c.Theme().Surface).Border(1, c.Theme().Border)
-		ui.Row(c).Gap(6).Wrap().Children(func() {
-			for _, filter := range []string{"精选", "热门", "名称", "已安装"} {
-				e := a.action(c, filter).OnClick(func() { s.SkillFilter = filter })
-				if filter == s.SkillFilter {
-					e.TextColor(c.Theme().Accent).Background(c.Theme().Accent.Alpha(.1))
-				}
+		return nil
+	})
+	ui.Show(live(func() bool { return shown.Get() != nil }), func() {
+		// The page is made for the skill it shows, anew for another one.
+		remountOn(live(func() string { return s.SkillDetail }), func() {
+			skill := shown.Peek()
+			if skill == nil {
+				return
 			}
-			ui.Spacer(c)
-			a.action(c, "刷新").OnClick(func() { s.message("示例技能目录已刷新。") })
-		})
-		ui.Row(c).Gap(8).Children(func() {
-			for _, category := range []string{"全部", "开发", "效率"} {
-				e := a.action(c, category).OnClick(func() { s.SkillCategory = category })
-				if category == s.SkillCategory {
-					e.TextColor(c.Theme().Accent)
-				}
-			}
-		})
-		a.note(c, "以下为本地示例目录，未连接真实技能市场。")
-		skills := append([]*demoSkill(nil), s.Skills...)
-		if s.SkillFilter == "名称" {
-			sort.Slice(skills, func(i, j int) bool { return skills[i].Name < skills[j].Name })
-		}
-		matches := 0
-		for _, skill := range skills {
-			if s.SkillFilter == "已安装" && !skill.Installed || s.SkillCategory != "全部" && s.SkillCategory != skill.Category || !strings.Contains(strings.ToLower(skill.Name+skill.Title+skill.Description), strings.ToLower(s.SkillQuery)) {
-				continue
-			}
-			matches++
-			ui.Column(c.Key(skill.Name)).Padding(14, 0).Gap(8).BorderWidth(0, 0, 1, 0).BorderColor(c.Theme().Border).Children(func() {
-				ui.Row(c).Gap(10).Children(func() {
-					ui.ButtonBase(c).Label("查看技能：" + skill.Name).Justify(ui.Start).Grow(1).OnClick(func() { s.SkillDetail = skill.Name }).Children(func() { a.text(c, skill.Title).FontSize(14).FontWeight(600) })
-					if skill.Installed {
-						a.action(c, "已安装").OnClick(func() { s.SkillDetail = skill.Name })
-					} else {
-						a.action(c, "安装").OnClick(func() { skill.Installed = true; s.message("示例技能已标记安装，未下载或写入文件。") })
-					}
+			a.action("返回技能列表").OnClick(tap(func() { s.SkillDetail = "" }))
+			a.text(skill.Title).Style(style.FontSize(20), style.FontWeight(600))
+			ui.Text(skill.Name).Style(style.Font("monospace"), style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+			a.note(skill.Description)
+			ui.Row().Style(style.Gap(10)).Children(func() {
+				ui.Show(live(func() bool { return skill.Installed }), func() {
+					a.action("卸载").OnClick(tap(func() { s.ConfirmSkill = skill.Name }))
+				}, func() {
+					a.primary("安装技能").OnClick(tap(func() { skill.Installed = true; s.message("示例技能已标记安装，未下载或写入文件。") }))
 				})
-				ui.Text(c, skill.Name).Font("monospace").FontSize(11).TextColor(c.Theme().TextMuted)
-				a.note(c, skill.Description)
+				a.action("复制使用方式").OnClick(tap(func() { c.WriteClipboard("$" + skill.Name); s.message("使用方式已复制。") }))
 			})
-		}
-		if matches == 0 {
-			a.note(c, "没有匹配的技能。")
-		}
-	}
-	confirm := s.ConfirmSkill != ""
-	ui.Modal(c, &confirm, func() {
-		a.text(c, "卸载示例技能？").FontSize(18).FontWeight(600)
-		a.note(c, "仅移除当前预览中的安装标记，不会删除文件。")
-		ui.Row(c).Gap(10).Children(func() {
-			a.action(c, "取消").OnClick(func() { s.ConfirmSkill = "" })
-			a.primary(c, "确认卸载").OnClick(func() {
+			a.heading("使用方式")
+			ui.Text("$"+skill.Name).Style(style.Font("monospace"), style.Padding(10), style.Background(style.Palette.Surface), style.Radius(6))
+			doc := markdownDocument{}
+			doc.render(skill.Content)
+			a.heading("技能文件")
+			ui.Text("SKILL.md  ·  演示预览").Style(style.Font("monospace"), style.FontSize(12))
+		})
+	}, func() {
+		textInput(&s.SkillQuery).Placeholder(live(func() string { return a.tr("搜索技能…") })).Label(live(func() string { return a.tr("搜索技能") })).Style(style.Padding(8, 10), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border))
+		ui.Row().Style(style.Gap(6), style.Wrap(true)).Children(func() {
+			for _, filter := range []string{"精选", "热门", "名称", "已安装"} {
+				a.action(filter).Style(style.When(live(func() bool { return filter == s.SkillFilter }), style.TextColor(style.Palette.Accent), style.Background(style.Palette.Accent.Alpha(.1)))).OnClick(tap(func() { s.SkillFilter = filter }))
+			}
+			ui.Spacer()
+			a.action("刷新").OnClick(tap(func() { s.message("示例技能目录已刷新。") }))
+		})
+		ui.Row().Style(style.Gap(8)).Children(func() {
+			for _, category := range []string{"全部", "开发", "效率"} {
+				a.action(category).Style(style.When(live(func() bool { return category == s.SkillCategory }), style.TextColor(style.Palette.Accent))).OnClick(tap(func() { s.SkillCategory = category }))
+			}
+		})
+		a.note("以下为本地示例目录，未连接真实技能市场。")
+		matches := derived(func() []*demoSkill {
+			skills := append([]*demoSkill(nil), s.Skills...)
+			if s.SkillFilter == "名称" {
+				sort.Slice(skills, func(i, j int) bool { return skills[i].Name < skills[j].Name })
+			}
+			var matched []*demoSkill
+			for _, skill := range skills {
+				if s.SkillFilter == "已安装" && !skill.Installed || s.SkillCategory != "全部" && s.SkillCategory != skill.Category || !strings.Contains(strings.ToLower(skill.Name+skill.Title+skill.Description), strings.ToLower(s.SkillQuery)) {
+					continue
+				}
+				matched = append(matched, skill)
+			}
+			return matched
+		})
+		ui.For(matches, func(skill *demoSkill) string { return skill.Name }, func(skill *demoSkill) {
+			ui.Column().Key(skill.Name).Style(style.Padding(14, 0), style.Gap(8), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+				ui.Row().Style(style.Gap(10)).Children(func() {
+					ui.ButtonBase().Label(live(func() string { return "查看技能：" + skill.Name })).Style(style.Justify(style.Start), style.Grow(1)).OnClick(tap(func() { s.SkillDetail = skill.Name })).Children(func() {
+						a.text(skill.Title).Style(style.FontSize(14), style.FontWeight(600))
+					})
+					ui.Show(live(func() bool { return skill.Installed }), func() {
+						a.action("已安装").OnClick(tap(func() { s.SkillDetail = skill.Name }))
+					}, func() {
+						a.action("安装").OnClick(tap(func() { skill.Installed = true; s.message("示例技能已标记安装，未下载或写入文件。") }))
+					})
+				})
+				ui.Text(skill.Name).Style(style.Font("monospace"), style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+				a.note(skill.Description)
+			})
+		})
+		ui.Show(live(func() bool { return len(matches.Get()) == 0 }), func() { a.note("没有匹配的技能。") })
+	})
+	// Uninstalling asks first; a dialog dismissed withdraws the request.
+	ui.DialogFor(modalFor(&s.ConfirmSkill, func() bool { return true }), func(name string, panel ui.Element) {
+		a.text("卸载示例技能？").Style(style.FontSize(18), style.FontWeight(600))
+		a.note("仅移除当前预览中的安装标记，不会删除文件。")
+		ui.Row().Style(style.Gap(10)).Children(func() {
+			a.action("取消").OnClick(tap(func() { s.ConfirmSkill = "" }))
+			a.primary("确认卸载").OnClick(tap(func() {
 				for _, skill := range s.Skills {
-					if skill.Name == s.ConfirmSkill {
+					if skill.Name == name {
 						skill.Installed = false
 					}
 				}
 				s.ConfirmSkill = ""
 				s.message("示例技能已卸载。")
-			})
+			}))
 		})
 	})
-	if !confirm {
-		s.ConfirmSkill = ""
-	}
 }
 
 func (a *preview) syncNativeLocale() {

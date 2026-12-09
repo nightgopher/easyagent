@@ -123,6 +123,7 @@ func TestToolGroupFailedCanBeCollapsed(t *testing.T) {
 		{Role: "tool", ToolID: "c1", Content: "ok"},
 		{Role: "tool", ToolID: "c2", Content: "exit 1", Error: true},
 	}})
+	touch()
 	tt.Frame()
 	for i := 0; i < 3; i++ {
 		tt.Frame()
@@ -152,6 +153,7 @@ func TestToolGroupNewFailureAutoOpensOnce(t *testing.T) {
 	// a failure arrives later: group should auto-open once to surface it
 	s.Messages[1].Status = "失败"
 	s.Messages[1].Result = "exit 1"
+	touch()
 	tt.Frame()
 	if !tt.HasText("展开工具结果") {
 		t.Fatal("new failure should auto-open the group once")

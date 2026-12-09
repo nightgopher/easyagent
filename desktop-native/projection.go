@@ -165,6 +165,19 @@ func number(v any) float64 {
 		return 0
 	}
 }
+
+// messageViewKey identifies a projected message across non-reset snapshots.
+// Messages without a stable server identifier deliberately do not match.
+func messageViewKey(m *message) string {
+	if m.CallID != "" {
+		return "call/" + m.Kind + "/" + m.CallID
+	}
+	if m.EntryID != "" {
+		return fmt.Sprintf("entry/%t/%s/%s/%s", m.User, m.Kind, m.Tool, m.EntryID)
+	}
+	return ""
+}
+
 func (s *session) history(records []storedMessage) {
 	s.Messages = nil
 	s.Plan = nil
@@ -175,7 +188,7 @@ func (s *session) history(records []storedMessage) {
 			s.Messages = append(s.Messages, &message{User: true, Text: displayText(m.Content), EntryID: m.EntryID, Images: m.Images})
 		case "assistant":
 			if m.Thinking != "" {
-				s.Messages = append(s.Messages, &message{Tool: "思考过程", Text: m.Thinking, Kind: "thought"})
+				s.Messages = append(s.Messages, &message{Tool: "思考过程", Text: m.Thinking, Kind: "thought", EntryID: m.EntryID})
 			}
 			if text := displayText(m.Content); text != "" {
 				status := ""
@@ -364,7 +377,22 @@ func (s *session) reduce(e envelope) {
 			return
 		}
 		s.ModelRetry = nil
+		previous := make(map[string]*message)
+		if !e.Reset {
+			for _, item := range s.Messages {
+				if key := messageViewKey(item); key != "" {
+					previous[key] = item
+				}
+			}
+		}
 		s.history(e.Messages)
+		for _, item := range s.Messages {
+			if old := previous[messageViewKey(item)]; old != nil {
+				item.Expanded, item.ExpansionTouched = old.Expanded, old.ExpansionTouched
+				item.toolGroup, item.processGroup = old.toolGroup, old.processGroup
+				item.Markdown = old.Markdown
+			}
+		}
 		s.Run = e.Run
 		s.Seq = e.Seq
 		s.Confirmations = e.Confirmations

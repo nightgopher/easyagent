@@ -47,7 +47,9 @@ func TestRealModelWorkflowThroughDesktop(t *testing.T) {
 	deadline := time.Now().Add(4 * time.Minute)
 	var workflow *message
 	for time.Now().Before(deadline) {
-		a.liveTick()
+		if a.liveTick() {
+			touch()
+		}
 		for _, m := range s.Messages {
 			if m.Tool == "create_workflow" {
 				workflow = m
@@ -79,7 +81,9 @@ func TestRealModelWorkflowThroughDesktop(t *testing.T) {
 	}
 	a.Live.WorkflowNext = time.Time{}
 	for time.Now().Before(deadline) {
-		a.liveTick()
+		if a.liveTick() {
+			touch()
+		}
 		data := object(a.Live.Data["workflow-card/"+id])
 		if str(data["status"]) != "" && str(data["status"]) != "running" {
 			break

@@ -13,6 +13,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/netproxy"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -350,47 +351,68 @@ func (a *preview) applyCodexModel(model string) {
 	}()
 }
 
-func (a *preview) codexSettings(c *ui.Context) {
+func (a *preview) codexSettings() {
 	l := a.Live
-	ui.Column(c).Gap(10).Margin(12, 0, 0, 0).Children(func() {
-		if l.Codex.LoggedIn {
-			a.note(c, a.tr("已登录：")+l.Codex.Name+"（ChatGPT 账号额度）")
-		} else {
-			a.note(c, "登录 ChatGPT 后，选择模型并应用到此主机。")
-		}
-		ui.Row(c).Gap(10).Wrap().Children(func() {
-			if l.Loading["codex-login"] {
-				if l.Codex.URL != "" {
-					raw := l.Codex.URL
-					a.action(c, "打开登录页面").OnClick(func() { go openCodexBrowser(raw) })
-				}
-				a.action(c, "取消登录").OnClick(a.cancelCodexLogin)
-			} else {
-				if !l.Codex.LoggedIn {
-					// A login entry, not the page's primary save action: keep it visually secondary.
-					a.action(c, "ChatGPT 登录 (Codex)").Disabled(l.configBusy()).OnClick(a.startCodexLogin)
-				} else {
-					a.action(c, "退出 Codex").Disabled(l.configBusy()).OnClick(a.logoutCodex)
-				}
-			}
+	ui.Column().Style(style.Gap(10), style.Margin(12, 0, 0, 0)).Children(func() {
+		ui.Show(live(func() bool { return l.Codex.LoggedIn }), func() {
+
+			a.note(live(func() string { return a.tr("已登录：") + l.Codex.Name + "（ChatGPT 账号额度）" }))
+
+		}, func() {
+
+			a.note("登录 ChatGPT 后，选择模型并应用到此主机。")
+
 		})
-		if l.Codex.LoggedIn {
-			choices := make([]string, 0, len(l.Codex.Models))
-			for _, model := range l.Codex.Models {
-				choices = append(choices, model.ID)
-			}
-			if len(choices) > 0 {
-				if l.Codex.Model == "" {
-					l.Codex.Model = choices[0]
+		ui.Row().Style(style.Gap(10), style.Wrap(true)).Children(func() {
+			ui.Show(live(func() bool { return l.Loading["codex-login"] }), func() {
+
+				ui.Show(live(func() bool { return l.Codex.URL != "" }), func() {
+
+					raw := derived(func() string { return l.Codex.URL })
+					a.action("打开登录页面").OnClick(tap(func() { go openCodexBrowser(raw.Get()) }))
+
+				})
+				a.action("取消登录").OnClick(tap(a.cancelCodexLogin))
+
+			}, func() {
+
+				ui.Show(live(func() bool { return !l.Codex.LoggedIn }), func() {
+
+					// A login entry, not the page's primary save action: keep it visually secondary.
+					a.action("ChatGPT 登录 (Codex)").Disabled(live(func() bool { return l.configBusy() })).OnClick(tap(a.startCodexLogin))
+
+				}, func() {
+
+					a.action("退出 Codex").Disabled(live(func() bool { return l.configBusy() })).OnClick(tap(a.logoutCodex))
+
+				})
+
+			})
+		})
+		ui.Show(live(func() bool { return l.Codex.LoggedIn }), func() {
+
+			choices := derived(func() []string {
+				choices := make([]string, 0, len(l.Codex.Models))
+				for _, model := range l.Codex.Models {
+					choices = append(choices, model.ID)
 				}
-				a.selectControl(c.Key("codex-model"), "ChatGPT 默认模型", &l.Codex.Model, choices).Width(300).MaxWidth(420).Disabled(l.configBusy())
-				a.primary(c, "应用 ChatGPT 模型").Disabled(l.configBusy()).OnClick(func() { a.applyCodexModel(l.Codex.Model) })
+				return choices
+			})
+			if len(choices.Peek()) > 0 {
+				ui.Show(live(func() bool { return l.Codex.Model == "" }), func() {
+
+					l.Codex.Model = choices.Peek()[0]
+
+				})
+				a.selectControl("ChatGPT 默认模型", &l.Codex.Model, choices.Peek()).Style(style.Width(300), style.MaxWidth(420)).Disabled(live(func() bool { return l.configBusy() }))
+				a.primary("应用 ChatGPT 模型").Disabled(live(func() bool { return l.configBusy() })).OnClick(tap(func() { a.applyCodexModel(l.Codex.Model) }))
 			} else {
-				a.note(c, "无法读取 ChatGPT 模型列表，请刷新后重试。")
-				a.action(c, "刷新 ChatGPT 模型").Disabled(l.Loading["codex-status"]).OnClick(a.refreshCodexStatus)
+				a.note("无法读取 ChatGPT 模型列表，请刷新后重试。")
+				a.action("刷新 ChatGPT 模型").Disabled(live(func() bool { return l.Loading["codex-status"] })).OnClick(tap(a.refreshCodexStatus))
 			}
-		}
-		a.accountSharingChoices(c, "codex")
-		a.note(c, "登录凭据仅保存在这台设备的用户私有目录，计入登录账号的订阅额度，无需 API key。")
+
+		})
+		a.accountSharingChoices("codex")
+		a.note("登录凭据仅保存在这台设备的用户私有目录，计入登录账号的订阅额度，无需 API key。")
 	})
 }

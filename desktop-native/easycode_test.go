@@ -129,7 +129,7 @@ func TestEasyCodeSettingsShowAvailableModels(t *testing.T) {
 			a.Live.EasyCode.LoggedIn = true
 			a.Live.EasyCode.Name = "Example User"
 			a.Live.EasyCode.Models = []nativeEasyCodeModel{{ID: "deepseek-flash"}, {ID: "glm-5.3-flash"}}
-			tt := ui.NewTester(a.View, width, 900)
+			tt := ui.NewTester(a.View, float32(width), 900)
 			for _, label := range []string{"Example User", "退出 EasyCode", "EasyCode 默认模型", "deepseek-flash"} {
 				if !tt.HasText(label) {
 					t.Fatalf("missing %q", label)

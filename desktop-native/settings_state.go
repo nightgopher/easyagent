@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,28 +20,28 @@ type settingsPage struct {
 
 // Shared settings UI copy definitions (preventing drift between live and demo views)
 const (
-	SettingCopyGlobalModelConfig = "全局模型配置"
-	SettingCopyDefaultModel      = "主机默认模型"
-	SettingCopyCurrentModel      = "当前会话模型"
-	SettingCopyModelNote         = "新建会话使用主机默认模型；会话中单独选择的模型只影响该会话，并在重启后保留。"
-	SettingCopyRemoteModelNote   = "模型配置属于服务主机。远程默认模型可通过下拉选择保存为该主机默认模型；会话模型可在对话输入框切换。远程主机的连接配置（提供方、地址、密钥）可在下方「模型连接（远程）」卡片中直接修改。"
-	SettingCopyRefreshModels     = "刷新模型"
-	SettingCopySaveDefaultModel  = "保存默认模型"
-	SettingCopyLocalSource       = "本地模型来源"
-	SettingCopyCmdlineMode       = "沿用命令行配置"
-	SettingCopyDesktopMode       = "在桌面客户端配置"
-	SettingCopyEasyCodeMode      = "EasyCode 飞书登录"
+	SettingCopyGlobalModelConfig       = "全局模型配置"
+	SettingCopyDefaultModel            = "主机默认模型"
+	SettingCopyCurrentModel            = "当前会话模型"
+	SettingCopyModelNote               = "新建会话使用主机默认模型；会话中单独选择的模型只影响该会话，并在重启后保留。"
+	SettingCopyRemoteModelNote         = "模型配置属于服务主机。远程默认模型可通过下拉选择保存为该主机默认模型；会话模型可在对话输入框切换。远程主机的连接配置（提供方、地址、密钥）可在下方「模型连接（远程）」卡片中直接修改。"
+	SettingCopyRefreshModels           = "刷新模型"
+	SettingCopySaveDefaultModel        = "保存默认模型"
+	SettingCopyLocalSource             = "本地模型来源"
+	SettingCopyCmdlineMode             = "沿用命令行配置"
+	SettingCopyDesktopMode             = "在桌面客户端配置"
+	SettingCopyEasyCodeMode            = "EasyCode 飞书登录"
 	SettingCopyOpenAIProvider          = "OpenAI API Key"
 	SettingCopyOpenAIBaseURL           = "https://api.openai.com"
 	SettingCopyOpenAIResponsesProvider = "OpenAI Responses"
 	SettingCopyDeepSeekProvider        = "DeepSeek"
 	SettingCopyDeepSeekBaseURL         = "https://api.deepseek.com/v1"
-	SettingCopyCmdlineNote       = "沿用 easyagent.yaml、个人配置文件和 EA_* 环境变量。"
-	SettingCopyZhipuProvider     = "智谱 GLM Coding Plan"
-	SettingCopyZhipuBaseURL      = "https://open.bigmodel.cn/api/coding/paas/v4"
-	SettingCopyVolcProvider      = "火山引擎 Coding Plan"
-	SettingCopyVolcBaseURL       = "https://ark.cn-beijing.volces.com/api/coding/v3"
-	SettingCopyZhipuModelNote    = "Coding Plan 端点不提供模型目录，检测连接不可用；直接从常用模型选择或手动填写模型 ID。国际版把地址域名换成 api.z.ai。"
+	SettingCopyCmdlineNote             = "沿用 easyagent.yaml、个人配置文件和 EA_* 环境变量。"
+	SettingCopyZhipuProvider           = "智谱 GLM Coding Plan"
+	SettingCopyZhipuBaseURL            = "https://open.bigmodel.cn/api/coding/paas/v4"
+	SettingCopyVolcProvider            = "火山引擎 Coding Plan"
+	SettingCopyVolcBaseURL             = "https://ark.cn-beijing.volces.com/api/coding/v3"
+	SettingCopyZhipuModelNote          = "Coding Plan 端点不提供模型目录，检测连接不可用；直接从常用模型选择或手动填写模型 ID。国际版把地址域名换成 api.z.ai。"
 )
 
 // zhipuModelPresets 是智谱 GLM Coding Plan 的常用模型；coding 端点没有
@@ -151,6 +152,7 @@ type feishuForm struct {
 	AppID, AppSecret                               string
 	Bridge, FeishuSaved, Pairing, QR, QRAuthorized bool
 }
+
 type settingsState struct {
 	ModelShowChatGPT                   bool
 	ModelTab                           string
@@ -177,8 +179,8 @@ type settingsState struct {
 	feishuForm
 	remoteModelForm
 	Open                                                                     bool
-	Heading                                                                  ui.Handle
-	HostTokenField                                                           ui.Handle
+	Heading                                                                  ui.Element
+	HostTokenField                                                           ui.Element
 	Tab, Search, Notice, Error                                               string
 	Preferences                                                              localPreferences
 	Path                                                                     string
@@ -325,8 +327,6 @@ func (a *preview) closeSettings() {
 		a.cancelSettingsTransient()
 	}
 	a.Settings.Open = false
-	a.Settings.Heading.CancelFocus()
-	a.Settings.HostTokenField.CancelFocus()
 	a.Settings.AppSecret = ""
 	a.Settings.APIKey = ""
 	a.Settings.SpeechAPIKey = ""
@@ -627,25 +627,25 @@ func previewTheme(base *ui.Theme, prefs localPreferences) ui.Theme {
 		t.TextMuted = muted
 		t.Border = line
 		t.Accent = accent
-		t.AccentText = ui.Hex("#081a17")
-		t.AccentHover = ui.Hex("#6ee7b7")
+		t.AccentText = style.Hex("#081a17")
+		t.AccentHover = style.Hex("#6ee7b7")
 	} else {
-		t.Background = ui.Hex("#f8fbfa")
-		t.Surface = ui.Hex("#eef5f2")
-		t.SurfaceHover = ui.Hex("#e8f1ed")
-		t.SurfacePressed = ui.Hex("#e1eee8")
-		t.Text = ui.Hex("#16342e")
-		t.TextMuted = ui.Hex("#385c50")
-		t.Border = ui.Hex("#cadbd3")
-		t.Accent = ui.Hex("#087f78")
-		t.AccentText = ui.Hex("#ffffff")
-		t.AccentHover = ui.Hex("#09685f")
+		t.Background = style.Hex("#f8fbfa")
+		t.Surface = style.Hex("#eef5f2")
+		t.SurfaceHover = style.Hex("#e8f1ed")
+		t.SurfacePressed = style.Hex("#e1eee8")
+		t.Text = style.Hex("#16342e")
+		t.TextMuted = style.Hex("#385c50")
+		t.Border = style.Hex("#cadbd3")
+		t.Accent = style.Hex("#087f78")
+		t.AccentText = style.Hex("#ffffff")
+		t.AccentHover = style.Hex("#09685f")
 	}
 	if prefs.Background.Source != "" && prefs.Background.Strength > 0 {
 		if dark {
-			t.TextMuted = ui.Hex("#cdd7d3")
+			t.TextMuted = style.Hex("#cdd7d3")
 		} else {
-			t.TextMuted = ui.Hex("#234237")
+			t.TextMuted = style.Hex("#234237")
 		}
 	}
 	t.Selection = t.Accent.Alpha(.24)
@@ -667,19 +667,14 @@ func (s *settingsState) selectHost(index int) {
 	s.message("已切换演示主机，没有连接真实服务。")
 }
 
-func composerSurface(c *ui.Context) ui.Color {
-	if c.Theme().Dark {
-		return ui.Hex("#1a2b29")
-	}
-	return ui.Hex("#e7efeb")
-}
+var (
+	composerSurfaceColor = style.LightDark(style.Hex("#e7efeb"), style.Hex("#1a2b29"))
+	searchSurfaceColor   = style.LightDark(style.Hex("#e7efeb"), style.Hex("#0e1112"))
+)
 
-func searchSurface(c *ui.Context) ui.Color {
-	if c.Theme().Dark {
-		return sunken
-	}
-	return ui.Hex("#e7efeb")
-}
+func composerSurface() style.Color { return composerSurfaceColor }
+
+func searchSurface() style.Color { return searchSurfaceColor }
 
 func (a *preview) requestConfirmation(title, detail string, action func()) {
 	conf := &nativeConfirmation{Title: title, Description: detail, Action: action}

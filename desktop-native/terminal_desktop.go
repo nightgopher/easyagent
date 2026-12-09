@@ -8,6 +8,7 @@ import (
 	"net/url"
 
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/gorilla/websocket"
 )
@@ -20,8 +21,8 @@ type gpuTerminalView struct {
 func (v gpuTerminalView) done() <-chan struct{} { return v.term.Done() }
 func (v gpuTerminalView) send(b []byte)         { v.term.Send(b) }
 func (v gpuTerminalView) close()                { _ = v.term.Close() }
-func (v gpuTerminalView) render(c *ui.Context) ui.Element {
-	return terminal.View(c, v.term).Grow(1).FillWidth()
+func (v gpuTerminalView) render() ui.Element {
+	return terminal.View(v.term).Style(style.Grow(1), style.Width(style.Fill))
 }
 
 // newTerminal opens another shell in the current session's workspace. A draft

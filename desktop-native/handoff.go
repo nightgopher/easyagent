@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -249,68 +250,79 @@ func (a *preview) attachHandoffGitPackage(s *session, pkg *handoffGitPackage) {
 	})
 }
 
-func (a *preview) handoffModal(c *ui.Context) {
+func (a *preview) handoffModal() {
+	c := ui.Current()
 	l := a.Live
-	if l == nil {
-		return
-	}
-	h := &l.Handoff
-	ui.Modal(c, &h.Open, func() {
-		ui.Column(c).MinWidth(460).MaxWidth(640).Gap(12).Children(func() {
-			a.heading(c, "跨主机 / 新会话接力")
-			a.note(c, "将交接文档带到目标主机新建会话，原主机的凭据与后台进程不会被迁移。若两台设备网络隔离，可直接复制交接单离线粘贴。")
-			if len(l.Config.Hosts) > 0 {
-				ui.Column(c).Gap(6).Children(func() {
-					ui.Text(c, "目标运行主机").FontSize(12).FontWeight(500)
-					ui.Row(c).Wrap().Gap(6).Children(func() {
-						for idx, host := range l.Config.Hosts {
-							i := idx
-							label := host.Name
-							if label == "" {
-								label = host.ID
+	ui.Show(live(func() bool { return !(l == nil) }), func() {
+		h := &l.Handoff
+		ui.Dialog(mirror(&h.Open), func(panel ui.Element) {
+			ui.Column().Style(style.MinWidth(460), style.MaxWidth(640), style.Gap(12)).Children(func() {
+				a.heading("跨主机 / 新会话接力")
+				a.note("将交接文档带到目标主机新建会话，原主机的凭据与后台进程不会被迁移。若两台设备网络隔离，可直接复制交接单离线粘贴。")
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+				if len(l.Config.Hosts) > 0 {
+					ui.Column().Style(style.Gap(6)).Children(func() {
+						ui.Text("目标运行主机").Style(style.FontSize(12), style.FontWeight(500))
+						ui.Row().Style(style.Wrap(true), style.Gap(6)).Children(func() {
+							for idx, host := range l.Config.Hosts {
+								i := derived(func() int { return idx })
+								label := derived(func() string {
+									label := host.Name
+									if label == "" {
+										label = host.ID
+									}
+									if host.ID == l.Config.ActiveHost {
+										label += "（当前主机）"
+									}
+									return label
+								})
+								a.action(label.Get).Style(style.When(live(func() bool { return h.HostIndex == i.Get() }), style.Background(style.Palette.Accent.Alpha(.15)), style.BorderWidth(1), style.BorderColor(style.Palette.Accent.Alpha(.4)), style.TextColor(style.Palette.Accent))).OnClick(tap(func() { h.HostIndex = i.Get() }))
 							}
-							if host.ID == l.Config.ActiveHost {
-								label += "（当前主机）"
-							}
-							btn := a.action(c.Key(fmt.Sprintf("handoff-host-%d", i)), label)
-							if h.HostIndex == i {
-								btn.Background(c.Theme().Accent.Alpha(.15)).Border(1, c.Theme().Accent.Alpha(.4)).TextColor(c.Theme().Accent)
-							}
-							btn.OnClick(func() { h.HostIndex = i })
+						})
+					})
+				}
+				a.input("目标工作区目录（可选）", &h.Workspace, "留空使用目标主机默认工作区", false)
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+				if h.SourceLocal && h.Git.Available {
+					// TODO(mygo 1.0): .Background(style.Palette.Background.Alpha(.45)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Column().Style(style.Gap(4), style.Padding(10), style.Background(style.Palette.Background.Alpha(.45)), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(6)).Children(func() {
+						if h.Git.hasChanges() {
+							checkbox(&h.IncludeGitChanges, "附带本地 Git 代码变更包（传到目标主机）")
+							a.note(live(func() string { return h.Git.description() }))
+							a.note("上传至目标会话附件目录（单包 ≤ 4 MiB），不自动覆盖目标仓库；由对方 Agent 核对后再合入。")
+						} else {
+							a.note(live(func() string { return h.Git.description() + "，仅需传递交接文档。" }))
 						}
 					})
+				}
+				ui.Column().Style(style.Gap(4)).Children(func() {
+					ui.Text("交接内容（建议先用 /handoff 生成）").Style(style.FontSize(12), style.FontWeight(500))
+					// TODO(mygo 1.0): .Background(style.Palette.Background.Alpha(.55)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					textArea(&h.Content).Placeholder("可先在当前会话执行 /handoff 生成交接单，或直接粘贴交接说明…").Lines(6, 12).Label("交接文档内容").Style(style.FontSize(12), style.Padding(10), style.Background(style.Palette.Background.Alpha(.55)), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(6))
 				})
-			}
-			a.input(c, "目标工作区目录（可选）", &h.Workspace, "留空使用目标主机默认工作区", false)
-			if h.SourceLocal && h.Git.Available {
-				ui.Column(c).Gap(4).Padding(10).Background(c.Theme().Background.Alpha(.45)).Border(1, c.Theme().Border).Radius(6).Children(func() {
-					if h.Git.hasChanges() {
-						ui.Checkbox(c, &h.IncludeGitChanges, "附带本地 Git 代码变更包（传到目标主机）")
-						a.note(c, h.Git.description())
-						a.note(c, "上传至目标会话附件目录（单包 ≤ 4 MiB），不自动覆盖目标仓库；由对方 Agent 核对后再合入。")
-					} else {
-						a.note(c, h.Git.description()+"，仅需传递交接文档。")
+				isSameHost := derived(func() bool {
+					return h.HostIndex >= 0 && h.HostIndex < len(l.Config.Hosts) && l.Config.Hosts[h.HostIndex].ID == l.Config.ActiveHost
+				})
+				submitLabel := live(func() string {
+					if isSameHost.Get() {
+						return "在当前主机新建交接会话"
 					}
+					return "切换到目标主机并新建会话"
 				})
-			}
-			ui.Column(c).Gap(4).Children(func() {
-				ui.Text(c, "交接内容（建议先用 /handoff 生成）").FontSize(12).FontWeight(500)
-				ui.TextArea(c, &h.Content).Label("交接文档内容").Placeholder("可先在当前会话执行 /handoff 生成交接单，或直接粘贴交接说明…").Lines(6, 12).FontSize(12).Padding(10).Background(c.Theme().Background.Alpha(.55)).Border(1, c.Theme().Border).Radius(6)
-			})
-			isSameHost := h.HostIndex >= 0 && h.HostIndex < len(l.Config.Hosts) && l.Config.Hosts[h.HostIndex].ID == l.Config.ActiveHost
-			submitLabel := "切换到目标主机并新建会话"
-			if isSameHost {
-				submitLabel = "在当前主机新建交接会话"
-			}
-			ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-				a.action(c, "取消").OnClick(func() { h.Open = false })
-				a.action(c, "复制交接单").Disabled(strings.TrimSpace(h.Content) == "").OnClick(func() {
-					c.WriteClipboard(formatHandoffDraft(h.SourceHost, h.SourceWorkspace, h.Content))
-					c.Toast(a.tr("已复制交接单"))
+				ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+					a.action("取消").OnClick(tap(func() { h.Open = false }))
+					a.action("复制交接单").Disabled(live(func() bool { return strings.TrimSpace(h.Content) == "" })).OnClick(tap(func() {
+						c.WriteClipboard(formatHandoffDraft(h.SourceHost, h.SourceWorkspace, h.Content))
+						c.Toast(a.tr("已复制交接单"))
+					}))
+					ui.Spacer()
+					a.primary(submitLabel).Disabled(live(func() bool { return strings.TrimSpace(h.Content) == "" || len(l.Config.Hosts) == 0 })).OnClick(tap(a.executeHandoff))
 				})
-				ui.Spacer(c)
-				a.primary(c, submitLabel).Disabled(strings.TrimSpace(h.Content) == "" || len(l.Config.Hosts) == 0).OnClick(a.executeHandoff)
 			})
 		})
+	}, func() {
+
+		return
+
 	})
 }

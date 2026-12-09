@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"os"
 	"path/filepath"
@@ -69,35 +70,42 @@ func (a *preview) saveDraftToInbox(s *session) {
 		}
 	})
 }
-func (a *preview) inboxWorkbench(c *ui.Context) {
+func (a *preview) inboxWorkbench() {
 	w := &a.Live.Workbench.Capture
-	ui.Scroll(c).Grow(1).MinHeight(0).Padding(14).Children(func() {
-		ui.Column(c).Gap(10).MinWidth(0).Children(func() {
-			a.note(c, "先保存想法或链接，再选择材料整理。保存不会调用模型。")
-			ui.TextAreaBase(c, &w.Text).Label("收件箱记录").Placeholder("记下想法或粘贴链接…").Lines(2, 5).MinWidth(0)
-			a.primary(c, "保存记录").Disabled(strings.TrimSpace(w.Text) == "" || a.Live.Loading["capture-save"]).OnClick(func() {
+	ui.ScrollView().Style(style.Grow(1), style.MinHeight(0), style.Padding(14)).Children(func() {
+		ui.Column().Style(style.Gap(10), style.MinWidth(0)).Children(func() {
+			a.note("先保存想法或链接，再选择材料整理。保存不会调用模型。")
+			textAreaBase(&w.Text).Placeholder("记下想法或粘贴链接…").Lines(2, 5).Label("收件箱记录").Style(style.MinWidth(0))
+			a.primary("保存记录").Disabled(live(func() bool { return strings.TrimSpace(w.Text) == "" || a.Live.Loading["capture-save"] })).OnClick(tap(func() {
 				text := w.Text
 				a.saveInboxText(text, "desktop", func() {
 					if w.Text == text {
 						w.Text = ""
 					}
 				})
-			})
-			if len(w.Selected) > 0 {
-				a.note(c, fmt.Sprintf("已选择 %d 条材料", len(w.Selected)))
-				for _, key := range sortedMaterialKeys(w.Selected) {
-					m := w.Selected[key]
-					ui.Row(c.Key(key)).Gap(6).Children(func() {
-						ui.Text(c, m.Text).MaxLines(2).Grow(1).MinWidth(0).FontSize(12)
-						iconButton(c, "x", "移除材料："+key).OnClick(func() { delete(w.Selected, key) })
+			}))
+			ui.Show(live(func() bool { return len(w.Selected) > 0 }), func() {
+
+				a.note(live(func() string { return fmt.Sprintf("已选择 %d 条材料", len(w.Selected)) }))
+				ui.For(indexedItems(live(func() []string { return sortedMaterialKeys(w.Selected) })), func(entry indexed[string]) int { return entry.Index }, func(entry indexed[string]) {
+					_, key := entry.Index, entry.Item
+
+					m := derived(func() sourceMaterial { return w.Selected[key] })
+					ui.Row().Key(key).Style(style.Gap(6)).Children(func() {
+						ui.Text(live(func() string { return m.Get().Text })).Style(style.MaxLines(2), style.Grow(1), style.MinWidth(0), style.FontSize(12))
+						iconButton("x", "移除材料："+key).OnClick(tap(func() { delete(w.Selected, key) }))
 					})
-				}
-				ui.Row(c).Wrap().Gap(6).Children(func() {
-					for _, name := range []string{"方案", "问题复盘", "调研笔记"} {
-						tabButton(c, name, w.Template == name || (w.Template == "" && name == "调研笔记")).OnClick(func() { w.Template = name })
-					}
+
 				})
-				a.primary(c, "整理选中材料").OnClick(func() {
+				ui.Row().Style(style.Wrap(true), style.Gap(6)).Children(func() {
+					ui.For(indexedItems(func() []string { return []string{"方案", "问题复盘", "调研笔记"} }), func(row indexed[string]) int { return row.Index }, func(row indexed[string]) {
+						_, name := row.Index, row.Item
+
+						tabButton(name, w.Template == name || (w.Template == "" && name == "调研笔记")).OnClick(tap(func() { w.Template = name }))
+
+					})
+				})
+				a.primary("整理选中材料").OnClick(tap(func() {
 					s := a.current()
 					if s.Sending || s.Archived {
 						a.Live.Error = "请等待提交完成或切换到可编辑会话"
@@ -106,29 +114,37 @@ func (a *preview) inboxWorkbench(c *ui.Context) {
 					appendDraft(s, organizeMaterials(w.Template, w.Selected))
 					a.ReturnToComposer = true
 					a.Live.Notice = "整理要求已加入输入框，发送后可将回复保存为成果"
-				})
-			}
-			ui.TextInput(c, &w.Filter).Label("筛选收件箱").Placeholder("搜索记录…").MinWidth(0)
-			if a.resourceFeedback(c, "inbox") {
-				return
-			}
-			records := list(a.Live.Data["inbox"])
-			if len(records) == 0 {
-				a.note(c, "还没有记录。也可以在对话里说“把这个保存到收件箱”。")
-			}
-			for _, raw := range records {
-				r := object(raw)
-				text := str(r["text"])
-				if !strings.Contains(strings.ToLower(text), strings.ToLower(w.Filter)) {
-					continue
+				}))
+
+			})
+			textInput(&w.Filter).Placeholder("搜索记录…").Label("筛选收件箱").Style(style.MinWidth(0))
+			a.renderResourceFeedback("inbox")
+			ui.Show(live(func() bool { return !(a.resourceFeedback("inbox")) }), func() {
+				records := derived(func() []any { return list(a.Live.Data["inbox"]) })
+				if len(records.Peek()) == 0 {
+					a.note("还没有记录。也可以在对话里说“把这个保存到收件箱”。")
 				}
-				id := str(r["id"])
-				ui.Column(c.Key(id)).Gap(6).Padding(10).Border(1, c.Theme().Border).Radius(8).MinWidth(0).Children(func() {
-					ui.Text(c, text).Selectable().FontSize(12).MaxLines(8).MinWidth(0)
-					a.note(c, str(r["source"])+" · "+str(r["created_at"]))
-					flatButton(c, "plus", "加入整理").Label("选择记录：" + id).OnClick(func() { a.collectMaterial(text, "inbox:"+id) })
+				ui.For(indexedItems(func() []any { return records.Peek() }), func(slot indexed[any]) int { return slot.Index }, func(slot indexed[any]) {
+					_, raw := slot.Index, slot.Item
+
+					r := derived(func() map[string]any { return object(raw) })
+					text := derived(func() string { return str(r.Peek()["text"]) })
+					if !strings.Contains(strings.ToLower(text.Peek()), strings.ToLower(w.Filter)) {
+						return
+					}
+					id := derived(func() string { return str(r.Peek()["id"]) })
+					ui.Column().Key(id.Peek()).Style(style.Gap(6), style.Padding(10), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(8), style.MinWidth(0)).Children(func() {
+						ui.Text(text.Get).Selectable().Style(style.FontSize(12), style.MaxLines(8), style.MinWidth(0))
+						a.note(live(func() string { return str(r.Peek()["source"]) + " · " + str(r.Peek()["created_at"]) }))
+						flatButton("plus", "加入整理").Label("选择记录：" + id.Peek()).OnClick(tap(func() { a.collectMaterial(text.Get(), "inbox:"+id.Get()) }))
+					})
+
 				})
-			}
+			}, func() {
+
+				return
+
+			})
 		})
 	})
 }
@@ -164,26 +180,32 @@ func (a *preview) prepareArtifact(s *session, m *message) {
 	w.Preview = true
 	a.openResource("artifact")
 }
-func (a *preview) artifactWorkbench(c *ui.Context) {
+func (a *preview) artifactWorkbench() {
 	w := &a.Live.Workbench.Capture
-	ui.Column(c).Padding(14).Gap(10).Grow(1).MinHeight(0).Children(func() {
-		a.note(c, "预览并编辑后保存为工作区 Markdown。已有同名文件不会被覆盖。")
-		ui.TextInput(c, &w.Path).Label("成果保存路径").Placeholder("notes/方案.md").MinWidth(0)
-		ui.Row(c).Gap(8).Children(func() {
-			tabButton(c, "预览成果", w.Preview).OnClick(func() { w.Preview = true })
-			tabButton(c, "编辑成果", !w.Preview).OnClick(func() { w.Preview = false })
-			a.action(c, "清空成果草稿").OnClick(func() {
+	ui.Column().Style(style.Padding(14), style.Gap(10), style.Grow(1), style.MinHeight(0)).Children(func() {
+		a.note("预览并编辑后保存为工作区 Markdown。已有同名文件不会被覆盖。")
+		textInput(&w.Path).Placeholder("notes/方案.md").Label("成果保存路径").Style(style.MinWidth(0))
+		ui.Row().Style(style.Gap(8)).Children(func() {
+			tabButton("预览成果", w.Preview).OnClick(tap(func() { w.Preview = true }))
+			tabButton("编辑成果", !w.Preview).OnClick(tap(func() { w.Preview = false }))
+			a.action("清空成果草稿").OnClick(tap(func() {
 				a.Live.Confirm = &nativeConfirmation{"清空成果草稿？", "尚未保存的内容将被移除。", func() { w.Artifact = "" }}
+			}))
+		})
+		ui.ScrollView().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+			ui.Show(live(func() bool { return w.Preview }), func() {
+
+				renderMarkdown(live(func() string { return w.Artifact }))
+
+			}, func() {
+
+				textAreaBase(&w.Artifact).Lines(10, 30).Label("成果正文").Style(style.MinWidth(0))
+
 			})
 		})
-		ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
-			if w.Preview {
-				renderMarkdown(c, w.Artifact)
-			} else {
-				ui.TextAreaBase(c, &w.Artifact).Label("成果正文").Lines(10, 30).MinWidth(0)
-			}
-		})
-		a.primary(c, "保存为 Markdown").Disabled(strings.TrimSpace(w.Artifact) == "" || w.SessionID == "" || a.Live.Loading["artifact-save"]).OnClick(func() {
+		a.primary("保存为 Markdown").Disabled(live(func() bool {
+			return strings.TrimSpace(w.Artifact) == "" || w.SessionID == "" || a.Live.Loading["artifact-save"]
+		})).OnClick(tap(func() {
 			if w.SessionID != a.current().RemoteID || w.Host != a.Live.Config.ActiveHost {
 				a.Live.Error = "请回到生成此成果的主机与会话再保存"
 				return
@@ -201,7 +223,7 @@ func (a *preview) artifactWorkbench(c *ui.Context) {
 				a.openResource("files")
 				a.openNativeFile(str(object(v)["path"]))
 			})
-		})
+		}))
 	})
 }
 

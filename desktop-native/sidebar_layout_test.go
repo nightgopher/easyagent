@@ -29,6 +29,7 @@ func TestSidebarHidesHeadingsForFewSessions(t *testing.T) {
 	for i := 0; i < sidebarBucketThreshold; i++ {
 		a.Sessions = append(a.Sessions, &session{ID: 100 + i, Title: fmt.Sprint("会话 ", i), UpdatedAt: now, Workspace: "/demo/easyagent", Project: "easyagent"})
 	}
+	touch()
 	tt.Frame()
 	if _, ok := tt.Find("折叠时间分组：今天"); !ok {
 		t.Fatal("many sessions lost their date grouping")

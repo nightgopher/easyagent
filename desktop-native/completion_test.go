@@ -474,10 +474,10 @@ func TestNativePopulatedParityScreens(t *testing.T) {
 						a.openSettings(page)
 					}
 				}
-				tt := ui.NewTester(a.View, size.w, size.h)
+				tt := ui.NewTester(a.View, float32(size.w), float32(size.h))
 				tt.Frame()
 				if mode == "recovery" || mode == "file-summary" {
-					s.Scroll.Y = s.Scroll.MaxY
+					s.Scroll.ScrollTo(s.Scroll.MaxY())
 					tt.Frame()
 				}
 				saveSnapshot(t, tt, filepath.Join(dir, fmt.Sprintf("parity-%s-%d.png", mode, size.w)))
@@ -504,7 +504,7 @@ func TestNativeActionIconsExist(t *testing.T) {
 		}
 		ast.Inspect(f, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
-			if !ok || len(call.Args) < 2 {
+			if !ok || len(call.Args) < 1 {
 				return true
 			}
 			fn, ok := call.Fun.(*ast.Ident)
@@ -514,7 +514,7 @@ func TestNativeActionIconsExist(t *testing.T) {
 			if fn.Name != "icon" && fn.Name != "iconButton" && fn.Name != "flatButton" && fn.Name != "menuOption" {
 				return true
 			}
-			arg, ok := call.Args[1].(*ast.BasicLit)
+			arg, ok := call.Args[0].(*ast.BasicLit)
 			if !ok || arg.Kind != token.STRING {
 				return true
 			}
@@ -607,7 +607,9 @@ func TestNativeLateSessionListDoesNotReplaceCreatedSession(t *testing.T) {
 	// Give the stale response time to cross HTTP decoding and the UI queue.
 	until := time.Now().Add(150 * time.Millisecond)
 	for time.Now().Before(until) {
-		a.liveTick()
+		if a.liveTick() {
+			touch()
+		}
 		time.Sleep(time.Millisecond)
 	}
 	if a.current().RemoteID != "new-session" {

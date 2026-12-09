@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -33,39 +34,57 @@ func classifyRecovery(text string) nativeRecovery {
 	}
 	return nativeRecovery{"other", "任务未正常完成。请展开工具结果和错误详情，核对已执行的操作。", "", "查看详情"}
 }
-func (a *preview) recoveryView(c *ui.Context, s *session) {
-	if s.Run.active() && s.ModelRetry != nil {
-		a.modelRetryView(c, s)
-		return
-	}
-	if s.Run == nil || s.Run.active() || s.Run.State != "failed" && s.Run.State != "interrupted" {
-		return
-	}
-	recovery := classifyRecovery(s.Run.Error)
-	ui.Column(c.Key("recovery/"+s.runID())).Gap(10).Padding(12).Radius(8).Background(c.Theme().Surface).Border(1, c.Theme().Border).Role(ui.RoleStatus).Children(func() {
-		ui.Text(c, recovery.Message).FontSize(12).LineHeight(1.6)
-		if s.Run.Error != "" {
-			nativeDisclosure(c, "error", "错误详情", func() { nativePre(c, s.Run.Error) })
-		}
-		ui.Row(c).Gap(8).Wrap().Children(func() {
-			if recovery.Settings != "" {
-				a.action(c, recovery.Action).OnClick(func() { a.openSettings(recovery.Settings) })
-			}
-			if recovery.Kind == "network" {
-				a.action(c, "重新连接").Disabled(a.Live.Connecting).OnClick(a.connectLive)
-			}
-			if s.Run.CanContinue {
-				a.action(c, "从已保存的工具结果继续").Disabled(s.Sending || a.Live.configBusy() || !a.Live.Connected || a.Live.Loading["continue/"+s.RemoteID]).OnClick(func() {
-					a.operation("continue/"+s.RemoteID, "POST", sessionPath(s.RemoteID)+"/run/continue", map[string]any{"run_id": s.runID(), "request_id": requestID()}, func(any) { a.loadSession(s) })
+func (a *preview) recoveryView(s *session) {
+	ui.Show(live(func() bool { return !(s.Run.active() && s.ModelRetry != nil) }), func() {
+		ui.Show(live(func() bool {
+			return !(s.Run == nil || s.Run.active() || s.Run.State != "failed" && s.Run.State != "interrupted")
+		}), func() {
+			recovery := derived(func() nativeRecovery { return classifyRecovery(s.Run.Error) })
+			ui.Column().Key("recovery/"+s.runID()).Style(style.Gap(10), style.Padding(12), style.Radius(8), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Role(ui.RoleStatus).Children(func() {
+				ui.Text(live(func() string { return recovery.Get().Message })).Style(style.FontSize(12), style.LineHeight(1.6))
+				ui.Show(live(func() bool { return s.Run.Error != "" }), func() {
+
+					nativeDisclosure("error", "错误详情", func() { nativePre(s.Run.Error) })
+
 				})
-			} else if strings.TrimSpace(s.Run.Prompt) != "" {
-				a.action(c, "检查后重新发送").Disabled(s.Sending || a.Live.configBusy() || !a.Live.Connected).OnClick(func() {
-					run := *s.Run
-					a.Live.Confirm = &nativeConfirmation{"重新发送这条任务？", "可能重复已经完成的操作。请先检查工具记录，确认可以再次执行。", func() {
-						a.sendLivePrompt(s, run.Prompt, run.Prompt, run.Attachments, run.Inputs)
-					}}
+				ui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
+					if recovery.Peek().Settings != "" {
+						a.action(live(func() string { return recovery.Get().Action })).OnClick(tap(func() { a.openSettings(recovery.Get().Settings) }))
+					}
+					if recovery.Peek().Kind == "network" {
+						a.action("重新连接").Disabled(live(func() bool { return a.Live.Connecting })).OnClick(tap(a.connectLive))
+					}
+					ui.Show(live(func() bool { return s.Run.CanContinue }), func() {
+
+						a.action("从已保存的工具结果继续").Disabled(live(func() bool {
+							return s.Sending || a.Live.configBusy() || !a.Live.Connected || a.Live.Loading["continue/"+s.RemoteID]
+						})).OnClick(tap(func() {
+							a.operation("continue/"+s.RemoteID, "POST", sessionPath(s.RemoteID)+"/run/continue", map[string]any{"run_id": s.runID(), "request_id": requestID()}, func(any) { a.loadSession(s) })
+						}))
+
+					}, func() {
+						ui.Show(live(func() bool { return strings.TrimSpace(s.Run.Prompt) != "" }), func() {
+
+							a.action("检查后重新发送").Disabled(live(func() bool { return s.Sending || a.Live.configBusy() || !a.Live.Connected })).OnClick(tap(func() {
+								run := *s.Run
+								a.Live.Confirm = &nativeConfirmation{"重新发送这条任务？", "可能重复已经完成的操作。请先检查工具记录，确认可以再次执行。", func() {
+									a.sendLivePrompt(s, run.Prompt, run.Prompt, run.Attachments, run.Inputs)
+								}}
+							}))
+
+						})
+					})
 				})
-			}
+			})
+		}, func() {
+
+			return
+
 		})
+	}, func() {
+
+		a.modelRetryView(s)
+		return
+
 	})
 }

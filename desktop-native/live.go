@@ -21,6 +21,7 @@ type liveResult struct {
 	apply   func()
 	discard func()
 }
+
 type liveState struct {
 	WorkflowNext                                                           time.Time
 	WorkflowSelected                                                       string
@@ -43,7 +44,6 @@ type liveState struct {
 	ModelIndex                                                             int
 	RecentModels                                                           []string
 	ModelJump                                                              bool
-	ModelList                                                              ui.ListState
 	CommandIndex                                                           int
 	CommandJump                                                            bool
 	RenameOwner                                                            *session
@@ -105,7 +105,7 @@ type liveState struct {
 	ImageZoom                                                              float32
 	Images                                                                 map[string]ui.ImageSource
 	WorkspacePath, WorkspaceHost                                           string
-	FolderButton                                                           ui.Handle
+	FolderButton                                                           ui.Element
 	PickDirectory                                                          func(mygo.OpenDialogOptions) ([]string, error)
 	QRExpires, QRNext                                                      time.Time
 	QRInterval                                                             time.Duration
@@ -600,11 +600,11 @@ func (a *preview) receive(e envelope) {
 			continue
 		}
 		now := time.Now()
-		if s.Scroll.Y < s.LastUserScrollY-2 {
+		if s.Scroll.Y() < s.LastUserScrollY-2 {
 			s.ScrollCooldown = now.Add(200 * time.Millisecond)
 		}
-		s.LastUserScrollY = s.Scroll.Y
-		inBottomTolerance := s.Scroll.MaxY <= 0 || s.Scroll.Y >= s.Scroll.MaxY-40
+		s.LastUserScrollY = s.Scroll.Y()
+		inBottomTolerance := s.Scroll.MaxY() <= 0 || s.Scroll.Y() >= s.Scroll.MaxY()-40
 		cooldownActive := now.Before(s.ScrollCooldown)
 		following := inBottomTolerance && !cooldownActive
 		if e.Type == "accepted" && e.RequestID == s.PendingRequest || e.Type == "snapshot" && e.Run != nil && e.Run.RequestID == s.PendingRequest {
@@ -1115,6 +1115,9 @@ func (a *preview) allowForSession(key string) {
 // autoApprove answers a pending request already covered by a session scope.
 func (a *preview) autoApprove(s *session) bool {
 	if len(s.Confirmations) == 0 || a.Live.Loading["confirm/"+s.RemoteID] {
+		return false
+	}
+	if s.confirmationAttempted && s.confirmationAttemptRun == s.runID() && s.confirmationAttemptID == s.Confirmations[0].ID {
 		return false
 	}
 	key, _ := approvalScope(s.Confirmations[0])

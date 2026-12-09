@@ -15,14 +15,14 @@ func TestModelPickerWheelAndKeyboard(t *testing.T) {
 			for i := 0; i < 137; i++ {
 				a.Live.Models = append(a.Live.Models, fmt.Sprintf("model-%03d", i))
 			}
-			tt := ui.NewTester(a.View, width, 640)
+			tt := ui.NewTester(a.View, float32(width), 640)
 			click(t, tt, "搜索模型")
 			viewport, ok := tt.Find("模型列表")
 			if !ok {
 				t.Fatal("missing list")
 			}
 			before, _ := tt.Find("选择模型：model-000")
-			tt.Scroll(viewport.X+viewport.W/2, viewport.Y+viewport.H/2, 0, 400)
+			tt.Scroll(ui.Point{X: viewport.X + viewport.W/2, Y: viewport.Y + viewport.H/2}, 0, 400)
 			for i := 0; i < 5; i++ {
 				tt.Frame()
 			}
@@ -74,7 +74,7 @@ func TestLargeModelPickerVirtualizesAndRevealsKeyboardChoice(t *testing.T) {
 	if !ok || first.H == 0 || first.Y < viewport.Y || first.Y+first.H > viewport.Y+viewport.H+1 {
 		t.Fatalf("keyboard did not return to first model: %+v", first)
 	}
-	tt.Scroll(viewport.X+viewport.W/2, viewport.Y+viewport.H/2, 0, 100000)
+	tt.Scroll(ui.Point{X: viewport.X + viewport.W/2, Y: viewport.Y + viewport.H/2}, 0, 100000)
 	for range 3 {
 		tt.Frame()
 	}
@@ -124,7 +124,7 @@ func TestCompletionMenusKeepKeyboardSelectionVisible(t *testing.T) {
 			if !ok || row.H == 0 || row.Y < viewport.Y || row.Y+row.H > viewport.Y+viewport.H+1 {
 				t.Fatalf("keyboard selection invisible: %s %+v in %+v", rowLabel, row, viewport)
 			}
-			tt.Scroll(viewport.X+viewport.W/2, viewport.Y+viewport.H/2, 0, -400)
+			tt.Scroll(ui.Point{X: viewport.X + viewport.W/2, Y: viewport.Y + viewport.H/2}, 0, -400)
 			for i := 0; i < 3; i++ {
 				tt.Frame()
 			}

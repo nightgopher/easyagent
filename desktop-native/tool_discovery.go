@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,26 +17,37 @@ func toolDiscoveryChoice(data any) (string, bool) {
 	}
 }
 
-func (a *preview) toolDiscoverySettings(c *ui.Context) {
+func (a *preview) toolDiscoverySettings() {
 	l := a.Live
-	choice, available := toolDiscoveryChoice(l.Data["tool-discovery"])
-	busy := l.Loading["tool-discovery"] || l.Loading["tool-discovery-save"]
-	a.preferenceRow(c, "工具加载", "保留基础工具，其他工具在需要时搜索并加载。", func() {
-		if a.selectControl(c.Key("tool-loading"), "工具加载模式", &choice, []string{"完整加载", "按需加载"}).Width(160).Disabled(busy || !available).Changed() {
-			mode := "off"
-			if choice == "按需加载" {
-				mode = "local"
-			}
-			a.saveToolDiscovery(mode)
-		}
+	busy := derived(func() bool { return l.Loading["tool-discovery"] || l.Loading["tool-discovery-save"] })
+	remountOn(live(func() string { return str(object(l.Data["tool-discovery"])["mode"]) }), func() {
+		choice, available := toolDiscoveryChoice(l.Data["tool-discovery"])
+		confirmed := choice
+		a.preferenceRow("工具加载", "保留基础工具，其他工具在需要时搜索并加载。", func() {
+			a.selectControl("工具加载模式", &choice, []string{"完整加载", "按需加载"}).Style(s.Width(160)).Disabled(live(func() bool { return busy.Get() || !available })).OnChange(tap(func() {
+				mode := "off"
+				if choice == "按需加载" {
+					mode = "local"
+				}
+				a.saveToolDiscovery(mode)
+				choice = confirmed
+			}))
+		})
 	})
-	if !available && !busy {
-		a.note(c, "无法读取工具加载设置；旧版运行主机需要更新后使用。")
-		a.action(c, "重试读取工具加载设置").AlignSelf(ui.Start).OnClick(func() { a.resource("tool-discovery", "/settings/tool-discovery") })
-	} else {
-		a.note(c, "应用于当前运行主机 · 下一次任务生效")
-	}
-	a.resourceFeedback(c, "tool-discovery-save")
+	ui.Show(live(func() bool {
+		_, available := toolDiscoveryChoice(l.Data["tool-discovery"])
+		return !available && !busy.Get()
+	}), func() {
+
+		a.note("无法读取工具加载设置；旧版运行主机需要更新后使用。")
+		a.action("重试读取工具加载设置").Style(s.AlignSelf(s.Start)).OnClick(tap(func() { a.resource("tool-discovery", "/settings/tool-discovery") }))
+
+	}, func() {
+
+		a.note("应用于当前运行主机 · 下一次任务生效")
+
+	})
+	a.renderResourceFeedback("tool-discovery-save")
 }
 
 func (a *preview) saveToolDiscovery(mode string) {

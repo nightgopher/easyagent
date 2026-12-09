@@ -81,6 +81,7 @@ func TestSubagentNodeShowsSteps(t *testing.T) {
 		t.Fatalf("sub-task header: %v", tt.Texts())
 	}
 	s.event(agentEvent{Type: "tool_end", ToolID: "t1", Result: "Foo 在 **a.go:12** 被调用"})
+	touch()
 	tt.Frame()
 	if _, open := tt.Find("收起工具结果"); !open {
 		if _, ok := tt.Find("工具组：1 个工具调用"); ok {

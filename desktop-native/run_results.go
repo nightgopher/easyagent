@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -128,132 +129,177 @@ func (a *preview) openRunReview(s *session, run, path string) {
 	a.selectReviewRun(run)
 	a.Live.Workbench.PendingReviewPath = path
 }
-func (a *preview) runResults(c *ui.Context, s *session) {
-	if s.RemoteID == "" {
-		return
-	}
-	l := a.Live
-	key := "run-results/" + s.RemoteID
-	if err := l.ResourceErrors[key]; err != "" {
-		ui.Row(c).Gap(8).Children(func() {
-			a.note(c, "文件变更加载失败")
-			a.action(c, "重试变更").OnClick(func() { a.refreshRunResults(s) })
-		})
-		return
-	}
-	runs := workspaceRuns(list(l.Data[key]), s.Workspace)
-	if len(runs) == 0 {
-		return
-	}
-	for _, source := range []string{"file_tool", "observed"} {
-		details := map[string]any{}
-		for _, run := range runs {
-			id := str(run["run_id"])
-			detailKey := "run-result-detail/" + s.RemoteID + "/" + id
-			if value, ok := l.Data[detailKey]; ok {
-				details[id] = value
-			}
-		}
-		var files []aggregateFile
-		for _, file := range aggregateRunFiles(runs, details) {
-			kind := "observed"
-			if str(file.File["attribution"]) == "file_tool" {
-				kind = "file_tool"
-			}
-			if kind == source {
-				files = append(files, file)
-			}
-		}
-		if len(files) == 0 && source == "observed" {
-			continue
-		}
-		root := ui.Column(c.Key("file-summary/"+s.RemoteID+source)).Background(c.Theme().Surface).Gap(8).Padding(12).Border(1, c.Theme().Border).Radius(8).MinWidth(0)
-		open := ui.Local(root, "open", func() bool { return source == "file_tool" })
-		shown := ui.Local(root, "shown", func() int { return 6 })
-		if *open {
-			for _, run := range runs {
-				id := str(run["run_id"])
-				detailKey := "run-result-detail/" + s.RemoteID + "/" + id
-				if l.Data[detailKey] == nil && !l.Loading[detailKey] && l.ResourceErrors[detailKey] == "" {
-					a.resource(detailKey, sessionPath(s.RemoteID)+"/runs/"+pathSegment(id)+"/files")
-				}
-			}
-		}
-		title := fmt.Sprintf("文件工具累计修改 %d 个文件", len(files))
-		if source == "observed" {
-			title = fmt.Sprintf("其他工作区变化：%d 个文件", len(files))
-		}
-		addedTotal, removedTotal, partialTotal := 0, 0, false
-		statsByPath := map[string]*nativeLineStats{}
-		for _, file := range files {
-			if !file.Known || file.Partial {
-				partialTotal = true
-				continue
-			}
-			stats := ui.Local(root, file.Path+"/stats", func() nativeLineStats { return nativeLineStats{} })
-			hash := sha256.Sum256([]byte(file.Before + "\x00" + file.After))
-			if hash != stats.Hash {
-				stats.Hash = hash
-				stats.Added, stats.Removed, stats.Known = diffLineCounts(file.Before, file.After)
-			}
-			statsByPath[file.Path] = stats
-			if stats.Known {
-				addedTotal += stats.Added
-				removedTotal += stats.Removed
-			} else {
-				partialTotal = true
-			}
-		}
-		root.Children(func() {
-			ui.Row(c).Gap(8).Children(func() {
-				glyph := "chevron-right"
-				if *open {
-					glyph = "chevron-down"
-				}
-				flatButton(c, glyph, title).Justify(ui.Start).MinWidth(0).Grow(1).Label(title).Expanded(*open).OnClick(func() { *open = !*open })
-				nativeChangeStats(c, addedTotal, removedTotal, partialTotal)
-				a.action(c, "审查").Disabled(len(files) == 0).OnClick(func() { a.openRunReview(s, files[len(files)-1].RunID, "") })
+func (a *preview) runResults(s *session) {
+	ui.Show(live(func() bool { return s.RemoteID != "" }), func() {
+		l := a.Live
+		key := "run-results/" + s.RemoteID
+		ui.Show(live(func() bool { return l.ResourceErrors[key] != "" }), func() {
+			ui.Row().Style(style.Gap(8)).Children(func() {
+				a.note("文件变更加载失败")
+				a.action("重试变更").OnClick(tap(func() { a.refreshRunResults(s) }))
 			})
-			if !*open {
-				return
-			}
-			a.note(c, fmt.Sprintf("当前工作区最近 %d 个有变更的任务，按路径去重，属于历史记录。", len(runs)))
-			if source == "observed" {
-				a.note(c, "Bash、外部进程等来源未确认的变化单独展示，不计入文件工具修改数量。")
-			}
-			for _, file := range files[:min(len(files), *shown)] {
-				ui.Row(c.Key(file.Path)).Gap(8).Children(func() {
-					flatButton(c, "file", relativeWorkspace(s.Workspace, file.Path)).Justify(ui.Start).FontSize(12).Grow(1).MinWidth(0).Label("变更文件：" + file.Path).OnClick(func() { a.openRunReview(s, file.RunID, file.Path) })
-					if stats := statsByPath[file.Path]; stats != nil && stats.Known {
-						nativeChangeStats(c, stats.Added, stats.Removed, false)
-					}
-
-					if boolean(file.File["undone"]) {
-						a.note(c, "已撤回")
-					}
-				})
-			}
-			if *shown < len(files) {
-				a.action(c, fmt.Sprintf("显示全部 %d 个文件", len(files))).AlignSelf(ui.Start).OnClick(func() { *shown = len(files) })
-			}
-			partial := false
-			for _, run := range runs {
-				if boolean(run["incomplete"]) {
-					partial = true
+		}, func() {
+			runs := derived(func() []map[string]any { return workspaceRuns(list(l.Data[key]), s.Workspace) })
+			ui.Show(live(func() bool { return len(runs.Get()) > 0 }), func() {
+				for _, source := range []string{"file_tool", "observed"} {
+					files := derived(func() []aggregateFile {
+						details := map[string]any{}
+						for _, run := range runs.Get() {
+							id := str(run["run_id"])
+							if value, ok := l.Data["run-result-detail/"+s.RemoteID+"/"+id]; ok {
+								details[id] = value
+							}
+						}
+						var filtered []aggregateFile
+						for _, file := range aggregateRunFiles(runs.Get(), details) {
+							kind := "observed"
+							if str(file.File["attribution"]) == "file_tool" {
+								kind = "file_tool"
+							}
+							if kind == source {
+								filtered = append(filtered, file)
+							}
+						}
+						return filtered
+					})
+					ui.Show(live(func() bool { return source != "observed" || len(files.Get()) > 0 }), func() {
+						open := ui.NewSignal(source == "file_tool")
+						shown := ui.NewSignal(6)
+						cache := map[string]nativeLineStats{}
+						type totals struct {
+							added, removed int
+							partial        bool
+							byPath         map[string]nativeLineStats
+						}
+						summary := derived(func() totals {
+							out := totals{byPath: make(map[string]nativeLineStats)}
+							for _, file := range files.Get() {
+								if !file.Known || file.Partial {
+									out.partial = true
+									continue
+								}
+								hash := sha256.Sum256([]byte(file.Before + "\x00" + file.After))
+								stats, ok := cache[file.Path]
+								if !ok || stats.Hash != hash {
+									stats.Hash = hash
+									stats.Added, stats.Removed, stats.Known = diffLineCounts(file.Before, file.After)
+									cache[file.Path] = stats
+								}
+								out.byPath[file.Path] = stats
+								if stats.Known {
+									out.added += stats.Added
+									out.removed += stats.Removed
+								} else {
+									out.partial = true
+								}
+							}
+							return out
+						})
+						ui.Show(open, func() {
+							ui.For(indexedItems(runs.Get), func(item indexed[map[string]any]) int { return item.Index }, func(item indexed[map[string]any]) {
+								id := str(item.Item["run_id"])
+								detailKey := "run-result-detail/" + s.RemoteID + "/" + id
+								ui.Watch(live(func() bool {
+									return l.Data[detailKey] == nil && !l.Loading[detailKey] && l.ResourceErrors[detailKey] == ""
+								}), func(load, _ bool) {
+									if load {
+										a.resource(detailKey, sessionPath(s.RemoteID)+"/runs/"+pathSegment(id)+"/files")
+										touch()
+									}
+								})
+							})
+						})
+						title := live(func() string {
+							if source == "observed" {
+								return fmt.Sprintf("其他工作区变化：%d 个文件", len(files.Get()))
+							}
+							return fmt.Sprintf("文件工具累计修改 %d 个文件", len(files.Get()))
+						})
+						ui.Column().Key("file-summary/"+s.RemoteID+source).Style(style.Background(style.Palette.Surface), style.Gap(8), style.Padding(12), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(8), style.MinWidth(0)).Children(func() {
+							ui.Row().Style(style.Gap(8)).Children(func() {
+								ui.ButtonBase().Label(title).Expanded(open.Get).Style(style.Justify(style.Start), style.MinWidth(0), style.Grow(1), style.Gap(6), style.Padding(5, 7), style.Radius(6), style.TextColor(style.Palette.TextMuted), style.FontSize(12), style.Hover(style.Background(style.Palette.SurfaceHover), style.TextColor(style.Palette.Text))).OnClick(func() { open.Update(func(value bool) bool { return !value }) }).Children(func() {
+									ui.Icon(func() *ui.SVG {
+										if open.Get() {
+											return icons["chevron-down"]
+										}
+										return icons["chevron-right"]
+									}).Style(style.FontSize(16))
+									ui.Text(title).Style(style.SingleLine(true))
+								})
+								ui.Show(live(func() bool { return summary.Get().added > 0 }), func() {
+									ui.Text(live(func() string { return fmt.Sprintf("+%d", summary.Get().added) })).Style(style.FontSize(11), style.TextColor(style.Palette.Accent))
+								})
+								ui.Show(live(func() bool { return summary.Get().removed > 0 }), func() {
+									ui.Text(live(func() string { return fmt.Sprintf("−%d", summary.Get().removed) })).Style(style.FontSize(11), style.TextColor(style.Palette.Danger))
+								})
+								ui.Show(live(func() bool { return summary.Get().partial }), func() {
+									ui.Text("部分").Style(style.FontSize(10), style.TextColor(style.Palette.TextMuted)).Tooltip("仅已统计的文本文件；部分文件无法计算行数")
+								})
+								a.action("审查").Disabled(live(func() bool { return len(files.Get()) == 0 })).OnClick(tap(func() {
+									current := files.Get()
+									if len(current) > 0 {
+										a.openRunReview(s, current[len(current)-1].RunID, "")
+									}
+								}))
+							})
+							ui.Show(open, func() {
+								a.note(live(func() string {
+									return fmt.Sprintf("当前工作区最近 %d 个有变更的任务，按路径去重，属于历史记录。", len(runs.Get()))
+								}))
+								if source == "observed" {
+									a.note("Bash、外部进程等来源未确认的变化单独展示，不计入文件工具修改数量。")
+								}
+								visible := derived(func() []aggregateFile { all := files.Get(); return all[:min(len(all), shown.Get())] })
+								ui.For(indexedItems(visible.Get), func(item indexed[aggregateFile]) int { return item.Index }, func(item indexed[aggregateFile]) {
+									file := item.Item
+									ui.Row().Key(file.Path).Style(style.Gap(8)).Children(func() {
+										flatButton("file", relativeWorkspace(s.Workspace, file.Path)).Style(style.Justify(style.Start), style.FontSize(12), style.Grow(1), style.MinWidth(0)).Label("变更文件：" + file.Path).OnClick(tap(func() { a.openRunReview(s, file.RunID, file.Path) }))
+										if stats, ok := summary.Peek().byPath[file.Path]; ok && stats.Known {
+											nativeChangeStats(stats.Added, stats.Removed, false)
+										}
+										if boolean(file.File["undone"]) {
+											a.note("已撤回")
+										}
+									})
+								})
+								ui.Show(live(func() bool { return shown.Get() < len(files.Get()) }), func() {
+									a.action(live(func() string { return fmt.Sprintf("显示全部 %d 个文件", len(files.Get())) })).Style(style.AlignSelf(style.Start)).OnClick(func() { shown.Set(len(files.Peek())) })
+								})
+								ui.Show(live(func() bool {
+									for _, run := range runs.Get() {
+										if boolean(run["incomplete"]) {
+											return true
+										}
+									}
+									return false
+								}), func() {
+									ui.Text("工作区快照不完整，统计可能遗漏实际改动。").Style(style.FontSize(11), style.TextColor(style.Palette.Warning))
+								})
+								ui.Show(live(func() bool {
+									for _, run := range runs.Get() {
+										if l.ResourceErrors["run-result-detail/"+s.RemoteID+"/"+str(run["run_id"])] != "" {
+											return true
+										}
+									}
+									return false
+								}), func() {
+									a.action("重试变更详情").Style(style.AlignSelf(style.Start)).OnClick(tap(func() {
+										for _, run := range runs.Get() {
+											detailKey := "run-result-detail/" + s.RemoteID + "/" + str(run["run_id"])
+											if l.ResourceErrors[detailKey] != "" {
+												delete(l.ResourceErrors, detailKey)
+												delete(l.Data, detailKey)
+											}
+										}
+									}))
+								})
+							})
+						})
+					})
 				}
-			}
-			if partial {
-				ui.Text(c, "工作区快照不完整，统计可能遗漏实际改动。").FontSize(11).TextColor(c.Theme().Warning)
-			}
-			for _, run := range runs {
-				detailKey := "run-result-detail/" + s.RemoteID + "/" + str(run["run_id"])
-				if l.ResourceErrors[detailKey] != "" {
-					a.action(c, "重试变更详情").AlignSelf(ui.Start).OnClick(func() { delete(l.ResourceErrors, detailKey); delete(l.Data, detailKey) })
-					break
-				}
-			}
+			})
 		})
-	}
+	})
 }
 
 type nativeLineStats struct {
@@ -262,14 +308,14 @@ type nativeLineStats struct {
 	Known          bool
 }
 
-func nativeChangeStats(c *ui.Context, added, removed int, partial bool) {
+func nativeChangeStats(added, removed int, partial bool) {
 	if added > 0 {
-		ui.Text(c, fmt.Sprintf("+%d", added)).FontSize(11).TextColor(c.Theme().Accent)
+		ui.Textf("+%d", added).Style(style.FontSize(11), style.TextColor(style.Palette.Accent))
 	}
 	if removed > 0 {
-		ui.Text(c, fmt.Sprintf("−%d", removed)).FontSize(11).TextColor(c.Theme().Danger)
+		ui.Textf("−%d", removed).Style(style.FontSize(11), style.TextColor(style.Palette.Danger))
 	}
 	if partial {
-		ui.Text(c, "部分").FontSize(10).TextColor(c.Theme().TextMuted).Tooltip("仅已统计的文本文件；部分文件无法计算行数")
+		ui.Text("部分").Style(style.FontSize(10), style.TextColor(style.Palette.TextMuted)).Tooltip("仅已统计的文本文件；部分文件无法计算行数")
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
@@ -18,7 +19,7 @@ type markdownDocument struct {
 	referenceSource string
 	referenceText   string
 	referenceReady  bool
-	options         markdown.Options
+	options         *markdown.Options
 	ready           bool
 	source          *editor.State
 }
@@ -33,61 +34,72 @@ func (d *markdownDocument) fileReferences(text string) string {
 	return d.referenceText
 }
 
-func (d *markdownDocument) render(c *ui.Context, reply string, streaming ...bool) {
-	// Markdown expands every table cell/block into layout nodes. Rendering a
-	// large document every frame can evict CoreText's layout cache and starve
-	// input. Bound rich layout work; the editor virtualizes the complete source.
-	if largeRichText(reply) {
-		ui.Text(c, "内容较长，已切换到可滚动源码视图；完整内容可选择、搜索和复制。").FontSize(12).TextColor(c.Theme().TextMuted)
-		d.source = nativeSource(c, reply, 400, "大文本源码")
-		return
+func (d *markdownDocument) render(reply any, streaming ...bool) {
+	if d.options == nil {
+		d.options = &markdown.Options{}
 	}
 	if !d.ready {
 		d.ready = true
-		d.options.Code = map[string]func(*ui.Context, *markdown.CodeBlockView){"mermaid": nativeDiagram}
+		d.options.Theme = &markdown.Theme{FontSize: 14, LineHeight: 1.75, BlockSpacing: .85}
+		d.options.Code = map[string]func(*markdown.CodeBlockView){"mermaid": nativeDiagram}
 		d.options.Reveal = &markdown.Reveal{Unit: markdown.AtOnce, Fade: -1}
-		d.options.CodeBlock = func(c *ui.Context, b *markdown.CodeBlockView) {
-			// Stretch to the text column and clip: long lines scroll inside the
-			// block instead of widening it past the reply.
-			ui.Column(c).Gap(4).Background(c.Theme().Surface).Border(1, c.Theme().Border).Radius(6).AlignSelf(ui.Stretch).MinWidth(0).Clip().Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Padding(4, 6, 0, 12).Children(func() {
-					ui.Text(c, b.Language).FontSize(12).TextColor(c.Theme().TextMuted).Unselectable()
-					ui.Spacer(c)
-					copyCodeButton(c, strings.TrimSuffix(b.Code(), "\n"), b.Open)
+		d.options.CodeBlock = func(b *markdown.CodeBlockView) {
+			ui.Column().Style(s.Gap(4), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(6), s.AlignSelf(s.Stretch), s.MinWidth(0), s.Overflow(s.Clip)).Children(func() {
+				ui.Row().Style(s.Align(s.Center), s.Padding(4, 6, 0, 12)).Children(func() {
+					ui.Text(b.Language).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted)).Unselectable()
+					ui.Spacer()
+					copyCodeButton(func() string { return strings.TrimSuffix(b.Code(), "\n") }, b.Open)
 				})
-				b.Body(c).MinWidth(0)
+				b.Body().Style(s.MinWidth(0))
 			})
 		}
 	}
-	d.options.Theme = &markdown.Theme{FontSize: 14, LineHeight: 1.75, BlockSpacing: .85}
-	if len(streaming) > 0 && streaming[0] {
-		markdown.Stream(c, reply, &d.options).MinWidth(0)
-	} else {
-		markdown.View(c, reply, &d.options).MinWidth(0)
-	}
+	options := d.options
+	text := live(func() string { return textOf(reply) })
+	// Bound rich layout work; the editor virtualizes the complete source.
+	ui.Show(live(func() bool { return !largeRichText(text()) }), func() {
+		if len(streaming) > 0 && streaming[0] {
+			markdown.Stream(text, false, options).Style(s.MinWidth(0))
+		} else {
+			markdown.View(text, options).Style(s.MinWidth(0))
+		}
+	}, func() {
+		ui.Text("内容较长，已切换到可滚动源码视图；完整内容可选择、搜索和复制。").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		d.source = nativeSource(text, 400, "大文本源码")
+	})
 }
 
 // copyCodeButton is a small icon button that shows a check for two seconds
 // after copying, so repeated clicks are not needed to confirm it worked.
-func copyCodeButton(c *ui.Context, code string, open bool) ui.Element {
-	btn := ui.ButtonBase(c).Label("复制代码").Size(26, 26).Center().Radius(5).TextColor(c.Theme().TextMuted).Disabled(open)
-	copiedAt := ui.Local(btn, "copied", func() time.Time { return time.Time{} })
-	copied := !copiedAt.IsZero() && c.Now().Sub(*copiedAt) < 2*time.Second
-	if btn.Hovered() && !open {
-		btn.Background(c.Theme().SurfaceHover).TextColor(c.Theme().Text)
+func copyCodeButton(code func() string, open func() bool) ui.Element {
+	c := ui.Current()
+	copied := ui.NewSignal(false)
+	var cancel func()
+	ui.OnCleanup(func() {
+		if cancel != nil {
+			cancel()
+		}
+	})
+	tip := func() string {
+		if copied.Get() {
+			return "已复制"
+		}
+		return "复制代码"
 	}
-	glyph, tip := "copy", "复制代码"
-	if copied {
-		glyph, tip = "check", "已复制"
-		btn.TextColor(c.Theme().Accent)
-	}
-	btn.Label(tip).Children(func() { icon(c, glyph) }).Tooltip(tip)
-	if btn.Clicked() {
-		c.WriteClipboard(code)
-		*copiedAt = c.Now()
-		c.After(2 * time.Second)
-	}
-	return btn
+	return ui.ButtonBase().Label(tip).Tooltip(tip).Disabled(open).Style(
+		s.Width(26), s.Height(26), s.Align(s.Center), s.Justify(s.Center), s.Radius(5),
+		s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
+		s.When(copied, s.TextColor(s.Palette.Accent)),
+	).OnClick(func() {
+		c.WriteClipboard(code())
+		copied.Set(true)
+		if cancel != nil {
+			cancel()
+		}
+		cancel = c.After(2*time.Second, func() { copied.Set(false) })
+	}).Children(func() {
+		ui.Show(copied, func() { icon("check") }, func() { icon("copy") })
+	})
 }
 
 func safeMarkdownLink(raw string) bool {
@@ -100,20 +112,13 @@ func safeMarkdownLink(raw string) bool {
 
 func largeRichText(text string) bool { return len(text) > 64<<10 || strings.Count(text, "\n") > 400 }
 
-type sourceViewState struct {
-	text   string
-	editor *editor.State
-}
-
-func nativeSource(c *ui.Context, text string, height float32, label string) *editor.State {
-	box := ui.Column(c).MinWidth(0)
-	state := ui.Local(box, "source", func() sourceViewState {
-		return sourceViewState{editor: &editor.State{Buffer: editor.NewBuffer(""), ReadOnly: true, NoScrollPastEnd: true}}
+func nativeSource(text any, height float32, label string) *editor.State {
+	state := &editor.State{Buffer: editor.NewBuffer(""), ReadOnly: true, NoScrollPastEnd: true}
+	ui.Watch(live(func() string { return textOf(text) }), func(value, _ string) {
+		state.Buffer.Reset(value)
 	})
-	if state.text != text {
-		state.text = text
-		state.editor.Buffer.Reset(text)
-	}
-	box.Children(func() { editor.View(c, state.editor).Height(height).FillWidth().Label(label) })
-	return state.editor
+	ui.Column().Style(s.MinWidth(0)).Children(func() {
+		editor.View(state).Style(s.Height(height), s.Width(s.Fill)).Label(label)
+	})
+	return state
 }

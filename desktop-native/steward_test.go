@@ -12,6 +12,29 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestStewardAttentionUpdatesAfterRefresh(t *testing.T) {
+	a := alignmentPreview(t)
+	a.Live.Connected = true
+	a.Live.Data["steward-attention"] = nativeWorkPage{}
+	tt := ui.NewTester(a.stewardAttentionStrip, 800, 400)
+	tt.Frame()
+	if tt.HasText("待你拍板（1 项）") {
+		t.Fatal("empty attention list was shown")
+	}
+	a.Live.Data["steward-attention"] = nativeWorkPage{Items: []nativeWorkItem{{ID: "one", Title: "需要审批", Attention: "approval"}}}
+	touch()
+	tt.Frame()
+	if !tt.HasText("待你拍板（1 项）") || !tt.HasText("需要审批") {
+		t.Fatal("loaded attention item was not shown")
+	}
+	a.Live.Data["steward-attention"] = nativeWorkPage{Items: []nativeWorkItem{{ID: "two", Title: "需要验收", Attention: "waiting_review"}}}
+	touch()
+	tt.Frame()
+	if tt.HasText("需要审批") || !tt.HasText("需要验收") {
+		t.Fatal("refreshed attention item was not replaced")
+	}
+}
+
 func TestStewardNewSessionShowsNoticeWithoutRequestOrDraftLoss(t *testing.T) {
 	var requests atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { requests.Add(1); http.Error(w, "unexpected", 500) }))
@@ -156,8 +179,8 @@ func TestStewardLinksNavigateToArchivedSessionAndRejectInvalidURLs(t *testing.T)
 	// Actual Markdown renderer routes the task link internally, without opening
 	// an external URL or scheduling a model request.
 	var document markdownDocument
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.renderSessionMarkdown(c, &document, "[查看任务](easyagent://work)", a.current(), "", false)
+	tt := ui.NewTester(func() {
+		a.renderSessionMarkdown(&document, "[查看任务](easyagent://work)", a.current(), "", false)
 	}, 600, 200)
 	if document.options.OnLink == nil {
 		t.Fatal("missing session link handler")

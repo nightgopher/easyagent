@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -174,88 +175,105 @@ func workLabel(item nativeWorkItem) string {
 	}
 	return "待继续"
 }
-func (a *preview) workItemsView(c *ui.Context) {
+func (a *preview) workItemsView() {
+	c := ui.Current()
 	l, s := a.Live, &a.Live.Work
-	width, height := c.Size()
-	compact := phoneClient && width > height
+	size := c.Size()
+	compact := phoneClient && size.Peek().Width > size.Peek().Height
 	padding, gap := float32(24), float32(16)
 	if compact {
 		padding, gap = 12, 8
 	}
-	ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Padding(padding).Gap(gap).Children(func() {
-		ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-			a.text(c, "任务跟进").FontSize(20).FontWeight(600).Grow(1)
-			a.action(c, "刷新任务").Disabled(l.Loading["work"] || l.Loading["work-save"]).OnClick(func() { a.loadWorkPage(false) })
-			a.action(c, "返回对话").OnClick(a.closeWork)
+	ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Padding(padding), style.Gap(gap)).Children(func() {
+		ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+			a.text("任务跟进").Style(style.FontSize(20), style.FontWeight(600), style.Grow(1))
+			a.action("刷新任务").Disabled(live(func() bool { return l.Loading["work"] || l.Loading["work-save"] })).OnClick(tap(func() { a.loadWorkPage(false) }))
+			a.action("返回对话").OnClick(tap(a.closeWork))
 		})
 		if !compact {
-			a.note(c, a.Settings.host().Name+" · 查看需要你处理的事，回到原 Agent 继续。")
+			a.note(live(func() string {
+				return a.Settings.host().Name + " · 查看需要你处理的事，回到原 Agent 继续。"
+			}))
 		}
-		ui.Row(c).Wrap().Gap(8).Children(func() {
-			for _, choice := range []businessChoice{{"attention", "待处理"}, {"open", "跟进中"}, {"all", "全部任务"}} {
-				button := a.action(c, choice.Label).OnClick(func() { s.View, s.Offset = choice.ID, 0; a.loadWorkPage(false) })
-				if s.View == choice.ID {
-					button.TextColor(c.Theme().Accent).Background(c.Theme().Accent.Alpha(.1))
-				}
-			}
-		})
-		ui.Row(c).Gap(8).Children(func() {
-			search := func() { s.AppliedQuery, s.Offset = strings.TrimSpace(s.Query), 0; a.loadWorkPage(false) }
-			ui.TextInput(c, &s.Query).Label("搜索任务或成果").Placeholder("搜索任务名称、进展或成果…").Grow(1).MinWidth(0).OnSubmit(search)
-			a.action(c, "搜索任务").OnClick(search)
-		})
-		if err := l.ResourceErrors["work-save"]; err != "" {
-			ui.Text(c, err+"；请刷新后重试。").FontSize(12).TextColor(c.Theme().Danger).Role(ui.RoleStatus)
-		}
-		if a.resourceFeedback(c, "work", func() { a.loadWorkPage(false) }) {
-			return
-		}
-		page := businessDecode[nativeWorkPage](l.Data["work"])
-		ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
-			if len(page.Items) == 0 {
-				ui.Column(c).Padding(24, 0).Gap(10).Children(func() {
-					if s.View == "attention" && s.AppliedQuery == "" {
-						a.text(c, "当前没有需要你处理的事项").FontSize(16)
-					} else {
-						a.text(c, "没有匹配的任务").FontSize(16)
-					}
-					a.note(c, "在会话菜单选择「加入任务跟进」，即可持续记录进展和成果。")
-					a.action(c, "跟进当前会话").AlignSelf(ui.Start).Disabled(a.current().RemoteID == "" || !l.Connected || l.Loading["work-save"]).OnClick(func() { a.trackSession(a.current()) })
-				})
-			}
-			for _, item := range page.Items {
-				a.workItemRow(c, item)
-			}
-		})
-		if s.Offset > 0 || page.HasMore {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				a.action(c, "上一页任务").Disabled(s.Offset == 0 || l.Loading["work"]).OnClick(func() { s.Offset = max(0, s.Offset-30); a.loadWorkPage(false) })
-				a.note(c, fmt.Sprintf("第 %d 页", s.Offset/30+1))
-				a.action(c, "下一页任务").Disabled(!page.HasMore || l.Loading["work"]).OnClick(func() { s.Offset += 30; a.loadWorkPage(false) })
+		ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
+			ui.For(indexedItems(func() []businessChoice {
+				return []businessChoice{{"attention", "待处理"}, {"open", "跟进中"}, {"all", "全部任务"}}
+			}), func(entry indexed[businessChoice]) int { return entry.Index }, func(entry indexed[businessChoice]) {
+				_, choice := entry.Index, entry.Item
+
+				a.action(live(func() string { return choice.Label })).OnClick(tap(func() { s.View, s.Offset = choice.ID, 0; a.loadWorkPage(false) })).Style(style.When(live(func() bool { return (s.View == choice.ID) }), style.TextColor(style.Palette.Accent), style.Background(style.Palette.Accent.Alpha(.1))))
+
 			})
-		}
+		})
+		ui.Row().Style(style.Gap(8)).Children(func() {
+			search := func() { s.AppliedQuery, s.Offset = strings.TrimSpace(s.Query), 0; a.loadWorkPage(false) }
+			textInput(&s.Query).Placeholder("搜索任务名称、进展或成果…").OnSubmit(tap(search)).Label("搜索任务或成果").Style(style.Grow(1), style.MinWidth(0))
+			a.action("搜索任务").OnClick(tap(search))
+		})
+		ui.Show(live(func() bool { return l.ResourceErrors["work-save"] != "" }), func() {
+			ui.Text(live(func() string { return l.ResourceErrors["work-save"] + "；请刷新后重试。" })).Style(style.FontSize(12), style.TextColor(style.Palette.Danger)).Role(ui.RoleStatus)
+		})
+		a.renderResourceFeedback("work", func() { a.loadWorkPage(false) })
+		ui.Show(live(func() bool { return !(a.resourceFeedback("work", func() { a.loadWorkPage(false) })) }), func() {
+			page := derived(func() nativeWorkPage { return businessDecode[nativeWorkPage](l.Data["work"]) })
+			ui.ScrollView().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+				ui.Show(live(func() bool { return len(page.Get().Items) == 0 }), func() {
+
+					ui.Column().Style(style.Padding(24, 0), style.Gap(10)).Children(func() {
+						ui.Show(live(func() bool { return s.View == "attention" && s.AppliedQuery == "" }), func() {
+
+							a.text("当前没有需要你处理的事项").Style(style.FontSize(16))
+
+						}, func() {
+
+							a.text("没有匹配的任务").Style(style.FontSize(16))
+
+						})
+						a.note("在会话菜单选择「加入任务跟进」，即可持续记录进展和成果。")
+						a.action("跟进当前会话").Style(style.AlignSelf(style.Start)).Disabled(live(func() bool { return a.current().RemoteID == "" || !l.Connected || l.Loading["work-save"] })).OnClick(tap(func() { a.trackSession(a.current()) }))
+					})
+
+				})
+				ui.For(indexedItems(live(func() []nativeWorkItem { return page.Get().Items })), func(row indexed[nativeWorkItem]) int { return row.Index }, func(row indexed[nativeWorkItem]) {
+					_, item := row.Index, row.Item
+
+					a.workItemRow(item)
+
+				})
+			})
+			ui.Show(live(func() bool { return s.Offset > 0 || page.Get().HasMore }), func() {
+
+				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+					a.action("上一页任务").Disabled(live(func() bool { return s.Offset == 0 || l.Loading["work"] })).OnClick(tap(func() { s.Offset = max(0, s.Offset-30); a.loadWorkPage(false) }))
+					a.note(live(func() string { return fmt.Sprintf("第 %d 页", s.Offset/30+1) }))
+					a.action("下一页任务").Disabled(live(func() bool { return !page.Get().HasMore || l.Loading["work"] })).OnClick(tap(func() { s.Offset += 30; a.loadWorkPage(false) }))
+				})
+
+			})
+		}, func() {
+
+			return
+
+		})
 	})
 }
-func (a *preview) workItemRow(c *ui.Context, item nativeWorkItem) {
+func (a *preview) workItemRow(item nativeWorkItem) {
+	c := ui.Current()
 	l, s := a.Live, &a.Live.Work
-	ui.Column(c.Key(item.ID)).MinWidth(0).Padding(16, 0).Gap(8).BorderWidth(0, 0, 1, 0).BorderColor(c.Theme().Border).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			glyph := "chevron-right"
-			if s.Expanded == item.ID {
-				glyph = "chevron-down"
-			}
-			button := ui.ButtonBase(c).Label("任务："+item.Title).Grow(1).MinWidth(0).Padding(4, 0).Gap(8).OnClick(func() {
+	ui.Column().Key(item.ID).Style(style.MinWidth(0), style.Padding(16, 0), style.Gap(8), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			button := ui.ButtonBase().Label("任务："+item.Title).Style(style.Grow(1), style.MinWidth(0), style.Padding(4, 0), style.Gap(8)).OnClick(tap(func() {
 				if s.Expanded == item.ID {
 					s.Expanded = ""
 				} else {
 					s.Expanded = item.ID
 				}
-			})
+			}))
 			button.Children(func() {
-				icon(c, glyph)
-				ui.Text(c, item.Title).FontSize(14).FontWeight(600).MaxLines(2).Grow(1).MinWidth(0)
+				ui.Show(live(func() bool { return s.Expanded == item.ID }), func() { icon("chevron-down") }, func() { icon("chevron-right") })
+				ui.Text(item.Title).Style(style.FontSize(14), style.FontWeight(600), style.MaxLines(2), style.Grow(1), style.MinWidth(0))
 			})
-			a.businessBadge(c, workLabel(item))
+			a.businessBadge(workLabel(item))
 		})
 		owner := item.Application
 		if owner == "" {
@@ -264,55 +282,63 @@ func (a *preview) workItemRow(c *ui.Context, item nativeWorkItem) {
 		if item.AgentID != "" {
 			owner = a.businessAgentName(item.AgentID)
 		}
-		a.note(c, owner+" · "+filepath.Base(item.Workspace))
-		if item.Summary != "" && s.Expanded != item.ID {
-			ui.Text(c, item.Summary).FontSize(13).MaxLines(2).TextColor(c.Theme().TextMuted)
-		}
+		a.note(owner + " · " + filepath.Base(item.Workspace))
+		ui.Show(live(func() bool { return item.Summary != "" && s.Expanded != item.ID }), func() {
+
+			ui.Text(item.Summary).Style(style.FontSize(13), style.MaxLines(2), style.TextColor(style.Palette.TextMuted))
+
+		})
 		if item.Question != "" {
-			question := ui.Text(c, item.Question).FontSize(13)
-			if s.Expanded != item.ID {
-				question.MaxLines(3)
-			}
+			ui.Text(item.Question).Style(style.FontSize(13)).Style(style.When(live(func() bool { return (s.Expanded != item.ID) }), style.MaxLines(3)))
+
 		}
 		if item.RunError != "" && item.Attention != "" {
-			failure := ui.Text(c, item.RunError).FontSize(12).TextColor(c.Theme().Danger)
-			if s.Expanded != item.ID {
-				failure.MaxLines(3)
-			}
+			ui.Text(item.RunError).Style(style.FontSize(12), style.TextColor(style.Palette.Danger)).Style(style.When(live(func() bool { return (s.Expanded != item.ID) }), style.MaxLines(3)))
+
 		}
-		ui.Row(c).Wrap().Gap(8).Children(func() {
-			a.action(c, "回到会话").Label("回到会话：" + item.Title).Disabled(item.SessionMissing || !l.Connected).OnClick(func() { a.openWorkSession(item) })
+		ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
+			a.action("回到会话").Label("回到会话：" + item.Title).Disabled(live(func() bool { return item.SessionMissing || !l.Connected })).OnClick(tap(func() { a.openWorkSession(item) }))
 			if item.State != "completed" && item.State != "cancelled" {
-				a.action(c, "标记完成").Label("标记完成：" + item.Title).Disabled(l.Loading["work-save"] || !l.Connected || item.RunState == "running" || item.RunState == "waiting_confirmation").OnClick(func() { a.updateWorkState(item, "completed") })
+				a.action("标记完成").Label("标记完成：" + item.Title).Disabled(live(func() bool {
+					return l.Loading["work-save"] || !l.Connected || item.RunState == "running" || item.RunState == "waiting_confirmation"
+				})).OnClick(tap(func() { a.updateWorkState(item, "completed") }))
 			} else {
-				a.action(c, "重新跟进").Label("重新跟进：" + item.Title).Disabled(l.Loading["work-save"] || !l.Connected).OnClick(func() { a.updateWorkState(item, "active") })
+				a.action("重新跟进").Label("重新跟进：" + item.Title).Disabled(live(func() bool { return l.Loading["work-save"] || !l.Connected })).OnClick(tap(func() { a.updateWorkState(item, "active") }))
 			}
 		})
-		if s.Expanded != item.ID {
-			return
-		}
-		if item.Summary != "" {
-			ui.Text(c, item.Summary).FontSize(13).LineHeight(1.6)
-		}
-		for _, artifact := range item.Artifacts {
-			ui.Column(c.Key(artifact.Value)).Gap(5).Padding(8, 0).Children(func() {
-				ui.Text(c, artifact.Title).FontSize(13).FontWeight(600)
-				ui.Text(c, artifact.Value).FontSize(12).MaxLines(3).TextColor(c.Theme().TextMuted)
-				a.action(c, "复制成果位置").Label("复制成果：" + artifact.Title).AlignSelf(ui.Start).OnClick(func() {
-					value := artifact.Value
-					if artifact.Kind == "file" {
-						value = filepath.Join(item.Workspace, artifact.Value)
-					}
-					c.WriteClipboard(value)
-					c.Toast("已复制成果位置")
+		ui.Show(live(func() bool { return !(s.Expanded != item.ID) }), func() {
+			if item.Summary != "" {
+				ui.Text(item.Summary).Style(style.FontSize(13), style.LineHeight(1.6))
+			}
+			ui.For(indexedItems(func() []nativeWorkArtifact { return item.Artifacts }), func(entry indexed[nativeWorkArtifact]) int { return entry.Index }, func(entry indexed[nativeWorkArtifact]) {
+				_, artifact := entry.Index, entry.Item
+
+				ui.Column().Key(artifact.Value).Style(style.Gap(5), style.Padding(8, 0)).Children(func() {
+					ui.Text(live(func() string { return artifact.Title })).Style(style.FontSize(13), style.FontWeight(600))
+					ui.Text(live(func() string { return artifact.Value })).Style(style.FontSize(12), style.MaxLines(3), style.TextColor(style.Palette.TextMuted))
+					a.action("复制成果位置").Label(live(func() string { return "复制成果：" + artifact.Title })).Style(style.AlignSelf(style.Start)).OnClick(tap(func() {
+						value := artifact.Value
+						if artifact.Kind == "file" {
+							value = filepath.Join(item.Workspace, artifact.Value)
+						}
+						c.WriteClipboard(value)
+						c.Toast("已复制成果位置")
+					}))
 				})
+
 			})
-		}
-		if len(item.Artifacts) == 0 {
-			a.note(c, "尚未登记成果。可让原 Agent 更新任务进展并记录文件或链接。")
-		}
-		if item.State != "completed" && item.State != "cancelled" {
-			a.action(c, "结束跟进").AlignSelf(ui.Start).Disabled(l.Loading["work-save"] || !l.Connected || item.RunState == "running" || item.RunState == "waiting_confirmation").OnClick(func() { a.updateWorkState(item, "cancelled") })
-		}
+			if len(item.Artifacts) == 0 {
+				a.note("尚未登记成果。可让原 Agent 更新任务进展并记录文件或链接。")
+			}
+			if item.State != "completed" && item.State != "cancelled" {
+				a.action("结束跟进").Style(style.AlignSelf(style.Start)).Disabled(live(func() bool {
+					return l.Loading["work-save"] || !l.Connected || item.RunState == "running" || item.RunState == "waiting_confirmation"
+				})).OnClick(tap(func() { a.updateWorkState(item, "cancelled") }))
+			}
+		}, func() {
+
+			return
+
+		})
 	})
 }

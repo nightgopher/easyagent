@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/camera"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/gorilla/websocket"
 	"github.com/makiuchi-d/gozxing"
@@ -246,31 +247,38 @@ func (a *preview) savePhonePair() {
 		})
 	}()
 }
-func (a *preview) phonePairView(c *ui.Context) {
+func (a *preview) phonePairView() {
 	p, l := &a.PhonePair, a.Live
-	ui.Column(c).FillWidth().Gap(10).Padding(14).Radius(10).Background(c.Theme().Surface).Children(func() {
-		a.heading(c, "扫码配对电脑")
-		a.note(c, "在电脑的设置 → 手机远程访问中生成二维码。")
-		if p.Pending != nil {
-			a.note(c, "电脑已配对，正在等待保存手机凭据。")
-			ui.Row(c).Gap(8).Children(func() {
-				a.primary(c, "重试保存").Disabled(l.Loading["host-save"]).OnClick(a.savePhonePair)
-				a.action(c, "放弃配对").Disabled(l.Loading["host-save"]).OnClick(func() {
-					l.Confirm = &nativeConfirmation{"放弃未保存的配对？", "电脑已登记此设备。放弃后请在电脑的手机远程访问设置中撤销该设备，再重新配对。", func() { p.Pending = nil }}
+	ui.Column().Style(s.Width(s.Fill), s.Gap(10), s.Padding(14), s.Radius(10), s.Background(s.Palette.Surface)).Children(func() {
+		a.heading("扫码配对电脑")
+		a.note("在电脑的设置 → 手机远程访问中生成二维码。")
+		ui.Show(live(func() bool { return !(p.Pending != nil) }), func() {
+			ui.Show(live(func() bool { return p.Camera != nil }), func() {
+
+				ui.Box().Style(s.Width(s.Fill), s.Height(240)).Children(func() { ui.WebView(p.Camera).Style(s.Width(s.Fill), s.Height(s.Fill)) })
+				ui.Row().Style(s.Gap(8)).Children(func() {
+					a.note("将电脑二维码放入画面，识别后自动连接。")
+					a.action("关闭相机").OnClick(tap(a.closePairCamera))
 				})
+
+			}, func() {
+
+				a.primary("打开相机扫码").Disabled(live(func() bool { return l.Loading["host-save"] })).OnClick(tap(a.beginPairCamera))
+
+			})
+			a.input("粘贴配对码", &p.Code, "从电脑复制配对码", true)
+			a.action("配对并连接").Disabled(live(func() bool { return l.Loading["host-save"] || strings.TrimSpace(p.Code) == "" })).OnClick(tap(a.claimPhonePair))
+		}, func() {
+
+			a.note("电脑已配对，正在等待保存手机凭据。")
+			ui.Row().Style(s.Gap(8)).Children(func() {
+				a.primary("重试保存").Disabled(live(func() bool { return l.Loading["host-save"] })).OnClick(tap(a.savePhonePair))
+				a.action("放弃配对").Disabled(live(func() bool { return l.Loading["host-save"] })).OnClick(tap(func() {
+					l.Confirm = &nativeConfirmation{"放弃未保存的配对？", "电脑已登记此设备。放弃后请在电脑的手机远程访问设置中撤销该设备，再重新配对。", func() { p.Pending = nil }}
+				}))
 			})
 			return
-		}
-		if p.Camera != nil {
-			ui.Box(c).FillWidth().Height(240).Children(func() { ui.WebView(c, p.Camera).Fill() })
-			ui.Row(c).Gap(8).Children(func() {
-				a.note(c, "将电脑二维码放入画面，识别后自动连接。")
-				a.action(c, "关闭相机").OnClick(a.closePairCamera)
-			})
-		} else {
-			a.primary(c, "打开相机扫码").Disabled(l.Loading["host-save"]).OnClick(a.beginPairCamera)
-		}
-		a.input(c, "粘贴配对码", &p.Code, "从电脑复制配对码", true)
-		a.action(c, "配对并连接").Disabled(l.Loading["host-save"] || strings.TrimSpace(p.Code) == "").OnClick(a.claimPhonePair)
+
+		})
 	})
 }

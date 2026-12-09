@@ -19,7 +19,7 @@ func TestToolDiscoverySettingsLayoutAndUnknownHost(t *testing.T) {
 			a.Settings.Open = true
 			a.Settings.Tab = "permissions"
 			a.Live.Data["tool-discovery"] = map[string]any{"mode": "local"}
-			tt := ui.NewTester(a.View, width, 900)
+			tt := ui.NewTester(a.View, float32(width), 900)
 			if !tt.HasText("按需加载") || !tt.HasText("工具加载") {
 				t.Fatal("missing tool loading row")
 			}
@@ -31,12 +31,14 @@ func TestToolDiscoverySettingsLayoutAndUnknownHost(t *testing.T) {
 				saveSnapshot(t, tt, filepath.Join(dir, fmt.Sprintf("tool-discovery-%d.png", width)))
 			}
 			a.Settings.Preferences.Language = "English"
+			touch()
 			tt.Frame()
 			if !tt.HasText("On demand") || !tt.HasText("Tool loading") {
 				t.Fatal("missing English loading choices")
 			}
 			a.Settings.Preferences.Language = "中文"
 			delete(a.Live.Data, "tool-discovery")
+			touch()
 			tt.Frame()
 			if !tt.HasText("无法读取工具加载设置；旧版运行主机需要更新后使用。") {
 				t.Fatal("unknown host reported as off")
