@@ -49,6 +49,23 @@ func TestModelPickerWheelAndKeyboard(t *testing.T) {
 	}
 }
 
+func TestSmallModelPickerShowsAllRows(t *testing.T) {
+	a := alignmentPreview(t)
+	a.ModelMenu = true
+	a.Live.Models = []string{"coding", "glm-5.3-flash", "deepseek-flash"}
+	tt := ui.NewTester(a.View, 1240, 820)
+	viewport, ok := tt.Find("模型列表")
+	if !ok {
+		t.Fatal("missing model list")
+	}
+	for _, name := range a.Live.Models {
+		row, ok := tt.AccessNamed("选择模型：" + name)
+		if !ok || row.Bounds.H < 25 || row.Bounds.Y+row.Bounds.H > viewport.Y+viewport.H+1 {
+			t.Fatalf("model row %s clipped: %+v in %+v", name, row.Bounds, viewport)
+		}
+	}
+}
+
 func TestLargeModelPickerVirtualizesAndRevealsKeyboardChoice(t *testing.T) {
 	a := alignmentPreview(t)
 	a.ModelMenu = true

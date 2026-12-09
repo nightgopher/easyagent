@@ -110,10 +110,12 @@ func (a *preview) selectControlWithText(label string, value *string, choices []s
 		var pointerKnown bool
 		ui.ScrollView().Label(live(func() string { return a.tr(label) + "选项列表" })).Style(style.MaxHeight(live(func() float64 { return min(260, float64(size.Get().Height-24)) })), style.NoShrink(true), style.Gap(2)).Children(func() {
 			for _, choice := range choices {
-				item := sel.Item(choice)
+				item := withoutRing(sel.Item(choice))
 				// Replace SelectBase's hover handler: scrolling can put an item
 				// under a stationary pointer and steal the keyboard focus. Pointer
 				// tracking also runs for modifier changes, so compare coordinates.
+				// The pointer gives an item the focus without the ring, as the
+				// menus of MyGo do.
 				item.OnHover(func(bool) {}).OnPointerMove(func(x, y float32) {
 					bounds := item.Bounds()
 					at := ui.Point{X: bounds.X + x, Y: bounds.Y + y}
@@ -121,7 +123,7 @@ func (a *preview) selectControlWithText(label string, value *string, choices []s
 						return
 					}
 					pointer, pointerKnown = at, true
-					item.Focus(ui.FocusOptions{PreventScroll: true})
+					focus(item, ui.FocusOptions{PreventScroll: true})
 				}).Label(live(func() string { return a.tr(choice) })).Style(style.Justify(style.Start), style.Padding(7, 8), style.Gap(8), style.Radius(4), style.FontSize(12), style.TextColor(style.Palette.Text), style.Focused(style.Background(style.Palette.Accent.Alpha(.12)), style.TextColor(style.Palette.Accent))).Children(func() {
 					text(choice).Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 					ui.Show(live(func() bool { return *value == choice }), func() { icon("check") })
@@ -290,7 +292,7 @@ func (a *preview) settingsView() {
 								return
 							}
 							p := entry.Page
-							ui.ButtonBase().Key(p.ID).Label(live(func() string { return a.tr(p.Label) })).Style(style.Height(34), style.Justify(style.Start), style.Gap(9), style.Padding(6, 10), style.Radius(6), style.TextColor(style.Palette.TextMuted), style.FontSize(13), style.When(live(func() bool { return s.Tab == p.ID }), style.Background(style.Palette.Accent.Alpha(.12)), style.TextColor(style.Palette.Accent)), style.When(live(func() bool { return s.Tab != p.ID }), style.Hover(style.Background(style.Palette.SurfaceHover), style.TextColor(style.Palette.Text)))).Selected(live(func() bool { return s.Tab == p.ID })).OnClick(tap(func() { a.openSettings(p.ID) })).Children(func() {
+							ui.ButtonBase().Key(p.ID).Label(live(func() string { return a.tr(p.Label) })).Style(style.Height(34), style.Justify(style.Start), style.Gap(9), style.Padding(6, 10), style.Radius(6), style.TextColor(style.Palette.TextMuted), style.FontSize(13), style.When(live(func() bool { return s.Tab == p.ID }), style.Background(style.Palette.Accent.Alpha(.12)), style.TextColor(style.Palette.Accent)), style.When(live(func() bool { return s.Tab != p.ID }), style.Hover(style.Background(style.Palette.SurfaceHover), style.TextColor(style.Palette.Text)))).Checked(live(func() bool { return s.Tab == p.ID })).OnClick(tap(func() { a.openSettings(p.ID) })).Children(func() {
 								icon(p.Icon)
 								a.text(p.Label).Style(style.SingleLine(true))
 							})
@@ -325,7 +327,7 @@ func (a *preview) settingsView() {
 					})), style.MinWidth(0), style.Margin(0, style.AutoMargin), style.Gap(12)).Children(func() {
 						ui.Column().Style(style.Gap(6), style.Margin(0, 0, 12, 0)).Children(func() {
 							ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
-								a.text(live(func() string { return page.Get().Label })).Ref(&s.Heading).Focusable().Role(ui.RoleHeading).AutoFocus().Style(style.FontSize(22), style.FontWeight(600))
+								autoFocus(a.text(live(func() string { return page.Get().Label })).Ref(&s.Heading).Focusable().Role(ui.RoleHeading)).Style(style.FontSize(22), style.FontWeight(600))
 								if page.Peek().Effect != "" {
 									ui.Text(live(func() string { return page.Get().Effect })).Style(style.FontSize(10), style.Padding(2, 7), style.Radius(8), style.Background(style.Palette.Accent.Alpha(.1)), style.TextColor(style.Palette.Accent)).Label("生效时机")
 								}
@@ -605,7 +607,7 @@ func (a *preview) appearanceSettings() {
 		ui.Row().Style(style.Align(style.Stretch), style.Gap(12)).Children(func() {
 			for _, option := range themeOptions {
 				selected := derived(func() bool { return s.Preferences.Theme == option.id })
-				ui.ButtonBase().Key(option.id).Label(live(func() string { return a.tr(option.label) })).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Direction(style.Vertical), style.Align(style.Stretch), style.Justify(style.Start), style.TextColor(style.Palette.Text), style.Padding(10, 12), style.Gap(10), style.Radius(10), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.When(selected, style.BorderColor(style.Palette.Accent), style.Background(style.Palette.Accent.Alpha(.08)))).Selected(selected).OnClick(tap(func() {
+				ui.ButtonBase().Key(option.id).Label(live(func() string { return a.tr(option.label) })).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Direction(style.Vertical), style.Align(style.Stretch), style.Justify(style.Start), style.TextColor(style.Palette.Text), style.Padding(10, 12), style.Gap(10), style.Radius(10), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.When(selected, style.BorderColor(style.Palette.Accent), style.Background(style.Palette.Accent.Alpha(.08)))).Checked(selected).OnClick(tap(func() {
 					s.Preferences.Theme = option.id
 					if s.savePreferences() {
 						c.Toast(a.tr("已保存"))
@@ -618,7 +620,7 @@ func (a *preview) appearanceSettings() {
 					}
 					ui.Row().Style(style.Width(style.Fill), style.Height(64), style.Radius(6), style.Overflow(style.Clip), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Background(background), style.Align(style.Stretch)).Children(func() {
 						if option.id == "system" {
-							ui.Box().Style(style.Position(style.Absolute), style.Right(0), style.Top(0), style.Bottom(0), style.Width(style.Percent(50)), style.Background(style.Hex("#f8fbfa")))
+							ui.Box().Style(style.Position(style.Absolute), style.ZIndex(1), style.Right(0), style.Top(0), style.Bottom(0), style.Width(style.Percent(50)), style.Background(style.Hex("#f8fbfa")))
 						}
 						ui.Box().Style(style.Width(style.Percent(28)), style.Background(side))
 						ui.Column().Style(style.Grow(1), style.Padding(12, 10), style.Gap(8)).Children(func() {

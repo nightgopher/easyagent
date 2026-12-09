@@ -72,7 +72,7 @@ func (a *preview) menuPanel(anchor ui.Element, open *bool, body func(panel ui.El
 // Menu rows have a full-width hit target and share selection/focus treatment.
 func menuOption[L ~string | func() string, B ~bool | func() bool](name string, label L, selected B) ui.Element {
 	is := live(func() bool { return flagOf(any(selected)) })
-	e := ui.ButtonBase().Label(label).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(34), mygostyle.Justify(mygostyle.Start), mygostyle.Gap(8), mygostyle.Padding(6, 8), mygostyle.Radius(5), mygostyle.FontSize(12), mygostyle.TextColor(mygostyle.Palette.Text), mygostyle.Focused(mygostyle.Background(mygostyle.Palette.SurfaceHover)), mygostyle.When(is, mygostyle.Background(mygostyle.Palette.Accent.Alpha(.1)), mygostyle.TextColor(mygostyle.Palette.Accent)), mygostyle.When(live(func() bool { return !is() }), mygostyle.Hover(mygostyle.Background(mygostyle.Palette.Text.Alpha(.06))))).Selected(selected)
+	e := ui.ButtonBase().Label(label).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(34), mygostyle.Justify(mygostyle.Start), mygostyle.Gap(8), mygostyle.Padding(6, 8), mygostyle.Radius(5), mygostyle.FontSize(12), mygostyle.TextColor(mygostyle.Palette.Text), mygostyle.Focused(mygostyle.Background(mygostyle.Palette.SurfaceHover)), mygostyle.When(is, mygostyle.Background(mygostyle.Palette.Accent.Alpha(.1)), mygostyle.TextColor(mygostyle.Palette.Accent)), mygostyle.When(live(func() bool { return !is() }), mygostyle.Hover(mygostyle.Background(mygostyle.Palette.Text.Alpha(.06))))).Checked(selected)
 	e.Children(func() {
 		if name != "" {
 			icon(name)
@@ -670,7 +670,7 @@ func (a *preview) composer() {
 										picked := a.Permission == mode
 										option := menuOption("shield", mode, live(func() bool { return a.Permission == mode })).Label("权限：" + mode)
 										if picked {
-											option.AutoFocus()
+											autoFocus(option)
 										}
 										option.OnClick(tap(func() { a.Permission = mode; a.PermissionMenu = false; a.focusComposer() }))
 									}
@@ -717,7 +717,7 @@ func (a *preview) composer() {
 							ui.Spacer()
 							a.text("Tab 补全 · Esc 关闭").Style(mygostyle.FontSize(11), mygostyle.TextColor(mygostyle.Palette.TextMuted))
 						})
-						choice := ui.ButtonBase().Label("/approval  演示工具审批").Selected(true).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(10, 10), mygostyle.Gap(10), mygostyle.Justify(mygostyle.Start), mygostyle.Radius(5), mygostyle.Background(mygostyle.Palette.Accent.Alpha(.1)), mygostyle.TextColor(mygostyle.Palette.Accent))
+						choice := ui.ButtonBase().Label("/approval  演示工具审批").Checked(true).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(10, 10), mygostyle.Gap(10), mygostyle.Justify(mygostyle.Start), mygostyle.Radius(5), mygostyle.Background(mygostyle.Palette.Accent.Alpha(.1)), mygostyle.TextColor(mygostyle.Palette.Accent))
 						choice.Children(func() {
 							icon("shield")
 							ui.Column().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Gap(4)).Children(func() {
@@ -951,9 +951,17 @@ func (a *preview) conversationMessage(s *session, i int, m *message, reveal func
 	})
 }
 
-// selectedButton marks the chosen tab, as the tab list reads which it is now.
+// selectedButton marks the chosen tab, as the tab list reads which it is now,
+// and paints the choice itself, a tint of the accent.
+//
+// A control that paints its own selection marks it with Checked, as here, not
+// with Selected. MyGo 1.0's Selected paints the accent over the element's own
+// style, while before 1.0 its look was a base that the calls made after it
+// replaced: Selected here made the chosen sidebar row and theme card solid
+// accent. Both tell assistive technology the same and bring Tab to the chosen
+// one, so Selected is for a control that wants the accent, as on the phone.
 func selectedButton[B ~bool | func() bool](el ui.Element, selected B) ui.Element {
-	return el.Style(mygostyle.When(live(func() bool { return flagOf(any(selected)) }), mygostyle.Background(mygostyle.Palette.Accent.Alpha(.12)), mygostyle.TextColor(mygostyle.Palette.Accent))).Selected(selected)
+	return el.Style(mygostyle.When(live(func() bool { return flagOf(any(selected)) }), mygostyle.Background(mygostyle.Palette.Accent.Alpha(.12)), mygostyle.TextColor(mygostyle.Palette.Accent))).Checked(selected)
 }
 func tabButton[B ~bool | func() bool](label string, selected B) ui.Element {
 	return selectedButton(flatButton("", label), selected)

@@ -29,10 +29,10 @@ func (a *preview) openWorkspacePicker() {
 	options := mygo.OpenDialogOptions{Parent: a.Window, Directory: true, ButtonLabel: "打开", Title: "选择项目文件夹"}
 	a.run("folder-picker", func(context.Context, *backendClient) (any, error) { return choose(options) }, func(v any) {
 		paths, _ := v.([]string)
-		if len(paths) == 0 || paths[0] == "" {
-			l.FolderButton.Focus()
-			return
-		}
+			if len(paths) == 0 || paths[0] == "" {
+				focus(l.FolderButton)
+				return
+			}
 		a.createLiveSessionIn("", paths[0], "")
 	})
 }
@@ -98,13 +98,13 @@ func (a *preview) workspacePathDialog() {
 			ui.Text("请填写绝对路径").Role(ui.RoleStatus).Style(s.FontSize(12), s.TextColor(s.Palette.Danger), s.Margin(0, 0, 12, 0))
 		})
 		ui.Row().Style(s.Justify(s.End), s.Gap(12)).Children(func() {
-			a.action("取消").Style(s.Padding(8, 14)).OnClick(tap(func() { l.NewWorkspace = false; l.FolderButton.Focus() }))
+			a.action("取消").Style(s.Padding(8, 14)).OnClick(tap(func() { l.NewWorkspace = false; focus(l.FolderButton) }))
 			a.primary("选择项目").Style(s.Padding(8, 14)).Disabled(live(func() bool { return !valid() || l.configBusy() || l.Loading["create-session"] })).OnClick(tap(a.selectRemoteWorkspace))
 		})
 	})
 	ui.Watch(live(func() bool { return l.NewWorkspace }), func(open, previous bool) {
 		if previous && !open && l.FolderButton.Valid() {
-			l.FolderButton.Focus()
+			focus(l.FolderButton)
 		}
 	})
 }

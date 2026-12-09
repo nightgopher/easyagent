@@ -505,7 +505,7 @@ func (a *preview) workflowWorkbench() {
 								}
 								nodeResult := derived(func() string { return formatWorkflowPayload(n.Peek()["result"]) })
 								nodeErr := derived(func() string { return formatWorkflowPayload(n.Peek()["error"]) })
-								row := ui.Column().Key(fmt.Sprintf("wf-wb-node-%d", idx)).Style(s.Padding(8, 0, 4, 0), s.Gap(6)).Style(s.When(live(func() bool { return (idx > 0) }), s.BorderWidth(1), s.BorderColor(s.Palette.Border)))
+								row := ui.Column().Key(fmt.Sprintf("wf-wb-node-%d", idx)).Style(s.Padding(8, 0, 4, 0), s.Gap(6)).Style(s.When(live(func() bool { return (idx > 0) }), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border)))
 
 								row.Children(func() {
 									ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {

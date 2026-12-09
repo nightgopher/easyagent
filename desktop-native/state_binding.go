@@ -181,6 +181,34 @@ func modalFor[T comparable](p *T, show func() bool) *ui.Signal[T] {
 	return sig
 }
 
+// withoutRing keeps MyGo from ringing el for the focus it has. Before 1.0 the
+// engine rang an element only once the keyboard had moved the focus, so the
+// heading a page focuses as it opens, the option a menu starts on and the
+// button a closed dialog gives the focus back to showed no ring, whoever
+// opened them; 1.0 rings every focus but one the pointer gives. The ring
+// comes back as el loses the focus, so Tab, the arrows and assistive
+// technology ring it as they do any control. Make it in the view that makes
+// el, where ui.Watch ends with el.
+func withoutRing(el ui.Element) ui.Element {
+	ui.Watch(el.Focused, func(focused, _ bool) {
+		if !focused {
+			el.FocusRing(true)
+		}
+	})
+	return el
+}
+
+// autoFocus gives el the keyboard focus as the frame that first shows it
+// lays out, as AutoFocus does, without the ring: see withoutRing.
+func autoFocus(el ui.Element) ui.Element { return withoutRing(el).FocusRing(false).AutoFocus() }
+
+// focus gives el the keyboard focus without the ring, as Focus did before
+// 1.0, from a handler: for an element withoutRing made in its view.
+func focus(el ui.Element, options ...ui.FocusOptions) {
+	el.Focus(options...)
+	el.FocusRing(false)
+}
+
 // tap returns fn followed by touch. Handlers run on the UI thread, where a
 // signal may be written: a handler that changes app state needs nothing else
 // for the views reading it to run again.

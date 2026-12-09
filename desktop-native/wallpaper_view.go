@@ -95,7 +95,7 @@ func (a *preview) wallpaperSettings() {
 
 func (a *preview) wallpaperChoice(id, label string, bitmap *ui.Bitmap, choose bool) {
 	selected := derived(func() bool { return a.Settings.Preferences.Background.Source == id })
-	e := ui.ButtonBase().Key("wallpaper/"+id).Label(live(func() string { return a.tr(label) })).Style(s.Basis(130), s.Grow(1), s.MinWidth(0), s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(8), s.Padding(6), s.Radius(8), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Selected(selected.Get).Disabled(live(func() bool { return a.Wallpaper.pending != nil })).OnClick(tap(func() {
+	e := ui.ButtonBase().Key("wallpaper/"+id).Label(live(func() string { return a.tr(label) })).Style(s.Basis(130), s.Grow(1), s.MinWidth(0), s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(8), s.Padding(6), s.Radius(8), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Checked(selected.Get).Disabled(live(func() bool { return a.Wallpaper.pending != nil })).OnClick(tap(func() {
 		if choose {
 			a.pickWallpaper()
 			return

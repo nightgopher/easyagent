@@ -151,7 +151,7 @@ func (a *preview) liveWorkflowSettings() {
 						nodeStatus, nodeResult, nodeErr := str(n["status"]), formatWorkflowPayload(n["result"]), formatWorkflowPayload(n["error"])
 						row := ui.Column().Key(fmt.Sprintf("wf-node-%d", idx)).Style(style.Padding(8, 0, 4, 0), style.Gap(6))
 						if idx > 0 {
-							row.Style(style.BorderWidth(1), style.BorderColor(style.Palette.Border))
+							row.Style(style.BorderWidth(1, 0, 0, 0), style.BorderColor(style.Palette.Border))
 						}
 						row.Children(func() {
 							ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {

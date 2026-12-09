@@ -135,7 +135,7 @@ func (a *preview) mcpEditor() {
 					json  bool
 				}{{"表单配置", false}, {"JSON 导入", true}} {
 					selected := derived(func() bool { return s.Advanced == tab.json })
-					flatButton("", tab.label).Style(style.Padding(8, 18), style.When(selected, style.TextColor(style.Palette.Text), style.Background(style.Palette.SurfaceHover))).Selected(selected.Get).OnClick(tap(func() {
+					flatButton("", tab.label).Style(style.Padding(8, 18), style.When(selected, style.TextColor(style.Palette.Text), style.Background(style.Palette.SurfaceHover))).Checked(selected.Get).OnClick(tap(func() {
 						if s.Advanced != tab.json {
 							s.toggleAdvanced()
 							s.MCPEditError, s.Error = s.Error, ""

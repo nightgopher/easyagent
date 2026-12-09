@@ -271,7 +271,7 @@ func (a *preview) openSettings(tab string) {
 	}
 	a.Settings.Open = true
 	a.MobileSettingsMenu = false
-	a.Settings.Heading.Focus()
+	focus(a.Settings.Heading)
 	a.Settings.Tab = tab
 	a.Settings.Notice = ""
 	a.Settings.Error = ""

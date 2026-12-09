@@ -101,7 +101,7 @@ func (a *preview) companionStrip() {
 				if item.ID == "quiet-md" {
 					iconName = "book"
 				}
-				row := ui.Column().Key("companion-"+item.ID).Label(live(func() string { return "推荐搭档：" + item.Name })).Style(s.Padding(10, 0, 6, 0), s.Gap(5)).Style(s.When(live(func() bool { return (idx > 0) }), s.BorderWidth(1), s.BorderColor(s.Palette.Border)))
+				row := ui.Column().Key("companion-"+item.ID).Label(live(func() string { return "推荐搭档：" + item.Name })).Style(s.Padding(10, 0, 6, 0), s.Gap(5)).Style(s.When(live(func() bool { return (idx > 0) }), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border)))
 
 				row.Children(func() {
 					ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
@@ -167,7 +167,7 @@ func (a *preview) quietFoldersImportSection() {
 
 				f := derived(func() nativeQuietFolder { return folder })
 				loading := derived(func() bool { return a.Live.Loading["quiet-import-"+f.Peek().Path] })
-				row := ui.Column().Key("quiet-folder-"+f.Peek().Path).Label(live(func() string { return "Quiet.md 目录：" + f.Get().Name })).Style(s.Padding(10, 0, 4, 0), s.Gap(4)).Style(s.When(live(func() bool { return (idx > 0) }), s.BorderWidth(1), s.BorderColor(s.Palette.Border)))
+				row := ui.Column().Key("quiet-folder-"+f.Peek().Path).Label(live(func() string { return "Quiet.md 目录：" + f.Get().Name })).Style(s.Padding(10, 0, 4, 0), s.Gap(4)).Style(s.When(live(func() bool { return (idx > 0) }), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border)))
 
 				row.Children(func() {
 					ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {

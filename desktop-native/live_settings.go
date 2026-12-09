@@ -1590,7 +1590,7 @@ func (a *preview) liveCapabilitySettings() {
 			}]) {
 				_, t := entry.Index, entry.Item
 				selected := derived(func() bool { return s.CapabilityTab == t.id })
-				flatButton("", live(func() string { return a.tr(t.label) })).Style(style.Padding(7, 12)).Selected(selected.Get).OnClick(tap(func() {
+				flatButton("", live(func() string { return a.tr(t.label) })).Style(style.Padding(7, 12)).Checked(selected.Get).OnClick(tap(func() {
 					if s.CapabilityTab != t.id {
 						a.Settings.Notice, a.Settings.Error = "", ""
 					}

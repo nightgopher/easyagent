@@ -97,7 +97,7 @@ func (a *preview) liveLocalSkills() {
 
 	ui.Row().Style(style.Gap(8), style.Padding(8, 12), style.Align(style.Center), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(6)).Children(func() {
 		icon("search")
-		textInput(&s.LocalSkillQuery).Placeholder("搜索技能名称、描述或来源…").Label("搜索我的技能").Style(style.Grow(1), style.MinWidth(0), style.FontSize(13), style.Padding(0), style.Background(style.Transparent), style.BorderWidth(0))
+		textInput(&s.LocalSkillQuery).Placeholder("搜索技能名称、描述或来源…").Label("搜索我的技能").Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.FontSize(13), style.Padding(0), style.Background(style.Transparent), style.BorderWidth(0))
 	})
 
 	ui.Show(live(func() bool { return !(len(skills.Get()) == 0 && l.Loading[localSkillsKey]) }), func() {

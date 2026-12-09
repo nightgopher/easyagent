@@ -276,7 +276,7 @@ func (a *preview) marketTile(skill map[string]any, large bool) {
 }
 func marketButton(label string, selected any) ui.Element {
 	on := live(func() bool { return flagOf(selected) })
-	return flatButton("", label).Style(style.Padding(6, 12), style.FontSize(12.5), style.Radius(6), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.TextColor(style.Palette.Text), style.When(on, style.Background(style.Palette.Accent), style.BorderColor(style.Palette.Accent), style.TextColor(style.Palette.AccentText))).Selected(on)
+	return flatButton("", label).Style(style.Padding(6, 12), style.FontSize(12.5), style.Radius(6), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.TextColor(style.Palette.Text), style.When(on, style.Background(style.Palette.Accent), style.BorderColor(style.Palette.Accent), style.TextColor(style.Palette.AccentText))).Checked(on)
 }
 func (a *preview) marketInstalled(name string) bool {
 	for _, raw := range list(object(a.Live.Data["installed"])["installed"]) {
@@ -461,7 +461,7 @@ func (a *preview) marketCard(skill map[string]any, installedView bool, refreshin
 		ui.Show(live(func() bool { return boolean(skill["featured"]) }), func() {
 
 			// TODO(mygo 1.0): .Background(style.Palette.Accent.Alpha(.12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text("★ 精选").Style(style.Position(style.Absolute), style.Top(8), style.Right(8), style.Padding(2, 8), style.Radius(20), style.Background(style.Palette.Accent.Alpha(.12)), style.TextColor(style.Palette.Accent), style.FontSize(10.5))
+			ui.Text("★ 精选").Style(style.Position(style.Absolute), style.ZIndex(1), style.Top(8), style.Right(8), style.Padding(2, 8), style.Radius(20), style.Background(style.Palette.Accent.Alpha(.12)), style.TextColor(style.Palette.Accent), style.FontSize(10.5))
 
 		})
 		ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {

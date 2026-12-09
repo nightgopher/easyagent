@@ -168,7 +168,7 @@ func (a *preview) liveModelPicker(anchor ui.Element) {
 				style.TextColor(style.Palette.Text), style.Width(style.Fill), style.MinWidth(0), style.Padding(8, 10), style.Gap(8), style.Radius(5),
 				style.When(selected, style.Background(style.Palette.Accent.Alpha(.12)), style.TextColor(style.Palette.Accent)),
 				style.When(live(func() bool { return row.Index() == l.ModelIndex }), style.Background(style.Palette.Text.Alpha(.08))),
-			).Selected(selected).Label("选择模型：" + choice.ID).Disabled(live(func() bool { return l.Loading["model/"+s.RemoteID] })).OnClick(tap(func() { a.switchLiveModel(choice.ID) })).Children(func() {
+			).Checked(selected).Label("选择模型：" + choice.ID).Disabled(live(func() bool { return l.Loading["model/"+s.RemoteID] })).OnClick(tap(func() { a.switchLiveModel(choice.ID) })).Children(func() {
 				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 					ui.Text(choice.Name).Style(style.FontSize(12), style.SingleLine(true), style.MinWidth(0))
 					if detail := choice.detail(); detail != "" {

@@ -97,7 +97,7 @@ func (a *preview) liveChrome() {
 					selected := derived(func() bool { return l.Config.ActiveHost == h.ID })
 					option := menuOption("laptop", live(func() string { return h.Name }), selected.Get)
 					if selected.Peek() {
-						option.AutoFocus()
+						autoFocus(option)
 					}
 					option.OnClick(tap(func() { a.HostMenu = false; a.selectLiveHost(i) }))
 				}
@@ -145,7 +145,7 @@ func (a *preview) liveSidebar() {
 	l := a.Live
 	sidebar := ui.Column().Style(style.Background(style.Palette.Surface)).Style(style.When(live(func() bool { return (phoneClient) }), style.Width(style.Fill))).Style(style.When(live(func() bool { return (true) && !(phoneClient) }), style.Width(260)))
 
-	sidebar.Style(style.BorderWidth(0), style.BorderColor(style.Palette.Border)).Children(func() {
+	sidebar.Style(style.BorderWidth(0, 1, 0, 0), style.BorderColor(style.Palette.Border)).Children(func() {
 		ui.Column().Style(style.Padding(14), style.Gap(12)).Children(func() {
 			flatButton("user", "管家").Style(style.Justify(style.Start)).Disabled(live(func() bool { return !l.Connected || l.Loading["steward"] || l.Loading["create-session"] })).Tooltip("唯一的常驻对话：统筹目标、创建任务会话、跟踪结果").OnClick(tap(a.openSteward))
 			flatButton("activity", "任务跟进").Style(style.Justify(style.Start)).OnClick(tap(func() {
@@ -195,7 +195,7 @@ func (a *preview) liveSidebar() {
 					menuOption("settings", "管理业务 Agent", false).OnClick(tap(func() { a.openSettings("agents") }))
 				})
 				// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-				iconButton("folder", "选择项目目录").Ref(&l.FolderButton).Disabled(live(func() bool {
+				withoutRing(iconButton("folder", "选择项目目录")).Ref(&l.FolderButton).Disabled(live(func() bool {
 					return !l.Connected || l.configBusy() || l.Loading["create-session"] || l.Loading["folder-picker"]
 				})).OnClick(tap(a.openWorkspacePicker))
 			})
@@ -880,7 +880,7 @@ func (a *preview) liveComposer() {
 								selected := derived(func() bool { return a.livePermission() == mode })
 								option := menuOption("shield", mode, selected.Get).Label("权限：" + mode).Disabled(live(func() bool { return l.Loading["permission/"+s.RemoteID] }))
 								if selected.Peek() {
-									option.AutoFocus()
+									autoFocus(option)
 								}
 								option.OnClick(tap(func() { a.switchLivePermission(mode) }))
 								text := "有风险的操作执行前由你确认"
