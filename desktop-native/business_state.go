@@ -83,18 +83,18 @@ type nativeEmbeddingSettings struct {
 }
 
 type businessSettingsState struct {
-	Embedding                                                       nativeEmbeddingSettings
-	EmbeddingLoaded                                                 bool
-	EmbeddingBaseline                                               string
-	AgentEditor, SourceEditor, MemoryEditor, Publishing, Advanced   bool
-	Agent                                                           nativeBusinessAgent
-	Source                                                          nativeKnowledgeSource
-	Memory                                                          nativeAgentMemory
-	Baseline, ExtraTools, SkillNames, Directories                   string
+	Embedding                                                                       nativeEmbeddingSettings
+	EmbeddingLoaded                                                                 bool
+	EmbeddingBaseline                                                               string
+	AgentEditor, SourceEditor, MemoryEditor, Publishing, Advanced                   bool
+	Agent                                                                           nativeBusinessAgent
+	Source                                                                          nativeKnowledgeSource
+	Memory                                                                          nativeAgentMemory
+	Baseline, ExtraTools, SkillNames, Directories                                   string
 	Tab, AgentQuery, AgentEditorTab, MemoryAgentID, MemoryQuery, AppliedMemoryQuery string
-	MemoryOffset                                                    int
-	BrowseSourceID, KnowledgeQuery, DocumentPath                    string
-	PublishSourceID, PublishDirectory, PublishTitle, PublishContent string
+	MemoryOffset                                                                    int
+	BrowseSourceID, KnowledgeQuery, DocumentPath                                    string
+	PublishSourceID, PublishDirectory, PublishTitle, PublishContent                 string
 	// Expert market tab state: ExpertTab is "" or "mine" (agents and teams) vs
 	// "market" (remote expert catalog); the rest drive market filters.
 	ExpertTab, ExpertKind, ExpertCategory, ExpertDetail, ExpertHint string
@@ -194,6 +194,9 @@ func (a *preview) businessAgentName(id string) string {
 		if v.ID == id {
 			return v.Name
 		}
+	}
+	if id == desktopStewardID {
+		return "个人管家"
 	}
 	return id
 }

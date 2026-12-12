@@ -350,6 +350,7 @@ func (a *preview) sidebar() {
 			})
 			ui.Column().Style(mygostyle.Padding(12), mygostyle.Gap(6), mygostyle.BorderColor(mygostyle.Palette.Border), mygostyle.BorderWidth(1, 0, 0, 0)).Children(func() {
 				flatButton("settings", live(func() string { return a.tr("设置") })).Style(mygostyle.Justify(mygostyle.Start)).OnClick(tap(func() { a.openSettings("general") }))
+				a.feishuShortcut()
 				a.text(live(func() string { return mygoLabel() + " · Go 原生" })).Style(mygostyle.FontSize(11), mygostyle.TextColor(mygostyle.Palette.TextMuted), mygostyle.Padding(4, 7))
 			})
 		})
@@ -543,6 +544,9 @@ func (a *preview) transcript() {
 						})
 					})
 					a.conversationMessages(s)
+					if a.Live != nil {
+						a.stewardNextSteps(s)
+					}
 					if a.Live != nil {
 						a.runResults(s)
 						a.recoveryView(s)
@@ -919,12 +923,12 @@ func (a *preview) conversationMessage(s *session, i int, m *message, reveal func
 					})).Style(mygostyle.TextColor(mygostyle.Palette.TextMuted))
 				}, func() {
 					ui.Show(latest, func() {
-						a.renderSessionMarkdown(&m.Markdown, live(func() string { return m.Text }), s, "", true)
+						a.renderSessionMarkdown(&m.Markdown, live(func() string { return stewardReplyText(s, m) }), s, "", true)
 					}, func() {
 						if formatted, summary, isJSON := prettyJSONMessage(m.Text); isJSON {
 							a.renderStructuredJSONCard(fmt.Sprintf("msg-json-%d", i), formatted, summary)
 						} else {
-							a.renderSessionMarkdown(&m.Markdown, live(func() string { return m.Text }), s, "", false)
+							a.renderSessionMarkdown(&m.Markdown, live(func() string { return stewardReplyText(s, m) }), s, "", false)
 						}
 					})
 					ui.Show(live(func() bool { return !latest() }), func() {

@@ -266,7 +266,7 @@ func (a *preview) liveSidebar() {
 		ui.Column().Style(style.Padding(12), style.Gap(6), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 			ui.Row().Style(style.Gap(10)).Children(func() {
 				flatButton("settings", "设置").Style(style.Justify(style.Start)).OnClick(tap(func() { a.openSettings("general") }))
-				flatButton("chat", "飞书").OnClick(tap(func() { a.openSettings("feishu") }))
+				a.feishuShortcut()
 			})
 
 		})
@@ -281,12 +281,19 @@ type sidebarProject struct {
 
 type sidebarProjects struct {
 	groups         []sidebarProject
+	children       map[string][]*session
 	hiddenWorkflow int
 }
 
 func (a *preview) sidebarProjects() sidebarProjects {
 	l := a.Live
-	var result sidebarProjects
+	result := sidebarProjects{children: map[string][]*session{}}
+	parents := map[string]bool{}
+	for _, item := range a.Sessions {
+		if item.AgentID == desktopStewardID && item.RemoteID != "" && !item.Archived && !a.Archived && (l.ShowHiddenProjects || !l.HiddenProjects[l.Config.ActiveHost+"\x00"+item.Workspace]) {
+			parents[item.RemoteID] = true
+		}
+	}
 	positions := map[string]int{}
 	actors, active := a.workflowActorSessionMap(), a.current()
 	for _, session := range a.Sessions {
@@ -299,6 +306,10 @@ func (a *preview) sidebarProjects() sidebarProjects {
 		}
 		group := session.Workspace
 		if group != "" && l.HiddenProjects[l.Config.ActiveHost+"\x00"+group] && !l.ShowHiddenProjects {
+			continue
+		}
+		if parents[session.ParentSessionID] && !session.Pinned && session.AgentID != desktopStewardID {
+			result.children[session.ParentSessionID] = append(result.children[session.ParentSessionID], session)
 			continue
 		}
 		empty := group == ""
@@ -335,7 +346,12 @@ func (a *preview) liveProjectList() {
 					return icons["chevron-down"]
 				})).Style(style.FontSize(16))
 				icon("folder")
-				ui.Text(filepath.Base(group.name)).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Grow(1), style.MinWidth(0), style.MaxLines(1))
+				ui.Text(live(func() string {
+					if len(group.sessions) > 0 && group.sessions[0].AgentID == desktopStewardID && filepath.Base(group.name) == desktopStewardID {
+						return "个人管家"
+					}
+					return filepath.Base(group.name)
+				})).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Grow(1), style.MinWidth(0), style.MaxLines(1))
 				ui.Show(live(func() bool { return len(group.sessions) > 1 || collapsed() }), func() {
 					ui.Text(fmt.Sprint(len(group.sessions))).Style(style.FontSize(11), style.Padding(1, 5), style.Radius(8), style.Background(style.Palette.SurfaceHover), style.TextColor(style.Palette.TextMuted))
 				})
@@ -398,7 +414,31 @@ func (a *preview) liveProjectList() {
 						return []*session{item}
 					}
 					return nil
-				}), func(item *session) int { return item.ID }, func(item *session) { a.sessionRow(item) })
+				}), func(item *session) int { return item.ID }, func(item *session) {
+					a.sessionRow(item)
+					children := live(func() []*session { return snapshot.Get().children[item.RemoteID] })
+					ui.Show(live(func() bool { return len(children()) > 0 }), func() {
+						flatButton("", live(func() string {
+							count := 0
+							for _, child := range children() {
+								count += child.Unread
+							}
+							title := fmt.Sprintf("委派任务 · %d", len(children()))
+							if count > 0 {
+								title += fmt.Sprintf(" · %d 未读", count)
+							}
+							if item.TasksCollapsed {
+								return "▸ " + title
+							}
+							return "▾ " + title
+						})).Label("展开或折叠委派任务").Style(style.Justify(style.Start)).OnClick(tap(func() { item.TasksCollapsed = !item.TasksCollapsed }))
+						ui.Show(live(func() bool { return !item.TasksCollapsed }), func() {
+							ui.Column().Style(style.Margin(0, 0, 0, 12), style.Padding(0, 0, 0, 5), style.BorderWidth(0, 0, 0, 1), style.BorderColor(style.Palette.Border)).Children(func() {
+								ui.For(children, func(child *session) int { return child.ID }, func(child *session) { a.sessionRow(child) })
+							})
+						})
+					})
+				})
 			})
 			ui.For(pinned, func(item *session) int { return item.ID }, func(item *session) { a.sessionRow(item) })
 			ui.Show(live(func() bool { return buckets.Get().unpinned < sidebarBucketThreshold }), func() {

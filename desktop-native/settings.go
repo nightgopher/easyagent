@@ -292,7 +292,8 @@ func (a *preview) settingsView() {
 								return
 							}
 							p := entry.Page
-							ui.ButtonBase().Key(p.ID).Label(live(func() string { return a.tr(p.Label) })).Style(style.Height(34), style.Justify(style.Start), style.Gap(9), style.Padding(6, 10), style.Radius(6), style.TextColor(style.Palette.TextMuted), style.FontSize(13), style.When(live(func() bool { return s.Tab == p.ID }), style.Background(style.Palette.Accent.Alpha(.12)), style.TextColor(style.Palette.Accent)), style.When(live(func() bool { return s.Tab != p.ID }), style.Hover(style.Background(style.Palette.SurfaceHover), style.TextColor(style.Palette.Text)))).Checked(live(func() bool { return s.Tab == p.ID })).OnClick(tap(func() { a.openSettings(p.ID) })).Children(func() {
+							selected := live(func() bool { return s.Tab == p.ID || (s.Tab == "feishu" && p.ID == "connectors") })
+							ui.ButtonBase().Key(p.ID).Label(live(func() string { return a.tr(p.Label) })).Style(style.Height(34), style.Justify(style.Start), style.Gap(9), style.Padding(6, 10), style.Radius(6), style.TextColor(style.Palette.TextMuted), style.FontSize(13), style.When(selected, style.Background(style.Palette.Accent.Alpha(.12)), style.TextColor(style.Palette.Accent)), style.When(live(func() bool { return !selected() }), style.Hover(style.Background(style.Palette.SurfaceHover), style.TextColor(style.Palette.Text)))).Checked(selected).OnClick(tap(func() { a.openSettings(p.ID) })).Children(func() {
 								icon(p.Icon)
 								a.text(p.Label).Style(style.SingleLine(true))
 							})
@@ -316,6 +317,9 @@ func (a *preview) settingsView() {
 			// was, from the top; its heading takes the focus.
 			remountOn(live(func() string { return s.Tab }), func() {
 				ui.ScrollView().Key(s.Tab).Style(style.Grow(1), style.MinWidth(0), style.Padding(24, padding, 40, padding)).Children(func() {
+					if s.Tab == "feishu" {
+						flatButton("arrow-left", a.tr("返回连接器")).OnClick(tap(func() { a.openSettings("connectors") }))
+					}
 					if phoneClient {
 						flatButton("arrow-left", "设置目录").OnClick(tap(func() { a.MobileSettingsMenu = true }))
 					}
@@ -338,7 +342,7 @@ func (a *preview) settingsView() {
 							})
 							a.note(live(func() string { return page.Get().Description }))
 							switch page.Peek().ID {
-							case "agents", "teams", "memory-knowledge", "models", "permissions", "connections", "mcp", "feishu", "capabilities", "hooks", "workflows":
+							case "agents", "teams", "memory-knowledge", "models", "permissions", "connections", "mcp", "connectors", "feishu", "capabilities", "hooks", "workflows":
 								// The page configures the host it names.
 								ui.Row().Style(style.Gap(8), style.Padding(6, 0), style.TextColor(style.Palette.TextMuted)).Children(func() {
 									ui.Show(live(func() bool { return s.host().Local }), func() { icon("laptop") }, func() { icon("globe") })
@@ -360,7 +364,7 @@ func (a *preview) settingsView() {
 									a.note("对话、识别和向量模型属于运行主机；朗读由当前设备提供。各项生效方式以对应说明为准。")
 								case id == "permissions":
 									a.note("权限配置应用于当前主机，选择后自动保存。")
-								case id != "capabilities" && id != "mcp" && id != "remote-access" && id != "workflows" && !(phoneClient && id == "connections"):
+								case id != "connectors" && id != "capabilities" && id != "mcp" && id != "remote-access" && id != "workflows" && !(phoneClient && id == "connections"):
 									a.note("配置应用于当前主机；编辑后请保存。")
 								}
 							})
@@ -401,6 +405,8 @@ func (a *preview) settingsView() {
 								a.capabilitySettings()
 							case "skillMarket":
 								a.skillSettings()
+							case "connectors":
+								a.connectorSettings()
 							case "feishu":
 								a.feishuSettings()
 							}

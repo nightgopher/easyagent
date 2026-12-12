@@ -43,6 +43,8 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
 	// approval without opening each one. Fields are omitted for idle sessions.
 	type listedSession struct {
 		sessionmgr.SessionInfo
+		TaskRunID            string `json:"task_run_id,omitempty"`
+		TaskState            string `json:"task_state,omitempty"`
 		RunState             string `json:"run_state,omitempty"`
 		PendingConfirmations int    `json:"pending_confirmations,omitempty"`
 	}
@@ -50,7 +52,14 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
 	s.runs.mu.Lock()
 	for i, info := range sessions {
 		listed[i] = listedSession{SessionInfo: info}
-		if state := s.runs.sessions[info.ID]; state != nil && state.run != nil && runActive(state.run) {
+		state := s.runs.sessions[info.ID]
+		if state == nil || state.run == nil {
+			continue
+		}
+		if info.ParentSessionID != "" {
+			listed[i].TaskRunID, listed[i].TaskState = state.run.ID, state.run.State
+		}
+		if runActive(state.run) {
 			listed[i].RunState = state.run.State
 			listed[i].PendingConfirmations = len(state.run.pending)
 		}
@@ -651,7 +660,7 @@ func (s *Server) executeCommand(w http.ResponseWriter, r *http.Request) {
 		}
 		if agentID == agentdata.StewardID && len(fields) > 1 {
 			task := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(req.Command), "/workflow"))
-			id, queued, err := s.dispatchStewardSession(ctx, stewardtools.DispatchRequest{Application: "coding", Prompt: "/workflow " + task})
+			id, queued, err := s.dispatchStewardSession(ctx, stewardtools.DispatchRequest{ParentSessionID: sessionID, Application: "coding", Prompt: "/workflow " + task})
 			if err != nil {
 				writeError(w, http.StatusInternalServerError, err.Error())
 				return

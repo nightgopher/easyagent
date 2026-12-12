@@ -220,6 +220,7 @@ func (s *Server) Handler() http.Handler {
 	restMux.HandleFunc("PUT /settings/provider", s.updateProviderSettings)
 	restMux.HandleFunc("GET /settings/model-services", s.modelServicesSettings)
 	restMux.HandleFunc("PUT /settings/model-services", s.modelServicesSettings)
+	restMux.HandleFunc("GET /sessions/{id}/task-status", s.taskStatus)
 	restMux.HandleFunc("GET /sessions/{id}/run", s.getRun)
 	restMux.HandleFunc("POST /sessions/{id}/run/cancel", s.cancelRunHTTP)
 	restMux.HandleFunc("POST /sessions/{id}/run/continue", s.continueRunHTTP)

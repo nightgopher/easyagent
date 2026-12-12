@@ -426,3 +426,51 @@ func (s *settingsState) deleteServer() {
 	s.ConfirmServer = ""
 	s.message("演示配置已删除。")
 }
+
+func (a *preview) feishuShortcut() {
+	ui.Show(live(func() bool { return !a.Settings.Preferences.HideFeishuShortcut }), func() {
+		flatButton("feishu", a.tr("飞书")).OnClick(tap(func() { a.openSettings("feishu") }))
+	})
+}
+func (a *preview) connectorSettings() {
+	s := &a.Settings
+	statusLabel := live(func() string {
+		status := "未运行"
+		if l := a.Live; l != nil {
+			m := object(l.Data["feishu"])
+			switch {
+			case l.Loading["feishu"]:
+				status = "正在读取…"
+			case !l.Connected || l.ResourceErrors["feishu"] != "" || len(m) == 0:
+				status = "状态未知"
+			case boolean(m["managed"]):
+				status = "由运行主机管理"
+			case boolean(object(m["bridge"])["running"]):
+				status = "进程运行中"
+			}
+		} else if s.Bridge {
+			status = "进程运行中"
+		}
+		return status
+	})
+	ui.Row().Style(style.Align(style.Center)).Children(func() {
+		a.heading("聊天软件")
+		ui.Spacer()
+		if a.Live != nil {
+			a.action("刷新").Disabled(live(func() bool { return a.Live.Loading["feishu"] })).OnClick(tap(a.loadSettingsPage))
+		}
+	})
+	a.preferenceRow("飞书", statusLabel, func() {
+		show := ui.NewSignal(!s.Preferences.HideFeishuShortcut)
+		label := a.tr("显示在首页侧边栏")
+		ui.Switch(show, "").Label(label).OnChange(tap(func() {
+			s.Preferences.HideFeishuShortcut = !show.Peek()
+			if !s.savePreferences() {
+				s.Preferences.HideFeishuShortcut = show.Peek()
+				show.Set(!show.Peek())
+			}
+		}))
+		ui.Text(label).Style(style.FontSize(12))
+		a.action("打开").OnClick(tap(func() { a.openSettings("feishu") }))
+	})
+}

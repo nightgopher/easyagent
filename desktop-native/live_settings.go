@@ -132,6 +132,8 @@ func (a *preview) loadSettingsPage() {
 	case "capabilities":
 		a.refreshSkillLists()
 		a.resource("companions", "/companions")
+	case "connectors":
+		a.resource("feishu", "/settings/feishu")
 	case "feishu":
 		a.resource("feishu", "/settings/feishu")
 		a.resource("permissions", "/settings/permissions")
@@ -213,7 +215,7 @@ func (a *preview) liveSettingsPage() {
 	l := a.Live
 	tab := derived(func() string { return a.Settings.Tab })
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if tab.Peek() != "speech" && tab.Peek() != "hooks" && tab.Peek() != "permissions" && tab.Peek() != "agents" && tab.Peek() != "teams" && tab.Peek() != "memory-knowledge" && tab.Peek() != "appearance" && tab.Peek() != "general" && tab.Peek() != "connections" && tab.Peek() != "models" && tab.Peek() != "capabilities" && tab.Peek() != "mcp" {
+	if tab.Peek() != "connectors" && tab.Peek() != "speech" && tab.Peek() != "hooks" && tab.Peek() != "permissions" && tab.Peek() != "agents" && tab.Peek() != "teams" && tab.Peek() != "memory-knowledge" && tab.Peek() != "appearance" && tab.Peek() != "general" && tab.Peek() != "connections" && tab.Peek() != "models" && tab.Peek() != "capabilities" && tab.Peek() != "mcp" {
 		ui.Row().Children(func() {
 			a.note(live(func() string { return a.connectionLabel() }))
 			ui.Spacer()
@@ -221,6 +223,8 @@ func (a *preview) liveSettingsPage() {
 		})
 	}
 	switch tab.Peek() {
+	case "connectors":
+		a.connectorSettings()
 	case "workflows":
 		a.liveWorkflowSettings()
 	case "hooks":

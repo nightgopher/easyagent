@@ -82,6 +82,12 @@ func (s *Server) dispatchStewardSession(ctx context.Context, req stewardtools.Di
 	if err != nil {
 		return "", false, err
 	}
+	if req.ParentSessionID != "" {
+		if err := s.app.SessionManager().SaveParentSession(sessionID, req.ParentSessionID); err != nil {
+			_ = s.app.SessionStore().Delete(sessionID)
+			return "", false, fmt.Errorf("cannot link task to steward session: %w", err)
+		}
+	}
 	queued := false
 	if prompt := strings.TrimSpace(req.Prompt); prompt != "" {
 		buf := make([]byte, 8)
