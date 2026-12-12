@@ -261,6 +261,10 @@ func (s *Server) startChannelRun(sessionID, prompt, requestID, channel string, v
 			s.observeFiles(run, agent.AgentStreamEvent{Type: agent.StreamEventToolEnd, ToolName: e.ToolName, ToolCallID: e.ToolCallID, IsError: e.IsError})
 		}
 	})
+	// Watch input is third-party content. Sending a reviewed reply is owned by the bridge.
+	if channel == "larkwatch" {
+		ctx = agent.WithoutTools(ctx)
+	}
 	var stream <-chan agent.AgentStreamEvent
 	if inputs.ContinueRunID != "" {
 		stream, err = sess.ContinueStream(context.WithValue(ctx, runContextKey{}, run))

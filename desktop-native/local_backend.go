@@ -109,19 +109,20 @@ func atomicJSON(path string, value any) error {
 }
 
 type localBackend struct {
-	mu          sync.Mutex
-	cmd         *exec.Cmd
-	done        chan struct{}
-	client      *backendClient
-	directErr   string // 直连未生效的原因，空字符串表示正常
-	closed      bool
-	dir         string
-	watchOn     bool
-	watchGroups string
-	watchErr    string
-	watchCmd    *exec.Cmd
-	watchDone   chan struct{}
-	watchStderr *ringBuffer
+	mu            sync.Mutex
+	cmd           *exec.Cmd
+	done          chan struct{}
+	client        *backendClient
+	directErr     string // 直连未生效的原因，空字符串表示正常
+	closed        bool
+	dir           string
+	watchOn       bool
+	watchGroups   string
+	watchInterval string
+	watchErr      string
+	watchCmd      *exec.Cmd
+	watchDone     chan struct{}
+	watchStderr   *ringBuffer
 
 	// The child's stdout copier updates this independently of mu.
 	watchDelivery watchDelivery
@@ -287,6 +288,9 @@ func (m *localBackend) start(ctx context.Context, dir string, model modelConfig,
 	}
 	// GUI-launched processes often omit Homebrew or nvm from PATH.
 	if userHome, err := os.UserHomeDir(); err == nil {
+		if bin := resolveLarkCLI(userHome); bin != "" && os.Getenv("EA_LARKWATCH_LARK_CLI") == "" {
+			env["EA_LARKWATCH_LARK_CLI"] = bin
+		}
 		if nodeDir := resolveNodeDir(userHome); nodeDir != "" {
 			env["PATH"] = nodeDir + string(os.PathListSeparator) + os.Getenv("PATH")
 		}

@@ -245,3 +245,17 @@ func TestAppendToolResultCarriesImages(t *testing.T) {
 	result := a.appendToolResult(ai.ToolCall{ID: "shot"}, ToolResult{Content: "screenshot", Images: images})
 	require.Equal(t, images, result.Images)
 }
+
+func TestWithoutToolsIsRunScoped(t *testing.T) {
+	a := New(Options{Tools: []Tool{&echoTool{}}})
+	ctx := WithoutTools(context.Background())
+	if len(a.requestForRun(ctx, nil).Tools) != 0 {
+		t.Fatal("tool exposed")
+	}
+	if _, err := executeToolCalls(ctx, a, []ai.ToolCall{{Name: "echo"}}); err == nil {
+		t.Fatal("unexpected tool execution")
+	}
+	if len(a.requestForRun(context.Background(), nil).Tools) == 0 {
+		t.Fatal("other runs lost tools")
+	}
+}

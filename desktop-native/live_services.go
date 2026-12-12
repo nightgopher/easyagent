@@ -646,6 +646,9 @@ func (a *preview) liveFeishuSettings() {
 						})
 					})
 					a.note("用 lark-cli 用户身份低频巡查主人单聊及指定群，发现新消息自动唤醒当前主机的会话处理并转达；没事不叫醒 Agent。前提：lark-cli 已 auth login 且用户身份授权 im:chat:read、im:message:readonly。")
+					a.input("巡查间隔（秒）", &a.Settings.Preferences.LarkWatchSeconds, "30", false)
+					a.note("默认每 30 秒巡查一次，最短 10 秒。保存后重新启动已开启的看门狗。")
+					a.note("私聊需要回复时，机器人会发来草稿卡片。点「确认发送」后才以你的飞书身份发送，需在核心主机登录 lark-cli 并授权发消息。")
 					a.input("指定巡查的群会话 ID", &a.Settings.Preferences.LarkWatchGroups, "例如 oc_xxx，多个用英文逗号分隔", false)
 					a.note("支持多个群 ID（用英文逗号分隔）；仅巡查填写的群，首次启用或重启时以现有消息为基线。群消息会要求管家只汇报，不向群内回复。")
 					a.note(live(func() string { return "当前状态：" + watch.Get().status }))
@@ -653,7 +656,7 @@ func (a *preview) liveFeishuSettings() {
 						ui.Text(live(func() string { return watch.Get().detail })).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
 					})
 					ui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
-						a.action("保存巡查群").Disabled(live(func() bool { return l.Loading["larkwatch"] })).OnClick(tap(func() { a.toggleLarkWatch(a.Settings.Preferences.LarkWatch) }))
+						a.action("保存巡查设置").Disabled(live(func() bool { return l.Loading["larkwatch"] })).OnClick(tap(func() { a.toggleLarkWatch(a.Settings.Preferences.LarkWatch) }))
 						ui.Show(live(func() bool { return l.Loading["larkwatch"] }), func() {
 							a.note("正在应用…")
 						}, func() {
@@ -944,13 +947,24 @@ func (a *preview) toggleLarkWatch(on bool) {
 	if l == nil || l.Loading["larkwatch"] {
 		return
 	}
+	p := &a.Settings.Preferences
+	seconds, ok := watchSeconds(p.LarkWatchSeconds)
+	if !ok && (on || !p.LarkWatch) {
+		a.Settings.Error = "巡查间隔请输入不小于 10 的整数秒数"
+		return
+	}
+	old := *p
+	p.LarkWatch = on
+	p.LarkWatchSeconds = seconds
+	if !a.Settings.savePreferences() {
+		*p = old
+		return
+	}
 	l.Loading["larkwatch"] = true
-	a.Settings.Preferences.LarkWatch = on
-	a.Settings.savePreferences()
 	epoch := l.epoch
 	groups := a.Settings.Preferences.LarkWatchGroups
 	go func() {
-		l.Core.ApplyLarkWatch(on, groups)
+		l.Core.ApplyLarkWatch(on, groups, seconds)
 		a.post(epoch, func() {
 			l.Loading["larkwatch"] = false
 		})

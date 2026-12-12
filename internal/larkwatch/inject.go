@@ -36,14 +36,16 @@ type Injector struct {
 
 // RelayRequest 是托付给飞书桥接的一次任务，字段与核心 POST /feishu/relay 一致。
 type RelayRequest struct {
-	SessionID     string   `json:"session_id"`
-	Prompt        string   `json:"prompt"`
-	RequestID     string   `json:"request_id,omitempty"`
-	Title         string   `json:"title,omitempty"`
-	Preview       string   `json:"preview,omitempty"`
-	AttachmentIDs []string `json:"attachment_ids,omitempty"`
-	ImageCount    int      `json:"image_count,omitempty"`
-	ImageOnly     bool     `json:"image_only,omitempty"`
+	WatchUser     string         `json:"watch_user,omitempty"`
+	ReplyChats    map[int]string `json:"reply_chats,omitempty"`
+	SessionID     string         `json:"session_id"`
+	Prompt        string         `json:"prompt"`
+	RequestID     string         `json:"request_id,omitempty"`
+	Title         string         `json:"title,omitempty"`
+	Preview       string         `json:"preview,omitempty"`
+	AttachmentIDs []string       `json:"attachment_ids,omitempty"`
+	ImageCount    int            `json:"image_count,omitempty"`
+	ImageOnly     bool           `json:"image_only,omitempty"`
 }
 
 // Relay 返回核心已受理的状态，不解释或回显服务端自由文本。
@@ -77,6 +79,9 @@ func (i *Injector) Relay(ctx context.Context, req RelayRequest) (string, error) 
 		return "", errRelayFailed
 	}
 	switch {
+	case resp.StatusCode == http.StatusBadRequest && req.WatchUser != "" && out.Code == "invalid_request":
+		// Older cores reject the draft metadata. Do not downgrade to a tool-enabled run.
+		return "", errUnsupportedCore
 	case resp.StatusCode == http.StatusOK:
 		// failed means the task was admitted, then failed (the bridge owns its card).
 		switch out.Status {

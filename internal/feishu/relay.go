@@ -29,8 +29,10 @@ var ErrRelayNotAdmitted = errors.New("relay task was not admitted")
 // RelayRequest 是托付给桥接的一次任务：在 SessionID 会话里运行 Prompt，
 // 结果以流式卡片呈现在该会话绑定的飞书对话中（找不到绑定时发主人私聊）。
 type RelayRequest struct {
-	SessionID string `json:"session_id"`
-	Prompt    string `json:"prompt"`
+	WatchUser  string         `json:"watch_user,omitempty"`
+	ReplyChats map[int]string `json:"reply_chats,omitempty"`
+	SessionID  string         `json:"session_id"`
+	Prompt     string         `json:"prompt"`
 	// RequestID 是稳定的幂等身份：同一批消息重试不会重复执行任务。
 	RequestID string `json:"request_id,omitempty"`
 	// Title 是卡片标题栏；Preview 是固定在回复前的 Markdown（如新消息摘要）。
@@ -102,7 +104,11 @@ func (h *Handler) Relay(ctx context.Context, req RelayRequest) (RelayResult, err
 		}
 		chatKey = h.imageRelayOwner(req.SessionID)
 	} else {
-		chatKey = h.relayChatKey(req.SessionID)
+		if req.WatchUser != "" {
+			chatKey = h.imageRelayOwner(req.SessionID)
+		} else {
+			chatKey = h.relayChatKey(req.SessionID)
+		}
 	}
 	if chatKey == "" {
 		return RelayResult{}, ErrRelayUnavailable
@@ -130,7 +136,7 @@ func (h *Handler) Relay(ctx context.Context, req RelayRequest) (RelayResult, err
 	startTime := time.Now()
 	card := h.client.newDeferredStreamingCard(chatKey, preview, header)
 	fullText, err := h.streamChatOn(ctx, relayChannel, chatKey, "", req.SessionID, req.Prompt, card, req.RequestID, req.AttachmentIDs)
-	if !imageBatch && errors.Is(err, errAgentBusy) {
+	if !imageBatch && req.WatchUser == "" && errors.Is(err, errAgentBusy) {
 		if h.steer(ctx, req.SessionID, req.Prompt) {
 			h.finishRelayCard(ctx, card, chatKey, steerAckText, &FooterMetrics{Status: "已插话", ElapsedMs: time.Since(startTime).Milliseconds()})
 			return RelayResult{Status: "steered"}, nil
@@ -154,8 +160,11 @@ func (h *Handler) Relay(ctx context.Context, req RelayRequest) (RelayResult, err
 		status = "failed"
 		fullText = strings.TrimSpace(fullText + "\n\n❌ 处理出错：`" + errorDetail(err) + "`")
 	}
+	if err == nil && req.WatchUser != "" {
+		fullText = h.offerWatchReplies(ctx, req, chatKey, fullText)
+	}
 	h.finishRelayCard(ctx, card, chatKey, fullText, metrics)
-	if !imageBatch && err == nil && fullText != "" {
+	if !imageBatch && req.WatchUser == "" && err == nil && fullText != "" {
 		h.sendDetectedFiles(ctx, chatKey, fullText, h.workspaceFor(chatKey))
 	}
 	return RelayResult{Status: status, Text: fullText}, nil
