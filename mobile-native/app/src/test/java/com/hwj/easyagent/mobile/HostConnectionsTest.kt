@@ -13,6 +13,9 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -30,6 +33,10 @@ import java.util.concurrent.atomic.AtomicInteger
 class HostConnectionsTest {
     private class Host(val id: String) {
         val sockets = AtomicInteger()
+        val prompts = AtomicInteger()
+        val subscriptions = AtomicInteger()
+        val pending = AtomicInteger()
+        val peak = AtomicInteger()
         val authorizations = Collections.synchronizedList(mutableListOf<Pair<String, String?>>())
         @Volatile var socket: WebSocket? = null
         val server = MockWebServer().apply {
@@ -40,12 +47,23 @@ class HostConnectionsTest {
                         sockets.incrementAndGet()
                         MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
                             override fun onOpen(webSocket: WebSocket, response: Response) { socket = webSocket }
+                            override fun onMessage(webSocket: WebSocket, text: String) {
+                                when (Json.parseToJsonElement(text).jsonObject["type"]?.jsonPrimitive?.content) {
+                                    "prompt" -> prompts.incrementAndGet()
+                                    "subscribe" -> subscriptions.incrementAndGet()
+                                }
+                            }
                             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(code, reason) }
                         })
                     } else {
+                        val path = request.path.orEmpty()
+                        if (path.startsWith("/sessions/slow-") && path.endsWith("/run")) {
+                            peak.accumulateAndGet(pending.incrementAndGet(), ::maxOf)
+                            try { Thread.sleep(100) } finally { pending.decrementAndGet() }
+                        }
                         val body = when {
                             request.path == "/sessions" -> """[{"id":"shared","title":"$id session"}]"""
-                            request.path?.endsWith("/run") == true -> """{"type":"snapshot","session_id":"shared","messages":[]}"""
+                            path.endsWith("/run") -> """{"type":"snapshot","session_id":"${path.split('/')[2]}","messages":[]}"""
                             request.path?.endsWith("/info") == true -> """{"access_mode":"ask","workspace":"/fixture"}"""
                             else -> "{}"
                         }
@@ -233,5 +251,59 @@ class HostConnectionsTest {
             restarted.shutdown()
             clients.forEach { it.awaitShutdown() }
         }
+    }
+
+    @Test
+    fun foregroundReconcilesSharedSessionOnlyOnce() = withHosts { a, _, _, _, connections ->
+        val client = connections.clientFor("a")!!
+        eventually { a.subscriptions.get() > 0 && !client.sessionsLoading.value }
+        fun count(path: String) = synchronized(a.authorizations) { a.authorizations.count { it.first == path } }
+        val before = count("/sessions/shared/run")
+        val lists = count("/sessions")
+        client.resume()
+        eventually { count("/sessions") > lists && !client.sessionsLoading.value && count("/sessions/shared/run") > before }
+        delay(300)
+        assertEquals(1, count("/sessions/shared/run") - before)
+        assertEquals(1, a.subscriptions.get())
+        assertEquals(1, a.sockets.get())
+    }
+
+    @Test
+    fun activeHostReconnectsWithoutReplayingUnconfirmedPrompt() = withHosts { a, b, _, _, connections ->
+        val client = connections.clientFor("b")!!
+        val session = client.chat("shared")
+        eventually { b.subscriptions.get() == 1 }
+        session.draft = "unconfirmed"
+        client.sendPrompt(session, session.draft)
+        eventually { b.prompts.get() == 1 }
+        repeat(3) { round ->
+            val old = b.socket!!
+            assertTrue(old.close(1012, "restart"))
+            eventually { client.link.value == LinkStatus.DISCONNECTED }
+            if (round > 0) connections.resume()
+            eventually { b.socket !== old && client.link.value == LinkStatus.CONNECTED }
+        }
+        delay(1200)
+        assertEquals(4, b.sockets.get())
+        assertEquals(4, b.subscriptions.get())
+        assertEquals(1, a.sockets.get())
+        assertEquals(1, b.prompts.get())
+        assertEquals("unconfirmed", session.draft)
+        assertTrue(session.deliveryUncertain)
+    }
+
+    @Test
+    fun foregroundBoundsSnapshotRequestsAndOpeningReadsInfoOnce() = withHosts { a, _, _, _, connections ->
+        val client = connections.clientFor("a")!!
+        client.open("shared")
+        eventually { client.chat("shared").workspace == "/fixture" }
+        repeat(14) { client.chat("slow-$it") }
+        client.resume()
+        eventually {
+            synchronized(a.authorizations) { a.authorizations.count { it.first.startsWith("/sessions/slow-") } == 14 } &&
+                a.pending.get() == 0
+        }
+        assertTrue(a.peak.get() in 1..3)
+        assertEquals(1, synchronized(a.authorizations) { a.authorizations.count { it.first.endsWith("/info") } })
     }
 }

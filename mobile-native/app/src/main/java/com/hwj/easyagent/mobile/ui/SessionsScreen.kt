@@ -153,7 +153,11 @@ fun SessionsScreen(
                 },
                 actions = {
                     IconButton(onClick = onOpenSteward) { Icon(Icons.Filled.Face, contentDescription = "回到管家对话") }
-                    IconButton(onClick = { client.refreshSessions() }) { Icon(Icons.Filled.Refresh, contentDescription = "刷新会话") }
+                    if (link == LinkStatus.PAIRING_REQUIRED || link == LinkStatus.AUTH_REQUIRED) {
+                        TextButton(onClick = onManageHosts) { Text("管理主机") }
+                    } else {
+                        IconButton(onClick = { client.refreshSessions() }) { Icon(Icons.Filled.Refresh, contentDescription = "刷新会话") }
+                    }
                     IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "更多") }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         DropdownMenuItem(text = { Text("收件箱") }, onClick = { menuOpen = false; inbox = true })
@@ -362,4 +366,6 @@ internal fun linkLabel(link: LinkStatus): String = when (link) {
     LinkStatus.CONNECTED -> "已连接"
     LinkStatus.CONNECTING -> "连接中"
     LinkStatus.DISCONNECTED -> "正在重连"
+    LinkStatus.PAIRING_REQUIRED -> "需重新配对"
+    LinkStatus.AUTH_REQUIRED -> "请检查连接凭据"
 }

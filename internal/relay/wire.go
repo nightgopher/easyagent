@@ -14,12 +14,31 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/gorilla/websocket"
 )
+
+// Keep URLs, route identifiers and peer-supplied close text out of diagnostics.
+func disconnectKind(err error) string {
+	var closed *websocket.CloseError
+	var ne net.Error
+	switch {
+	case errors.As(err, &closed):
+		return "websocket_" + strconv.Itoa(closed.Code)
+	case errors.As(err, &ne) && ne.Timeout():
+		return "timeout"
+	case errors.Is(err, net.ErrClosed):
+		return "closed"
+	case errors.Is(err, io.EOF):
+		return "eof"
+	default:
+		return "transport"
+	}
+}
 
 const MaxFrame = 64 << 10
 
