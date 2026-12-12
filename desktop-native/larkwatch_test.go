@@ -189,11 +189,24 @@ func TestLarkWatchPreferencesRestoreOnStartup(t *testing.T) {
 	a := newConnectedPreview(dir)
 	a.Settings.Preferences.LarkWatch = true
 	a.Settings.Preferences.LarkWatchGroups = "oc_one,oc_two"
+	a.Settings.Preferences.LarkWatchSeconds = "45"
 	if !a.Settings.savePreferences() {
 		t.Fatal(a.Settings.Error)
 	}
 	restored := newConnectedPreview(dir)
+	if restored.Live.Core.watchInterval != "45s" {
+		t.Fatal("interval not restored")
+	}
 	if !restored.Live.Core.watchOn || restored.Live.Core.watchGroups != "oc_one,oc_two" {
 		t.Fatalf("preferences not restored: enabled=%v groups=%q", restored.Live.Core.watchOn, restored.Live.Core.watchGroups)
+	}
+}
+
+func TestWatchSeconds(t *testing.T) {
+	for in, want := range map[string]string{"": "30", " 10 ": "10", "60": "60", "9": "", "0": "", "-2": "", "30s": "", "1.5": "", "999999999999999": ""} {
+		got, ok := watchSeconds(in)
+		if ok != (want != "") || ok && got != want {
+			t.Errorf("%q => %q, %v", in, got, ok)
+		}
 	}
 }

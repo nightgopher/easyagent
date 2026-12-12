@@ -70,13 +70,27 @@ func resolveNodeDir(home string) string {
 	return ""
 }
 
+func watchSeconds(raw string) (string, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "30", true
+	}
+	n, err := strconv.ParseUint(raw, 10, 32)
+	if err != nil || n < 10 {
+		return "30", false
+	}
+	return strconv.FormatUint(n, 10), true
+}
+
 // ApplyLarkWatch 应用看门狗开关：保存偏好并在核心在线时立即生效。
 // 拉起失败不回滚开关，错误经状态接口在设置页展示。
-func (m *localBackend) ApplyLarkWatch(on bool, groups string) {
+func (m *localBackend) ApplyLarkWatch(on bool, groups, seconds string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.watchOn = on
 	m.watchGroups = groups
+	interval, _ := watchSeconds(seconds)
+	m.watchInterval = interval + "s"
 	m.watchErr = ""
 	if m.client != nil {
 		if on {
@@ -125,6 +139,7 @@ func (m *localBackend) startLarkWatchLocked() error {
 		"EA_HOME":                    coreHome,
 		"EA_LARKWATCH_LARK_CLI":      larkCLI,
 		"EA_LARKWATCH_GROUP_CHATS":   m.watchGroups,
+		"EA_LARKWATCH_INTERVAL":      m.watchInterval,
 		"PATH":                       strings.Join(pathDirs, ":"),
 	}
 	stderr := newRingBuffer(8192)

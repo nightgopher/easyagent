@@ -902,3 +902,42 @@ func TestUnreadableStateDoesNotDiscardOrAdvertisePending(t *testing.T) {
 		t.Fatal("invalid state was overwritten")
 	}
 }
+
+type replyRunner struct {
+	Runner
+	sent [][]string
+}
+
+func (f *replyRunner) Output(_ context.Context, args ...string) ([]byte, error) {
+	switch args[1] {
+	case "+get-user":
+		return []byte(`{"ok":true,"data":{"user":{"open_id":"ou_self"}}}`), nil
+	case "+chat-list":
+		return []byte(`{"ok":true,"data":{"chats":[{"chat_id":"oc_peer","name":"小林"},{"chat_id":"oc_bot","name":"小林","p2p_target_type":"bot"}]}}`), nil
+	case "+messages-send":
+		f.sent = append(f.sent, args)
+		return []byte(`{"ok":true,"data":{"message_id":"om_1"}}`), nil
+	default:
+		return nil, fmt.Errorf("unexpected call")
+	}
+}
+
+func TestApprovedPrivateText(t *testing.T) {
+	items := []sighting{{chat: P2PChat{ChatID: "oc_group"}}, {chat: P2PChat{ChatID: "oc_peer"}}}
+	if !reflect.DeepEqual(replyChats(items, map[string]bool{"oc_group": true}), map[int]string{2: "oc_peer"}) {
+		t.Fatal("group must not be a reply target")
+	}
+	f := &replyRunner{}
+	l := NewLark(f)
+	for _, pair := range [][2]string{{"ou_other", "oc_peer"}, {"ou_self", "oc_bot"}, {"ou_self", "oc_group"}} {
+		if l.SendPrivateText(context.Background(), pair[0], pair[1], "小林", "测试", "key") == nil {
+			t.Fatal("invalid target")
+		}
+	}
+	if err := l.SendPrivateText(context.Background(), "ou_self", "oc_peer", "小林", "你好", "key"); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(f.sent, [][]string{{"im", "+messages-send", "--as", "user", "--chat-id", "oc_peer", "--msg-type", "text", "--content", `{"text":"你好"}`, "--idempotency-key", "key"}}) {
+		t.Fatal("unexpected CLI invocation")
+	}
+}

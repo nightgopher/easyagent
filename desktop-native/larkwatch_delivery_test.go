@@ -46,7 +46,7 @@ func TestWatchDeliveryStartErrorIsSanitizedAndClears(t *testing.T) {
 	if _, _, detail := m.LarkWatchStatus(); detail != "看门狗启动失败，请检查本机配置。" {
 		t.Fatal("expected sanitized startup error")
 	}
-	m.ApplyLarkWatch(false, "")
+	m.ApplyLarkWatch(false, "", "")
 	if _, _, detail := m.LarkWatchStatus(); detail != "" {
 		t.Fatal("disabled watch retained startup error")
 	}
@@ -64,7 +64,7 @@ func TestManagedWatchDeliverySettingsAndRecovery(t *testing.T) {
 	}
 	stub := filepath.Join(m.dir, "stub-core")
 	if err := os.WriteFile(stub, []byte(`#!/bin/sh
-[ "$*" = 'watch serve' ] && [ "$EA_LARKWATCH_STATUS" = 1 ] && [ "$EA_LARKWATCH_LOCAL_CORE_ID" = "$EA_HOME" ] || exit 2
+[ "$*" = 'watch serve' ] && [ "$EA_LARKWATCH_INTERVAL" = 45s ] && [ "$EA_LARKWATCH_STATUS" = 1 ] && [ "$EA_LARKWATCH_LOCAL_CORE_ID" = "$EA_HOME" ] || exit 2
 printf 'watch.delivery=bridge_unavailable\n'
 printf 'watch.delivery=clear\nSECRET_STDERR\n%s\n' '`+observationLog+`' >&2
 while [ ! -f "$EA_HOME/recover" ]; do sleep 0.02; done
@@ -83,14 +83,14 @@ while [ ! -f "$EA_HOME/exit" ]; do sleep 0.02; done
 	if !tt.HasText("当前状态：未运行") {
 		t.Fatal("initial watch state not displayed")
 	}
-	m.ApplyLarkWatch(true, "")
+	m.ApplyLarkWatch(true, "", "45")
 	if m.watchCmd == nil {
 		t.Fatal("fixture watch not started")
 	}
 	t.Cleanup(func() {
 		_ = os.WriteFile(filepath.Join(coreHome, "recover"), nil, 0600)
 		_ = os.WriteFile(filepath.Join(coreHome, "exit"), nil, 0600)
-		m.ApplyLarkWatch(false, "")
+		m.ApplyLarkWatch(false, "", "")
 	})
 	await := func(check func() bool) {
 		t.Helper()
@@ -148,7 +148,7 @@ while [ ! -f "$EA_HOME/exit" ]; do sleep 0.02; done
 	if detail != "看门狗已退出，请检查本机配置。" {
 		t.Fatal("exit exposed raw stderr or a stale pending signal")
 	}
-	m.ApplyLarkWatch(false, "")
+	m.ApplyLarkWatch(false, "", "")
 	if _, _, detail := m.LarkWatchStatus(); detail != "" {
 		t.Fatal("stopped watch has stale detail")
 	}

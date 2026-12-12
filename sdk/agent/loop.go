@@ -16,6 +16,21 @@ import (
 	"github.com/nightgopher/easyagent/sdk/compaction"
 )
 
+type textOnlyKey struct{}
+
+// WithoutTools restricts a single run to model output, leaving the shared session unchanged.
+func WithoutTools(ctx context.Context) context.Context {
+	return context.WithValue(ctx, textOnlyKey{}, true)
+}
+
+func (a *Agent) requestForRun(ctx context.Context, history []ai.Message) ai.StreamRequest {
+	req := a.llmRequest(history)
+	if ctx.Value(textOnlyKey{}) == true {
+		req.Tools = nil
+	}
+	return req
+}
+
 // consumeStreamFunc 定义如何消费 LLM 事件流。
 // 不同的调用者（RunLoop vs PromptStream）提供不同的实现。
 type consumeStreamFunc func(stream *ai.EventStream) (ai.StreamAssistantMessage, error)
@@ -225,7 +240,7 @@ func processTurn(ctx context.Context, a *Agent, provider interface {
 	history = a.maybeCompact(ctx, history)
 
 	// 用完整历史调用 LLM
-	request := a.llmRequest(history)
+	request := a.requestForRun(ctx, history)
 	if err := a.validateRequestBudget(request); err != nil {
 		return turnResult{}, history, err
 	}
@@ -488,6 +503,9 @@ func executeToolCalls(ctx context.Context, a *Agent, calls []ai.ToolCall) ([]ai.
 		return nil, nil
 	}
 
+	if ctx.Value(textOnlyKey{}) == true {
+		return nil, errors.New("当前任务仅允许生成回复，不执行工具")
+	}
 	batches := partitionToolCalls(ctx, a, calls)
 	var allResults []ai.Message
 
@@ -944,7 +962,7 @@ func autoContinueMessage(
 			ai.AssistantMessage{Text: accumulatedText},
 			ai.NewTextUserMessage("请继续未完成的输出，直接从截断处继续输出。"),
 		)
-		contReq := a.llmRequest(contContext)
+		contReq := a.requestForRun(ctx, contContext)
 		if a.validateRequestBudget(contReq) != nil {
 			break
 		}

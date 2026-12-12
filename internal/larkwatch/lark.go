@@ -216,3 +216,31 @@ func (l *Lark) LatestMessages(ctx context.Context, chatID string, limit int) ([]
 	}
 	return msgs, nil
 }
+
+// SendPrivateText is used only after owner confirmation. Resolve the account
+// and recipient again because the CLI login may have changed since the scan.
+func (l *Lark) SendPrivateText(ctx context.Context, self, chatID, name, text, key string) error {
+	user, err := l.SelfOpenID(ctx)
+	if err != nil || user != self || key == "" || text == "" || name == "" {
+		return fmt.Errorf("无法确认飞书身份或草稿")
+	}
+	chats, err := l.P2PChats(ctx)
+	if err != nil {
+		return fmt.Errorf("无法确认私聊对象")
+	}
+	for _, chat := range chats {
+		if chat.ChatID != chatID || chat.IsBotChat || chat.Name != name {
+			continue
+		}
+		content, _ := json.Marshal(map[string]string{"text": text})
+		data, err := l.run(ctx, "im", "+messages-send", "--as", "user", "--chat-id", chatID, "--msg-type", "text", "--content", string(content), "--idempotency-key", key)
+		var result struct {
+			MessageID string `json:"message_id"`
+		}
+		if err != nil || json.Unmarshal(data, &result) != nil || result.MessageID == "" {
+			return fmt.Errorf("未确认发送结果")
+		}
+		return nil
+	}
+	return fmt.Errorf("私聊对象已变化")
+}

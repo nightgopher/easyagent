@@ -71,6 +71,8 @@ type Handler struct {
 	senderMu      sync.Mutex
 	approvalsMu   sync.Mutex
 	approvals     map[string]*toolApproval
+	watchReplies  map[string]*watchReply
+	watchCLI      watchMessenger
 	outbox        *notificationOutbox
 	outboxMu      sync.Mutex
 	outboxWake    chan struct{}
@@ -506,6 +508,9 @@ func (h *Handler) HandleCardAction(ctx context.Context, event *callback.CardActi
 		return cardToast("error", "未授权"), nil
 	}
 	value := event.Event.Action.Value
+	if stringValue(value["watch_reply"]) != "" {
+		return h.handleWatchReply(event), nil
+	}
 	if stringValue(value["approval_id"]) != "" {
 		return h.handleToolApproval(ctx, event), nil
 	}
