@@ -207,12 +207,7 @@ fun ChatScreen(
         }.asReversed()
     }
     val usagePercent = session.contextUsage?.percent?.takeIf { it >= 0 }
-    val subtitle = session.statusText() +
-        (usagePercent?.let { " · 上下文 $it%" } ?: "") + " · " + when (link) {
-        LinkStatus.CONNECTED -> "已连接"
-        LinkStatus.CONNECTING -> "连接中"
-        LinkStatus.DISCONNECTED -> "已断开，正在重连"
-    }
+    val subtitle = chatSubtitle(link, session.statusText(), usagePercent)
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -700,4 +695,9 @@ private fun truncate(text: String, limit: Int = 6000): String =
 /** Asks for the notification permission at most once per process. */
 private object NotificationPrompt {
     var asked = false
+}
+
+internal fun chatSubtitle(link: LinkStatus, status: String, usagePercent: Int?): String {
+    if (link != LinkStatus.CONNECTED) return linkLabel(link)
+    return status + (usagePercent?.let { " · 上下文 $it%" } ?: "") + " · " + linkLabel(link)
 }

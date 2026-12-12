@@ -361,5 +361,5 @@ private fun RenameDialog(initial: String, onDismiss: () -> Unit, onConfirm: (Str
 internal fun linkLabel(link: LinkStatus): String = when (link) {
     LinkStatus.CONNECTED -> "已连接"
     LinkStatus.CONNECTING -> "连接中"
-    LinkStatus.DISCONNECTED -> "已断开，正在重连"
+    LinkStatus.DISCONNECTED -> "正在重连"
 }

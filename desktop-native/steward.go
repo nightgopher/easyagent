@@ -38,6 +38,9 @@ func (a *preview) openSteward() {
 			a.Live.Error = "无法打开管家会话"
 			return
 		}
+		if v := object(v)["policy"]; v != nil {
+			a.Live.Data["steward-policy"] = v
+		}
 		a.Search = ""
 		delete(a.Live.Data, "steward-attention")
 		delete(a.Live.ResourceErrors, "steward-attention")
@@ -48,8 +51,14 @@ func (a *preview) openSteward() {
 
 func stewardAttentionLabel(item nativeWorkItem) string {
 	switch item.Attention {
-	case "approval":
+	case "approval", "confirmation":
 		return "待审批"
+	case "interrupted":
+		return "执行中断"
+	case "cancelled":
+		return "已取消"
+	case "session_missing":
+		return "会话已移除"
 	case "failed":
 		return "执行失败"
 	case "waiting_answer":
@@ -137,7 +146,7 @@ func (a *preview) openAgentConversation(definition nativeBusinessAgent) {
 		return
 	}
 	if definition.Disabled {
-		a.Live.Error = "该 Agent 已停用，请在业务 Agent 设置中启用。"
+		a.Live.Error = "该 Agent 已停用，请在专家 设置中启用。"
 		return
 	}
 	origin := a.current()

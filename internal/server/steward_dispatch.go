@@ -68,6 +68,19 @@ func (s *Server) createSessionRecord(ctx context.Context, application, agentID, 
 // agent) and optionally deliver its first prompt through the session queue,
 // where it starts a run as soon as the session is free.
 func (s *Server) dispatchStewardSession(ctx context.Context, req stewardtools.DispatchRequest) (string, bool, error) {
+	if run, ok := ctx.Value(runContextKey{}).(*sessionRun); ok {
+		if run.policy.Mode == "direct" {
+			return "", false, fmt.Errorf("管家已设置为直接处理，禁止委派")
+		}
+		if run.policy.Single {
+			s.runs.mu.Lock()
+			sent := len(run.delegated) > 0
+			s.runs.mu.Unlock()
+			if sent {
+				return "", false, fmt.Errorf("已关闭并行委派，本轮只能派发一个任务")
+			}
+		}
+	}
 	application := req.Application
 	if application == "" {
 		application = "coding"
@@ -82,6 +95,12 @@ func (s *Server) dispatchStewardSession(ctx context.Context, req stewardtools.Di
 	if err != nil {
 		return "", false, err
 	}
+	if req.ParentSessionID != "" {
+		if err := s.app.SessionManager().SaveParentSession(sessionID, req.ParentSessionID); err != nil {
+			_ = s.app.SessionStore().Delete(sessionID)
+			return "", false, fmt.Errorf("cannot link task to steward session: %w", err)
+		}
+	}
 	queued := false
 	if prompt := strings.TrimSpace(req.Prompt); prompt != "" {
 		buf := make([]byte, 8)
@@ -89,6 +108,13 @@ func (s *Server) dispatchStewardSession(ctx context.Context, req stewardtools.Di
 		mutation := queueMutation{Action: "add", ID: "steward-" + hex.EncodeToString(buf), Prompt: prompt}
 		if _, qErr := s.changeQueue(sessionID, mutation); qErr == nil {
 			queued = true
+			if req.ParentSessionID != "" {
+				s.runs.mu.Lock()
+				if parent := s.runs.sessions[req.ParentSessionID]; parent != nil && parent.run != nil && runActive(parent.run) {
+					parent.run.delegated = append(parent.run.delegated, delegatedTask{sessionID, queueRequestID(sessionID, mutation.ID), req.Title})
+				}
+				s.runs.mu.Unlock()
+			}
 		}
 	}
 	if req.Title != "" {
@@ -129,6 +155,9 @@ func (s *Server) dispatchStewardSession(ctx context.Context, req stewardtools.Di
 // sendStewardSession implements stewardtools.Sender: enqueue a follow-up prompt
 // into an existing non-archived, non-steward task session on this host.
 func (s *Server) sendStewardSession(ctx context.Context, sessionID, prompt string) (bool, error) {
+	if run, ok := ctx.Value(runContextKey{}).(*sessionRun); ok && run.policy.Mode == "direct" {
+		return false, fmt.Errorf("管家已设置为直接处理，禁止追发")
+	}
 	sessionID = strings.TrimSpace(sessionID)
 	prompt = strings.TrimSpace(prompt)
 	if sessionID == "" || strings.ContainsAny(sessionID, `/\`) {

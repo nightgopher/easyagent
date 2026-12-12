@@ -46,12 +46,15 @@ func (a *preview) businessBadge(text string) {
 	ui.Text(live(func() string { return a.tr(text) })).Style(style.FontSize(10), style.Padding(2, 6), style.Radius(4), style.Background(style.Palette.SurfaceHover), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 }
 func (a *preview) businessFooter(label string, valid func() bool, save func()) {
+	a.editorFooter(label, valid, save, a.cancelBusinessEditor)
+}
+func (a *preview) editorFooter(label string, valid func() bool, save, cancel func()) {
 	ui.Row().Style(style.Wrap(true), style.Gap(8), style.Padding(14, 0, 0, 0)).Children(func() {
 		a.primary(label).Disabled(live(func() bool { return !valid() || !a.Live.Connected || a.Live.Loading["business-save"] })).OnClick(tap(save))
-		a.action("取消").Disabled(live(func() bool { return a.Live.Loading["business-save"] })).OnClick(tap(a.cancelBusinessEditor))
+		a.action("取消").Disabled(live(func() bool { return a.Live.Loading["business-save"] })).OnClick(tap(cancel))
 	})
 	ui.Show(live(func() bool { return a.Live.ResourceErrors["business-save"] != "" }), func() {
-		ui.Text(live(func() string { return a.Live.ResourceErrors["business-save"] })).Style(style.FontSize(12), style.TextColor(style.Palette.Danger)).Role(ui.RoleStatus)
+		a.failureDetails("business-save", func() string { return a.Live.ResourceErrors["business-save"] })
 		a.note("输入已保留。若版本冲突，请取消编辑并刷新后重新修改。")
 	})
 }
@@ -62,7 +65,7 @@ func (a *preview) businessSettings() {
 			ui.Show(live(func() bool { return !(a.Settings.Teams.Editor) }), func() {
 				ui.Row().Style(style.Gap(4)).Children(func() {
 					ui.For(indexedItems(func() []businessChoice {
-						return []businessChoice{{"mine", "我的 Agent"}, {"teams", "专家团"}, {"market", "专家市场"}}
+						return []businessChoice{{"mine", "我的专家"}, {"teams", "专家团"}, {"market", "专家市场"}}
 					}), func(entry indexed[businessChoice]) int { return entry.Index }, func(entry indexed[businessChoice]) {
 						_, tab := entry.Index, entry.Item
 
@@ -88,7 +91,7 @@ func (a *preview) businessSettings() {
 				})
 				ui.Show(live(func() bool { return !(s.ExpertTab == "market") }), func() {
 					ui.Show(live(func() bool { return !(s.ExpertTab == "teams") }), func() {
-						a.heading("业务 Agent")
+						a.heading("专家")
 						a.businessAgentList()
 					}, func() {
 
@@ -117,7 +120,7 @@ func (a *preview) businessSettings() {
 		})
 	}, func() {
 
-		a.note("连接运行主机后，可创建拥有独立说明、工具与记忆的 Agent。")
+		a.note("连接运行主机后，可创建拥有独立说明、工具与记忆的专家。")
 		return
 
 	})
@@ -126,8 +129,8 @@ func (a *preview) businessSettings() {
 func (a *preview) businessAgentList() {
 	s := &a.Settings.Business
 	ui.Row().Style(style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
-		textInput(&s.AgentQuery).Placeholder("搜索名称或角色说明…").Label("搜索业务 Agent").Style(style.Grow(1), style.Basis(180), style.MinWidth(0))
-		a.primary("创建 Agent").Disabled(live(func() bool { return !a.Live.Connected })).OnClick(tap(func() { a.editBusinessAgent(nativeBusinessAgent{}) }))
+		textInput(&s.AgentQuery).Placeholder("搜索名称或角色说明…").Label("搜索专家").Style(style.Grow(1), style.Basis(180), style.MinWidth(0))
+		a.primary("创建专家").Disabled(live(func() bool { return !a.Live.Connected })).OnClick(tap(func() { a.editBusinessAgent(nativeBusinessAgent{}) }))
 		a.action("刷新").Disabled(live(func() bool { return a.Live.Loading["business-agents"] })).OnClick(tap(a.refreshBusiness))
 	})
 	a.renderResourceFeedback("business-agents", a.refreshBusiness)
@@ -163,7 +166,7 @@ func (a *preview) businessAgentList() {
 				return summary
 			})
 			// TODO(mygo 1.0): .Background(style.Palette.Surface.Alpha(.88)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Column().Key(v.ID).Label(live(func() string { return "业务 Agent：" + v.Name })).Style(style.Padding(14, 16), style.Gap(8), style.Margin(4, 0), style.Radius(10), style.Background(style.Palette.Surface.Alpha(.88)), style.BorderWidth(1), style.BorderColor(borderColor)).Children(func() {
+			ui.Column().Key(v.ID).Label(live(func() string { return "专家：" + v.Name })).Style(style.Padding(14, 16), style.Gap(8), style.Margin(4, 0), style.Radius(10), style.Background(style.Palette.Surface.Alpha(.88)), style.BorderWidth(1), style.BorderColor(borderColor)).Children(func() {
 				ui.Row().Style(style.Wrap(true), style.Gap(10), style.Align(style.Center)).Children(func() {
 					a.expertIconTile(iconName)
 					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
@@ -180,7 +183,7 @@ func (a *preview) businessAgentList() {
 						})
 					})
 					a.action("记忆").Label(live(func() string { return "查看记忆：" + v.Name })).OnClick(tap(func() { a.editBusinessAgentMemory(v) }))
-					a.action("编辑").Label(live(func() string { return "编辑 Agent：" + v.Name })).OnClick(tap(func() { a.editBusinessAgent(v) }))
+					a.action("编辑").Label(live(func() string { return "编辑专家：" + v.Name })).OnClick(tap(func() { a.editBusinessAgent(v) }))
 					if isSteward.Peek() {
 						// 管家会话唯一且受管：从这里进入与侧栏等价。
 						a.primary("打开管家会话").Label("打开管家会话").Disabled(live(func() bool { return v.Disabled || !a.Live.Connected || a.Live.Loading["steward"] })).OnClick(tap(a.openSteward))
@@ -216,12 +219,14 @@ func (a *preview) businessAgentList() {
 		ui.Show(live(func() bool { return len(filtered.Get()) == 0 }), func() {
 			ui.Show(live(func() bool { return len(agents.Get()) == 0 }), func() {
 
-				a.heading("为长期工作创建一个 Agent")
+				a.heading("创建你的第一位专家")
+				a.action("浏览专家市场").Style(style.AlignSelf(style.Start)).OnClick(tap(func() { s.ExpertTab = "market"; s.ExpertDetail, s.ExpertHint = "", ""; a.loadExpertMarket() }))
 				a.note("写下它的职责，选择可使用的工具和知识来源。每次会话继续使用同一个角色与记忆空间。")
 
 			}, func() {
 
-				a.note("没有匹配的 Agent。")
+				a.note("没有匹配的专家。")
+				a.action("清空搜索").Style(style.AlignSelf(style.Start)).OnClick(tap(func() { s.AgentQuery = "" }))
 
 			})
 		})
@@ -235,11 +240,11 @@ func (a *preview) businessAgentEditor() {
 	s := &a.Settings.Business
 	v := &s.Agent
 	title := derived(func() string {
-		title := "创建 Agent"
+		title := "创建专家"
 		if v.ID != "" {
-			title = "编辑 Agent"
+			title = "编辑专家"
 			if name := strings.TrimSpace(v.Name); name != "" {
-				title = "编辑 Agent · " + name
+				title = "编辑专家 · " + name
 			}
 		}
 		return title
@@ -263,7 +268,7 @@ func (a *preview) businessAgentEditor() {
 
 	})
 	ui.Show(live(func() bool { return !(v.ID != "" && s.AgentEditorTab == "memory") }), func() {
-		a.input("Agent 名称", &v.Name, "例如：客户反馈助手", false)
+		a.input("专家名称", &v.Name, "例如：客户反馈助手", false)
 		a.multiline("角色说明", &v.Instructions, 4, 10)
 		a.note("说明它的职责、处理方式和边界。它会使用自己的记忆与知识授权。")
 		ui.Row().Style(style.Wrap(true), style.Gap(12)).Children(func() {
@@ -272,7 +277,7 @@ func (a *preview) businessAgentEditor() {
 		})
 		a.note("路径属于当前运行主机。修改工作目录后，需要重新开始会话。")
 		checkbox(&v.MemoryEnabled, a.tr("启用独立记忆"))
-		checkbox(&v.Disabled, a.tr("停用此 Agent"))
+		checkbox(&v.Disabled, a.tr("停用此专家"))
 		a.heading("知识来源")
 		a.renderResourceFeedback("knowledge-sources", a.refreshBusiness)
 		ui.Show(live(func() bool { return !(a.resourceFeedback("knowledge-sources", a.refreshBusiness)) }), func() {
@@ -391,7 +396,7 @@ func (a *preview) businessAgentEditor() {
 				a.note("绑定技能会加载摘要，并按需读取正文；技能不会扩大工具权限。")
 
 			})
-			a.businessFooter("保存 Agent", func() bool { return strings.TrimSpace(v.Name) != "" && strings.TrimSpace(v.Instructions) != "" }, a.saveBusinessAgent)
+			a.businessFooter("保存专家", func() bool { return strings.TrimSpace(v.Name) != "" && strings.TrimSpace(v.Instructions) != "" }, a.saveBusinessAgent)
 		}, func() {
 
 			return
@@ -403,7 +408,7 @@ func (a *preview) businessAgentEditor() {
 		ui.Show(live(func() bool { return !s.MemoryEditor && !s.Publishing }), func() {
 
 			ui.Row().Style(style.Padding(12, 0, 0, 0)).Children(func() {
-				a.action("返回 Agent 列表").OnClick(tap(func() { a.businessNavigate(func() { s.closeEditors() }) }))
+				a.action("返回专家列表").OnClick(tap(func() { a.businessNavigate(func() { s.closeEditors() }) }))
 			})
 
 		})
@@ -652,8 +657,8 @@ func (a *preview) renderAgentMemoryPanel(showAgentPicker bool) {
 					})
 				}, func() {
 
-					a.note("先创建一个业务 Agent，再为它保存记忆。")
-					a.action("管理业务 Agent").Style(style.AlignSelf(style.Start)).OnClick(tap(func() { a.openSettings("agents") }))
+					a.note("先创建一个专家，再为它保存记忆。")
+					a.action("管理专家").Style(style.AlignSelf(style.Start)).OnClick(tap(func() { a.openSettings("agents") }))
 					return
 
 				})
@@ -830,7 +835,7 @@ func businessTimestamp(raw string) string {
 func (a *preview) embeddingSettings() {
 	s := &a.Settings.Business
 	a.settingsCard("embedding-settings-card", func() {
-		a.heading("向量模型")
+		a.settingsTitle("向量模型")
 		a.note("启用后，Agent 检索知识时会将已授权的知识内容和查询发送到所配置的服务。请先确认服务商和可能产生的费用。每个知识来源最多 500 个文档、4 MB 和 400 万个向量数值；超限来源自动回退为关键词检索；首次检索需要建立索引。")
 		ui.Show(live(func() bool { return !s.EmbeddingLoaded }), func() {
 			ui.Show(live(func() bool { return a.Live.ResourceErrors["embedding-load"] != "" }), func() {

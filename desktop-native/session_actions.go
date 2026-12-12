@@ -108,7 +108,7 @@ func (a *preview) forkNativeSessionTo(s *session, application *string) {
 	a.operation("fork/"+s.RemoteID, "POST", sessionPath(s.RemoteID)+"/fork", body, func(v any) { a.refreshLiveSessions(str(object(v)["id"])) })
 }
 func (a *preview) sessionOptions(s *session, close func()) {
-	menuOption("activity", "加入任务跟进", false).Disabled(live(func() bool { return s.RemoteID == "" || !a.Live.Connected || a.Live.Loading["work-save"] })).OnClick(tap(func() { close(); a.trackSession(s) }))
+	menuOption("activity", "加入任务中心", false).Disabled(live(func() bool { return s.RemoteID == "" || !a.Live.Connected || a.Live.Loading["work-save"] })).OnClick(tap(func() { close(); a.trackSession(s) }))
 	busy := live(func() bool { return s.Running || s.Pending || s.Sending })
 	pin := live(func() string {
 		if s.Pinned {

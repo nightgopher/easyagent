@@ -46,6 +46,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.hwj.easyagent.mobile.backend.ApiClient
 import com.hwj.easyagent.mobile.backend.ApiException
+import com.hwj.easyagent.mobile.backend.DirectPair
 import com.hwj.easyagent.mobile.backend.HostConfig
 import com.hwj.easyagent.mobile.backend.RelayPairCode
 import com.journeyapps.barcodescanner.ScanContract
@@ -140,7 +141,10 @@ fun ConnectionScreen(
             try {
                 // Keep a successful claim in memory if local secure storage fails;
                 // the one-use code must not be submitted again to retry saving.
-                val host = paired ?: claim(RelayPairCode.parse(raw)).also { paired = it }
+                val code = raw.trim()
+                val host = paired ?: (if (code.startsWith("EA1|")) {
+                    DirectPair.parse(code).claim()
+                } else claim(RelayPairCode.parse(code))).also { paired = it }
                 onSave(host)
                 pairCode = ""
             } catch (e: kotlinx.coroutines.CancellationException) { throw e
@@ -159,7 +163,7 @@ fun ConnectionScreen(
             if (it != pairCode) paired = null
             pairCode = it
             scanned = true
-            pair(it)
+            if (!it.startsWith("EA1|")) pair(it)
         }
     }
 
@@ -198,7 +202,11 @@ fun ConnectionScreen(
                 }
             }
             if (pairing) {
-                Text("在电脑的设置 → 手机远程访问中开启并生成二维码（默认中继当前为灰度开放，需管理员提供接入码；无接入码时可点上方「填写主机地址」在同局域网直连）。配对码 5 分钟内有效。")
+                Text("在电脑的「设置 → 手机远程访问」中生成二维码。配对码 5 分钟内有效，只能使用一次。")
+                val direct = pairCode.trim().startsWith("EA1|")
+                if (direct) {
+                    Text("同一网络直连使用明文 HTTP。请确认二维码来自自己的电脑，并且当前网络可信。")
+                }
                 if (scanned) {
                     Text("已扫描配对码", style = MaterialTheme.typography.titleSmall)
                     TextButton(onClick = { scanned = false; pairCode = ""; result = null }, enabled = !testing && paired == null) {
@@ -208,7 +216,7 @@ fun ConnectionScreen(
                     OutlinedTextField(value = pairCode, onValueChange = { pairCode = it; paired = null }, label = { Text("配对码") }, visualTransformation = PasswordVisualTransformation(), maxLines = 3, enabled = !testing && paired == null, modifier = Modifier.fillMaxWidth())
                 }
                 Button(onClick = { pair(pairCode) }, enabled = !testing && pairCode.isNotBlank()) {
-                    if (testing) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp) else Text(if (paired != null) "重试保存" else if (scanned) "重试配对" else "配对并连接")
+                    if (testing) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp) else Text(if (paired != null) "重试保存" else if (direct) "确认直连" else if (scanned) "重试配对" else "配对并连接")
                 }
                 result?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             } else {

@@ -56,32 +56,32 @@ func TestEmbeddingSettingsRespondToLoadingAndKey(t *testing.T) {
 func TestBusinessAgentSearchReactive(t *testing.T) {
 	a := businessFixture(t)
 	tester := ui.NewTester(a.businessAgentList, 1000, 800)
-	if err := tester.Focus("搜索业务 Agent"); err != nil {
+	if err := tester.Focus("搜索专家"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Type("复盘")
 	tester.Frame()
-	if _, ok := tester.Find("业务 Agent：运营复盘助手"); !ok {
+	if _, ok := tester.Find("专家：运营复盘助手"); !ok {
 		t.Fatalf("matching agent missing: %v", tester.Texts())
 	}
-	if _, ok := tester.Find("业务 Agent：客户反馈助手"); ok {
+	if _, ok := tester.Find("专家：客户反馈助手"); ok {
 		t.Fatal("nonmatching agent remains visible")
 	}
 	tester.Type("不存在")
 	tester.Frame()
-	if _, ok := tester.Find("没有匹配的 Agent。"); !ok {
+	if _, ok := tester.Find("没有匹配的专家。"); !ok {
 		t.Fatalf("empty search message missing: %v", tester.Texts())
 	}
 	a.Settings.Business.AgentQuery = ""
 	touch()
 	tester.Frame()
-	if _, ok := tester.Find("业务 Agent：客户反馈助手"); !ok {
+	if _, ok := tester.Find("专家：客户反馈助手"); !ok {
 		t.Fatal("agent missing after clearing search")
 	}
 	a.Live.Data["business-agents"] = map[string]any{"agents": []any{}}
 	touch()
 	tester.Frame()
-	if _, ok := tester.Find("为长期工作创建一个 Agent"); !ok {
+	if _, ok := tester.Find("创建你的第一位专家"); !ok {
 		t.Fatalf("empty list message missing: %v", tester.Texts())
 	}
 }

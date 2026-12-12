@@ -65,8 +65,14 @@ func (a *preview) note(text any) {
 		a.text(text).Style(style.FontSize(12), style.LineHeight(1.6), style.TextColor(style.Palette.TextMuted))
 	})
 }
+
+// Rows and cards provide their own spacing. Only standalone sections
+// need additional space above the title.
+func (a *preview) settingsTitle(text any) ui.Element {
+	return a.text(text).Style(style.FontSize(14), style.FontWeight(600))
+}
 func (a *preview) heading(text any) ui.Element {
-	return a.text(text).Style(style.FontSize(14), style.FontWeight(600), style.Margin(12, 0, 2, 0))
+	return a.settingsTitle(text).Style(style.Margin(12, 0, 2, 0))
 }
 func (a *preview) input(label string, value *string, placeholder any, secret bool) ui.Element {
 	var e ui.Element
@@ -137,7 +143,7 @@ func (a *preview) selectControlWithText(label string, value *string, choices []s
 // preferenceRow is a setting under label, explained by detail, with its
 // control to the right; label and detail may be functions of state.
 func (a *preview) preferenceRow(label, detail any, control func()) ui.Element {
-	return ui.Row().Label(live(func() string { return "设置项：" + textOf(label) })).Style(style.Gap(12), style.Wrap(true), style.Align(style.Center), style.Padding(14, 0), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+	return ui.Row().Label(live(func() string { return "设置项：" + textOf(label) })).Style(style.Gap(12), style.Wrap(true), style.Align(style.Center), style.Padding(10, 0), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 		ui.Column().Style(style.Basis(220), style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() { a.text(label).Style(style.FontSize(13), style.FontWeight(500)); a.note(detail) })
 		control()
 	})
@@ -251,7 +257,10 @@ func (e settingsNavEntry) key() string {
 // the order of settingsPages; nothing matches when it returns nothing.
 func settingsNav(search string) []settingsNavEntry {
 	var entries []settingsNavEntry
-	for group, title := range []string{"基础设置", "连接与能力", "业务能力"} {
+	for group, title := range []string{"基础设置", "AI 与知识", "连接与集成", "权限与自动化", "工作区"} {
+		if group == workspaceSearchGroup && strings.TrimSpace(search) == "" {
+			continue
+		}
 		shown := 0
 		for _, p := range settingsPages {
 			if p.Group != group || !settingsPageMatches(p, search) {
@@ -269,7 +278,13 @@ func settingsNav(search string) []settingsNavEntry {
 
 func (a *preview) settingsView() {
 	s := &a.Settings
-	size := ui.Current().Size()
+	c := ui.Current()
+	size := c.Size()
+	ui.Watch(live(func() uint64 { return s.NoticeVersion }), func(next, prev uint64) {
+		if next != prev && s.Notice != "" && s.Error == "" && len([]rune(s.Notice)) <= 35 {
+			c.Toast(s.Notice)
+		}
+	})
 	page := derived(func() settingsPage {
 		p := s.page()
 		if phoneClient && p.ID == "connections" {
@@ -278,33 +293,33 @@ func (a *preview) settingsView() {
 		}
 		return p
 	})
+	compactNav := live(func() bool { return size.Get().Height < 740 })
 	nav := derived(func() []settingsNavEntry { return settingsNav(s.Search) })
 	ui.Show(live(func() bool { return !(phoneClient && a.MobileSettingsMenu) }), func() {
 		ui.Row().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
 			if !phoneClient {
-				ui.Column().Style(style.Width(240), style.Gap(8), style.Background(style.Palette.Surface), style.BorderColor(style.Palette.Border), style.Padding(16, 12, 14, 12), style.BorderWidth(0, 1, 0, 0)).Children(func() {
-					flatButton("arrow-left", live(func() string { return a.tr("返回工作区") })).Style(style.NoShrink(true), style.Justify(style.Start), style.Padding(6, 10), style.Height(32), style.TextColor(style.Palette.Text)).OnClick(tap(a.closeSettings))
-					textInput(&s.Search).Placeholder(live(func() string { return a.tr("搜索设置…") })).Style(style.NoShrink(true), style.FontSize(12), style.Padding(7, 9), style.Background(searchSurface()), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Label(live(func() string { return a.tr("搜索设置") }))
-					ui.ScrollView().Style(style.Grow(1), style.MinHeight(0), style.Padding(4, 0, 14, 0)).Children(func() {
-						ui.For(nav, settingsNavEntry.key, func(entry settingsNavEntry) {
-							if entry.Page.ID == "" {
-								a.text(entry.Title).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.Padding(8, 8, 6, 8))
-								return
-							}
-							p := entry.Page
-							ui.ButtonBase().Key(p.ID).Label(live(func() string { return a.tr(p.Label) })).Style(style.Height(34), style.Justify(style.Start), style.Gap(9), style.Padding(6, 10), style.Radius(6), style.TextColor(style.Palette.TextMuted), style.FontSize(13), style.When(live(func() bool { return s.Tab == p.ID }), style.Background(style.Palette.Accent.Alpha(.12)), style.TextColor(style.Palette.Accent)), style.When(live(func() bool { return s.Tab != p.ID }), style.Hover(style.Background(style.Palette.SurfaceHover), style.TextColor(style.Palette.Text)))).Checked(live(func() bool { return s.Tab == p.ID })).OnClick(tap(func() { a.openSettings(p.ID) })).Children(func() {
-								icon(p.Icon)
-								a.text(p.Label).Style(style.SingleLine(true))
+				ui.Show(live(func() bool { return !s.CapabilityHub }), func() {
+					ui.Column().Style(style.Width(240), style.Gap(8), style.Background(style.Palette.Surface), style.BorderColor(style.Palette.Border), style.Padding(16, 12, 14, 12), style.BorderWidth(0, 1, 0, 0)).Children(func() {
+						flatButton("arrow-left", live(func() string { return a.tr("返回工作区") })).Style(style.NoShrink(true), style.Justify(style.Start), style.Padding(6, 10), style.Height(32), style.TextColor(style.Palette.Text)).OnClick(tap(a.closeSettings))
+						textInput(&s.Search).Placeholder(live(func() string { return a.tr("搜索设置…") })).Style(style.NoShrink(true), style.FontSize(12), style.Padding(7, 9), style.Background(searchSurface()), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Label(live(func() string { return a.tr("搜索设置") }))
+						ui.ScrollView().Style(style.Grow(1), style.MinHeight(0), style.Padding(4, 0, 14, 0)).Children(func() {
+							ui.For(nav, settingsNavEntry.key, func(entry settingsNavEntry) {
+								if entry.Page.ID == "" {
+									a.text(entry.Title).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted.Alpha(.86)), style.Padding(14, 10, 4, 10))
+									return
+								}
+								p := entry.Page
+								selected := live(func() bool { return s.Tab == p.ID || (capabilityPage(s.Tab) == "connectors" && p.ID == "connectors") })
+								ui.ButtonBase().Key(p.ID).Label(live(func() string { return a.tr(p.Label) })).Style(style.Height(36), style.When(compactNav, style.Height(32)),
+									style.Justify(style.Start), style.Gap(9), style.Padding(6, 10), style.Radius(6),
+									style.TextColor(style.Palette.TextMuted), style.FontSize(14), style.When(selected, style.Background(style.Palette.Accent.Alpha(.12)), style.TextColor(style.Palette.Accent)), style.When(live(func() bool { return !selected() }), style.Hover(style.Background(style.Palette.SurfaceHover), style.TextColor(style.Palette.Text)))).Checked(selected).OnClick(tap(func() { a.openSettings(settingsNavTarget(p.ID, s.Search)) })).Children(func() {
+									icon(p.Icon)
+									a.text(p.Label).Style(style.SingleLine(true))
+								})
 							})
+							ui.Show(live(func() bool { return len(nav.Get()) == 0 }), func() { a.note("没有匹配的设置分区。") })
 						})
-						ui.Show(live(func() bool { return len(nav.Get()) == 0 }), func() { a.note("没有匹配的设置分区。") })
-					})
-					ui.Row().Style(style.Gap(8), style.Padding(10)).Children(func() {
-						ui.Text("ea·").Style(style.FontSize(20), style.FontWeight(600), style.TextColor(style.Palette.Accent))
-						ui.Column().Style(style.Gap(2)).Children(func() {
-							ui.Text("EasyAgent").Style(style.FontSize(12))
-							a.text("Go 原生 · "+nativeAppVersion()).Style(style.FontSize(10), style.TextColor(style.Palette.TextMuted))
-						})
+
 					})
 				})
 			}
@@ -315,103 +330,143 @@ func (a *preview) settingsView() {
 			// A page is made anew as the tab changes, as one keyed by the tab
 			// was, from the top; its heading takes the focus.
 			remountOn(live(func() string { return s.Tab }), func() {
-				ui.ScrollView().Key(s.Tab).Style(style.Grow(1), style.MinWidth(0), style.Padding(24, padding, 40, padding)).Children(func() {
-					if phoneClient {
-						flatButton("arrow-left", "设置目录").OnClick(tap(func() { a.MobileSettingsMenu = true }))
-					}
-					ui.Column().Style(style.Width(style.Fill), style.MaxWidth(live(func() float64 {
-						if phoneClient && size.Get().Width > size.Get().Height {
-							return 560
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0)).Children(func() {
+					ui.Show(live(func() bool { return s.CapabilityHub }), a.capabilityNavigation)
+					ui.ScrollView().Key(s.Tab).Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0), style.Padding(24, padding, 40, padding)).Children(func() {
+
+						if phoneClient {
+							if s.Tab == "feishu" {
+								flatButton("arrow-left", "返回连接器").OnClick(tap(func() { a.openSettings("connectors") }))
+							}
+							flatButton("arrow-left", "设置目录").OnClick(tap(func() { a.MobileSettingsMenu = true }))
 						}
-						return 780
-					})), style.MinWidth(0), style.Margin(0, style.AutoMargin), style.Gap(12)).Children(func() {
-						ui.Column().Style(style.Gap(6), style.Margin(0, 0, 12, 0)).Children(func() {
-							ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
-								autoFocus(a.text(live(func() string { return page.Get().Label })).Ref(&s.Heading).Focusable().Role(ui.RoleHeading)).Style(style.FontSize(22), style.FontWeight(600))
-								if page.Peek().Effect != "" {
-									ui.Text(live(func() string { return page.Get().Effect })).Style(style.FontSize(10), style.Padding(2, 7), style.Radius(8), style.Background(style.Palette.Accent.Alpha(.1)), style.TextColor(style.Palette.Accent)).Label("生效时机")
-								}
-								ui.Spacer()
-								ui.Show(live(func() bool { return a.canResetPageDefaults(page.Get().ID) }), func() {
-									a.action("恢复默认").OnClick(tap(func() { a.resetPageDefaults(page.Get().ID) }))
-								})
-							})
-							a.note(live(func() string { return page.Get().Description }))
-							switch page.Peek().ID {
-							case "agents", "teams", "memory-knowledge", "models", "permissions", "connections", "mcp", "feishu", "capabilities", "hooks", "workflows":
-								// The page configures the host it names.
-								ui.Row().Style(style.Gap(8), style.Padding(6, 0), style.TextColor(style.Palette.TextMuted)).Children(func() {
-									ui.Show(live(func() bool { return s.host().Local }), func() { icon("laptop") }, func() { icon("globe") })
-									ui.Text(live(func() string { return s.host().Name })).Style(style.FontSize(12))
-									ui.Show(live(func() bool { return a.Live == nil }), func() {
-										a.text("演示环境").Style(style.FontSize(12))
-									}, func() {
-										ui.Text(live(func() string { return a.connectionLabel() })).Style(style.FontSize(12))
+						ui.Column().Style(style.Width(style.Fill), style.MaxWidth(live(func() float64 {
+							if phoneClient && size.Get().Width > size.Get().Height {
+								return 560
+							}
+							return 780
+						})), style.MinWidth(0), style.Margin(0, style.AutoMargin), style.Gap(12)).Children(func() {
+							ui.Column().Style(style.Gap(6), style.Margin(0, 0, 12, 0)).Children(func() {
+								ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
+									if s.Tab == "feishu" && !phoneClient {
+										flatButton("arrow-left", "返回连接器").OnClick(tap(func() { a.openSettings("connectors") }))
+									}
+									autoFocus(a.text(live(func() string { return page.Get().Label })).Ref(&s.Heading).Focusable().Role(ui.RoleHeading)).Style(style.FontSize(22), style.FontWeight(600))
+									if page.Peek().Effect != "" {
+										ui.Text(live(func() string { return page.Get().Effect })).Style(style.FontSize(10), style.Padding(2, 7), style.Radius(8), style.Background(style.Palette.Accent.Alpha(.1)), style.TextColor(style.Palette.Accent)).Label("生效时机")
+									}
+									ui.Spacer()
+									if a.Live != nil {
+										ui.Show(live(func() bool { return a.settingProgress() != "" }), func() { ui.Spinner(); a.note(live(a.settingProgress)) })
+										switch s.Tab {
+										case "usage", "experiments", "remote-access", "workflows", "feishu", "skillMarket":
+											a.action("刷新").OnClick(tap(a.loadSettingsPage))
+										}
+									}
+									if (s.Tab == "steward" || s.Tab == "connectors") && a.Live != nil {
+										a.note(live(func() string {
+											if a.Live.Loading["policy-write"] {
+												return "正在保存…"
+											}
+											return s.Notice
+										}))
+									}
+									ui.Show(live(func() bool { return a.canResetPageDefaults(page.Get().ID) }), func() {
+										a.action("恢复默认").OnClick(tap(func() { a.resetPageDefaults(page.Get().ID) }))
 									})
 								})
+								a.note(live(func() string { return page.Get().Description }))
+								switch page.Peek().ID {
+								case "steward", "agents", "teams", "memory-knowledge", "models", "permissions", "connections", "mcp", "connectors", "feishu", "capabilities", "hooks", "workflows":
+									// The page configures the host it names.
+									ui.Row().Style(style.Align(style.Center), style.Gap(8), style.Padding(6, 0), style.TextColor(style.Palette.TextMuted)).Children(func() {
+										ui.Show(live(func() bool { return s.host().Local }), func() { icon("laptop") }, func() { icon("globe") })
+										ui.Text(live(func() string { return s.host().Name })).Style(style.FontSize(12))
+										ui.Show(live(func() bool { return a.Live == nil }), func() {
+											a.text("演示环境").Style(style.FontSize(12))
+										}, func() {
+											ui.Text(live(func() string { return a.connectionLabel() })).Style(style.FontSize(12))
+										})
+									})
+								}
+								ui.Show(live(func() bool { return a.Live == nil }), func() {
+									a.text("语言与外观保存在此设备；连接与能力设置仅为演示。").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+								}, func() {
+									switch id := page.Peek().ID; {
+									case id == "steward" || id == "shortcuts" || id == "feishu" || id == "usage":
+									case id == "general" || id == "appearance":
+										a.note("语言与外观保存在此设备，修改后立即保存。")
+									case id == "models" && !phoneClient:
+										a.note("对话、识别和向量模型属于运行主机；朗读由当前设备提供。各项生效方式以对应说明为准。")
+									case id == "permissions":
+										a.note("权限配置应用于当前主机，选择后自动保存。")
+									case id != "connectors" && id != "capabilities" && id != "mcp" && id != "remote-access" && id != "workflows" && !(phoneClient && id == "connections"):
+										a.note("配置应用于当前主机；编辑后请保存。")
+									}
+								})
+							})
+							if s.Tab == "connectors" || s.Tab == "mcp" {
+								a.connectorNavigation()
 							}
-							ui.Show(live(func() bool { return a.Live == nil }), func() {
-								a.text("语言与外观保存在此设备；连接与能力设置仅为演示。").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+							ui.Show(live(func() bool { return a.Live != nil }), func() {
+								a.liveSettingsPage()
 							}, func() {
-								switch id := page.Peek().ID; {
-								case id == "general" || id == "appearance":
-									a.note("语言与外观保存在此设备，修改后立即保存。")
-								case id == "models" && !phoneClient:
-									a.note("对话、识别和向量模型属于运行主机；朗读由当前设备提供。各项生效方式以对应说明为准。")
-								case id == "permissions":
-									a.note("权限配置应用于当前主机，选择后自动保存。")
-								case id != "capabilities" && id != "mcp" && id != "remote-access" && id != "workflows" && !(phoneClient && id == "connections"):
-									a.note("配置应用于当前主机；编辑后请保存。")
+								switch page.Peek().ID {
+								case "workflows":
+									a.note("连接运行主机后可查看动态工作流。")
+								case "hooks":
+									a.note("连接运行主机后可配置工具执行 hooks。")
+								case "remote-access":
+									a.note("连接此 Mac 的本地核心后，可生成手机配对二维码并管理设备。")
+								case "agents":
+									a.businessSettings()
+								case "teams":
+									a.teamSettings()
+								case "memory-knowledge":
+									a.memoryKnowledgeSettings()
+								case "shortcuts":
+									a.shortcutSettings()
+								case "steward":
+									a.stewardSettings()
+								case "general":
+									a.generalSettings()
+								case "appearance":
+									a.appearanceSettings()
+								case "speech":
+									a.speechSettings()
+								case "models":
+									a.modelSettings()
+								case "usage":
+									a.usageSettings()
+								case "experiments":
+									a.experimentSettings()
+								case "connections":
+									a.connectionSettings()
+								case "mcp":
+									a.mcpSettings()
+								case "capabilities":
+									a.capabilitySettings()
+								case "skillMarket":
+									a.skillSettings()
+								case "connectors":
+									a.connectorSettings()
+								case "feishu":
+									a.feishuSettings()
 								}
 							})
-						})
-						ui.Show(live(func() bool { return a.Live != nil }), func() {
-							a.liveSettingsPage()
-						}, func() {
-							switch page.Peek().ID {
-							case "workflows":
-								a.note("连接运行主机后可查看动态工作流。")
-							case "hooks":
-								a.note("连接运行主机后可配置工具执行 hooks。")
-							case "remote-access":
-								a.note("连接此 Mac 的本地核心后，可生成手机配对二维码并管理设备。")
-							case "agents":
-								a.businessSettings()
-							case "teams":
-								a.teamSettings()
-							case "memory-knowledge":
-								a.memoryKnowledgeSettings()
-							case "general":
-								a.generalSettings()
-							case "appearance":
-								a.appearanceSettings()
-							case "speech":
-								a.speechSettings()
-							case "models":
-								a.modelSettings()
-							case "usage":
-								a.usageSettings()
-							case "experiments":
-								a.experimentSettings()
-							case "connections":
-								a.connectionSettings()
-							case "mcp":
-								a.mcpSettings()
-							case "capabilities":
-								a.capabilitySettings()
-							case "skillMarket":
-								a.skillSettings()
-							case "feishu":
-								a.feishuSettings()
-							}
-						})
-						ui.Show(live(func() bool { return s.Error != "" }), func() {
-							a.text(live(func() string { return s.Error })).Style(style.FontSize(12), style.TextColor(style.Palette.Danger)).Role(ui.RoleStatus)
-						})
-						ui.Show(live(func() bool { return s.Notice != "" }), func() {
-							a.text(live(func() string { return s.Notice })).Style(style.FontSize(12), style.TextColor(style.Palette.Accent)).Role(ui.RoleStatus)
+							ui.Show(live(func() bool { return s.Error != "" }), func() {
+								a.failureDetails("settings", func() string { return s.Error })
+							})
+							ui.Show(live(func() bool { return s.Notice != "" && (a.Live == nil || s.Tab != "steward" && s.Tab != "connectors") }), func() {
+								a.text(live(func() string { return s.Notice })).Style(style.FontSize(12), style.TextColor(style.Palette.Accent)).Role(ui.RoleStatus)
+							})
 						})
 					})
+					if s.Tab == "models" && a.Live != nil {
+						ui.Show(live(func() bool {
+							return (s.ModelTab == "" || s.ModelTab == "chat") && s.host().Local && !s.ModelShowChatGPT && !a.shouldShowModelOnboarding()
+						}), a.modelActionBar)
+					}
 				})
 			})
 		})
@@ -485,7 +540,7 @@ func (a *preview) generalSettings() {
 	ui.Show(live(func() bool { return a.UpdaterReady }), func() {
 
 		a.settingsCard("general-updates-card", func() {
-			a.heading("自动更新与代理")
+			a.settingsTitle("自动更新与代理")
 			checks := updater.AutomaticChecks()
 			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 			checkbox(&checks, "自动检查更新").OnChange(tap(func() {
@@ -538,6 +593,14 @@ func (a *preview) generalSettings() {
 		a.note("仅安装经过签名验证的原生更新包；运行中的任务或未保存文件会阻止重启。")
 
 	})
+	if phoneClient {
+		a.shortcutSettings()
+	} else {
+		flatButton("arrow-right", "自定义快捷键").OnClick(tap(func() { a.openSettings("shortcuts") }))
+	}
+}
+func (a *preview) shortcutSettings() {
+	s := &a.Settings
 	a.heading("常用快捷键")
 	a.note("点击条目即可按下键盘自定义按键组合；冲突时自动提示。")
 	// TODO(mygo 1.0): .Background(style.Palette.Surface.Alpha(.88)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -602,7 +665,7 @@ func (a *preview) appearanceSettings() {
 	c := ui.Current()
 	s := &a.Settings
 	a.settingsCard("appearance-theme-card", func() {
-		a.heading("配色主题")
+		a.settingsTitle("配色主题")
 		a.note("立即应用到当前界面，选择保留在此设备；默认「青夜」。")
 		ui.Row().Style(style.Align(style.Stretch), style.Gap(12)).Children(func() {
 			for _, option := range themeOptions {
@@ -650,8 +713,8 @@ func (a *preview) appearanceSettings() {
 }
 func (a *preview) modelSettings() {
 	s := &a.Settings
-	ui.Row().Children(func() {
-		a.heading(SettingCopyGlobalModelConfig)
+	ui.Row().Style(style.Align(style.Center)).Children(func() {
+		a.settingsTitle(SettingCopyGlobalModelConfig)
 		ui.Spacer()
 		a.action(SettingCopyRefreshModels).OnClick(tap(func() { s.message("示例模型目录已刷新。") }))
 	})
@@ -799,8 +862,8 @@ func (a *preview) connectionSettings() {
 }
 func (a *preview) usageSettings() {
 	s := &a.Settings
-	ui.Row().Children(func() {
-		a.heading("近 30 天用量概览")
+	ui.Row().Style(style.Align(style.Center)).Children(func() {
+		a.settingsTitle("近 30 天用量概览")
 		ui.Spacer()
 		a.action("刷新").OnClick(tap(func() { s.message("演示用量已刷新。") }))
 	})

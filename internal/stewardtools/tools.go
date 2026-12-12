@@ -23,12 +23,13 @@ const ToolName = "host_session_create"
 // (never the steward itself). An optional Prompt is delivered as the first
 // task message through the session's queue.
 type DispatchRequest struct {
-	Title       string
-	Cwd         string
-	Application string
-	AgentID     string
-	Model       string
-	Prompt      string
+	ParentSessionID string // Bound by the host; never supplied by the model.
+	Title           string
+	Cwd             string
+	Application     string
+	AgentID         string
+	Model           string
+	Prompt          string
 }
 
 // Dispatcher creates the task session (and delivers the optional first

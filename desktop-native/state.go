@@ -30,6 +30,12 @@ type message struct {
 type nativePlanEntry struct{ Content, Status string }
 
 type session struct {
+	TasksCollapsed                               bool
+	TaskRunID, TaskState                         string
+	ReviewPoll                                   time.Time
+	StewardOverview                              bool
+	StewardTaskPoll                              time.Time
+	TaskRevisions                                map[string]*taskRevision
 	deliverySource                               deliverySource
 	composerHistory                              []string
 	composerHistoryIndex                         int
@@ -38,6 +44,8 @@ type session struct {
 	ModelRetry                                   *modelRetry
 	WaitingSecond                                int64
 	FileReferences                               []fileReference
+	ExpertPicker, ShowAllExperts, SelectedTeam   bool
+	ExpertSearch                                 string
 	MentionIndex                                 int
 	MentionJump                                  bool
 	MentionDismissed                             string
@@ -87,27 +95,27 @@ type session struct {
 }
 
 type preview struct {
-	PhonePair                                                                      phonePairState
-	UpdaterReady                                                                   bool
-	Window                                                                         *mygo.Window
-	Live                                                                           *liveState
-	Settings                                                                       settingsState
-	Wallpaper                                                                      wallpaperState
-	Sessions                                                                       []*session
-	Active                                                                         int
-	NextID                                                                         int
-	Search                                                                         string
-	Archived                                                                       bool
-	Sidebar                                                                        bool
-	MobileSettingsMenu                                                             bool
-	PhoneHostEditor                                                                bool
-	PhoneTools                                                                     bool
-	Workbench                                                                      bool
-	ModelMenu, PermissionMenu, MoreMenu, HostMenu, SlashMenu, NewMenu, ContextMenu bool
-	ModelSearch                                                                    string
-	Permission                                                                     string
-	Composer                                                                       ui.Element
-	ReturnToComposer                                                               bool
+	PhonePair                                                             phonePairState
+	UpdaterReady                                                          bool
+	Window                                                                *mygo.Window
+	Live                                                                  *liveState
+	Settings                                                              settingsState
+	Wallpaper                                                             wallpaperState
+	Sessions                                                              []*session
+	Active                                                                int
+	NextID                                                                int
+	Search                                                                string
+	Archived                                                              bool
+	Sidebar                                                               bool
+	MobileSettingsMenu                                                    bool
+	PhoneHostEditor                                                       bool
+	PhoneTools                                                            bool
+	Workbench                                                             bool
+	ModelMenu, PermissionMenu, MoreMenu, HostMenu, SlashMenu, ContextMenu bool
+	ModelSearch                                                           string
+	Permission                                                            string
+	Composer                                                              ui.Element
+	ReturnToComposer                                                      bool
 }
 
 const demoIntro = "可以。主会话页已经用 **Go + MyGo 原生控件**复刻，继续沿用青夜配色和现在的布局。\n\n这次先把最常用的交互打通：\n\n- **会话与草稿**：搜索、切换、新建、归档和从回复分支。\n- **消息与工具**：原生 Markdown、代码复制、流式输出与停止。\n- **输入与审批**：模型选择、斜杠命令、允许一次与拒绝。\n\n输入 `/approval` 可以试一次工具审批；也可以直接发消息，体验模拟流式回复。\n\n这是独立预览，消息和工具使用演示数据。关闭后不保存，不会调用模型或操作你的文件。"
@@ -163,7 +171,6 @@ func (a *preview) selectSession(id int) {
 	a.PermissionMenu = false
 	a.MoreMenu = false
 	a.SlashMenu = false
-	a.NewMenu = false
 	if a.Live != nil {
 		a.loadSession(a.current())
 	}
@@ -171,7 +178,21 @@ func (a *preview) selectSession(id int) {
 func (a *preview) newSession() {
 	a.closeWork()
 	if a.Live != nil {
-		a.createLiveSession("")
+		origin := a.current()
+		workspace := origin.Workspace
+		if workspace == "" || origin.AgentID != "" || origin.TeamID != "" || origin.Application == "business" {
+			workspace = a.Live.workspace()
+		}
+		start := func() { a.createLiveSessionIn("", workspace, "") }
+		if origin.RemoteID == "" && (origin.Draft != "" || origin.SelectedExpertID != "" || len(origin.Attachments) > 0 || len(origin.FileReferences) > 0) {
+			a.createBoundSession("", origin.Workspace, origin.Application, origin.AgentID, func(created *session) {
+				if a.current() == created {
+					start()
+				}
+			})
+			return
+		}
+		start()
 		return
 	}
 	s := &session{ID: a.NextID, Title: "新会话", Project: "easyagent", Model: a.current().Model}
@@ -312,6 +333,6 @@ func (a *preview) completeCommand(s *session) {
 
 func (a *preview) toggleMenu(open *bool) {
 	next := !*open
-	a.ModelMenu, a.PermissionMenu, a.MoreMenu, a.HostMenu, a.SlashMenu, a.NewMenu, a.ContextMenu = false, false, false, false, false, false, false
+	a.ModelMenu, a.PermissionMenu, a.MoreMenu, a.HostMenu, a.SlashMenu, a.ContextMenu = false, false, false, false, false, false
 	*open = next
 }

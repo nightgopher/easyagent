@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -37,6 +38,11 @@ func TestWorkAPITracksExplicitSessionsAndProjectsRuntime(t *testing.T) {
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &view))
 		require.Equal(t, "waiting_review", view.State)
 		require.Equal(t, state, view.RunState)
+		for _, filter := range []string{"running", "confirmation", "failed", "completed"} {
+			page := businessRequest(t, s, "GET", "/work?limit=1&view="+filter, nil, 200)
+			want := filter == "running" && state == "running" || filter == "confirmation" && state == "waiting_confirmation" || filter == "failed" && (state == "failed" || state == "interrupted" || state == "cancelled")
+			require.Equal(t, want, strings.Contains(page.Body.String(), item.ID), "%s in %s", state, filter)
+		}
 		if state == "running" {
 			require.Empty(t, view.Attention)
 		} else {
@@ -55,6 +61,7 @@ func TestWorkAPITracksExplicitSessionsAndProjectsRuntime(t *testing.T) {
 	require.NoError(t, err)
 	w = businessRequest(t, s, "GET", "/work?view=attention", nil, 200)
 	require.NotContains(t, w.Body.String(), item.ID)
+	require.Contains(t, businessRequest(t, s, "GET", "/work?view=completed", nil, 200).Body.String(), item.ID)
 	s.SetAPIKey("owner-token")
 	businessRequest(t, s, "GET", "/work", nil, 401)
 	businessRequest(t, s, "PUT", "/work/"+item.ID, update, 401)

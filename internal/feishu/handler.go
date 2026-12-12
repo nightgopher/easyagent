@@ -47,6 +47,7 @@ const steerAckText = "✅ 已插话给进行中的任务，它会在下个步骤
 
 // Handler processes Feishu messages by calling the easyagent HTTP API.
 type Handler struct {
+	lastInbound   time.Time
 	access        *OwnerAccess
 	piAgentURL    string // e.g. "http://127.0.0.1:8080"
 	piAgentAPIKey string // EA_API_KEY，非空时对 easyagent 请求带 Bearer
@@ -66,13 +67,14 @@ type Handler struct {
 
 	// Sender context: per-chat sender OpenID for tool callbacks.
 	// Keyed by chatKey to avoid multi-chat race conditions.
-	senders     map[string]string
-	senderMu    sync.Mutex
-	approvalsMu sync.Mutex
-	approvals   map[string]*toolApproval
-	outbox      *notificationOutbox
-	outboxMu    sync.Mutex
-	outboxWake  chan struct{}
+	senders       map[string]string
+	senderMu      sync.Mutex
+	approvalsMu   sync.Mutex
+	approvals     map[string]*toolApproval
+	outbox        *notificationOutbox
+	outboxMu      sync.Mutex
+	outboxWake    chan struct{}
+	reviewContext context.Context
 }
 
 // NewHandler creates a new message handler.
@@ -176,6 +178,9 @@ func (h *Handler) Handle(ctx context.Context, msg Message) {
 	if !h.access.Allowed(msg.SenderOpenID) || isPairCommand(msg.Text) {
 		return
 	}
+	h.senderMu.Lock()
+	h.lastInbound = time.Now()
+	h.senderMu.Unlock()
 	chatKey := msg.ChatKey()
 	messageID := msg.MessageID
 	text := strings.TrimSpace(msg.Text)
@@ -206,6 +211,12 @@ func (h *Handler) Handle(ctx context.Context, msg Message) {
 		return
 	}
 
+	if msg.ChatType == "p2p" {
+		if reply, handled := h.privateRecipient(ctx, chatKey, msg.SenderOpenID, messageID, text); handled {
+			_, _ = h.client.ReplyMessage(ctx, messageID, chatKey, reply)
+			return
+		}
+	}
 	// Regular message: call easyagent
 	h.handleAgentMessage(ctx, chatKey, messageID, text)
 }
@@ -215,6 +226,8 @@ func (h *Handler) Handle(ctx context.Context, msg Message) {
 func (h *Handler) handleSlashCommand(ctx context.Context, chatKey, senderOpenID, chatType, messageID, text string) string {
 	cmd := strings.Fields(text)[0]
 	switch cmd {
+	case "/管家", "/steward":
+		return h.stewardCommand(ctx, chatKey, senderOpenID, chatType, messageID, strings.TrimSpace(strings.TrimPrefix(text, cmd)))
 	case "/new":
 		return h.cmdNew(ctx, chatKey)
 	case "/compact", "/compress":
@@ -311,6 +324,7 @@ func (h *Handler) cmdHelp() string {
   /new       新建会话（重置对话历史）
   /compact   压缩对话历史（释放上下文窗口）
   /status    显示当前会话状态
+  /管家 <任务>  交给个人管家处理，专家初审结果会回到本私聊
   /project   项目管理（创建群 + 绑定项目目录）
   /worktree  Worktree 管理（status / commit / discard）
   /help      显示此帮助

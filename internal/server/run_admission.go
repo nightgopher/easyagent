@@ -9,7 +9,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nightgopher/easyagent/internal/agentdata"
 	"github.com/nightgopher/easyagent/sdk/agent"
+	"github.com/nightgopher/easyagent/sdk/ai"
 	"github.com/nightgopher/easyagent/sdk/runtime"
 )
 
@@ -170,6 +172,33 @@ func (s *Server) startChannelRun(sessionID, prompt, requestID, channel string, v
 	if sess.Agent().State() == agent.StateRunning {
 		return nil, false, &runAdmissionError{"busy", "此会话正在处理另一入口的请求"}
 	}
+	var policy stewardPolicy
+	if id, _ := s.app.SessionManager().AgentID(sess.SessionID()); id == agentdata.StewardID {
+		policy, err = s.readPolicy()
+		if err != nil {
+			return nil, false, fmt.Errorf("无法读取管家设置")
+		}
+		target := policy.Model
+		if target == "" {
+			cfg := s.app.Config()
+			switch cfg.Provider {
+			case "anthropic":
+				target = cfg.AnthropicModel
+			case "codex":
+				target = cfg.CodexModel
+			default:
+				target = cfg.OpenAIModel
+			}
+		}
+		if _, current := sess.ModelInfo(); target != "" && current != target {
+			unlock := g.lockModel(sess.SessionID())
+			err = sess.SwitchModel(ctx, target, "")
+			unlock()
+			if err != nil {
+				return nil, false, admissionRuntimeError(err)
+			}
+		}
+	}
 	baseline, err := sess.Session().BuildDisplayContext(ctx)
 	if err != nil {
 		return nil, false, err
@@ -190,6 +219,22 @@ func (s *Server) startChannelRun(sessionID, prompt, requestID, channel string, v
 	if err != nil {
 		return nil, false, &runAdmissionError{"invalid_context", err.Error()}
 	}
+	hint := ""
+	switch policy.Mode {
+	case "direct":
+		hint = "本轮仅由管家直接处理，不得委派或追发任务。"
+	case "delegate":
+		hint = "有合适专家时优先委派，遵守用户明确要求。"
+	}
+	if policy.Single {
+		hint += "每轮最多新建一个专家任务。"
+	}
+	if hint != "" {
+		if message.DisplayText == "" {
+			message.DisplayText = prompt
+		}
+		message.Content = append(message.Content, ai.ContentBlock{Type: "text", Text: "\n[管家设置] " + hint})
+	}
 	// Keep the runtime's busy guard and MCP tool lease as the authoritative
 	// execution boundary; the reservation only protects server-side mutations.
 	if err := sess.TrySetInitialAccessMode(s.confirmRunTool, channelAccessMode(s.app.Config(), channel)); err != nil {
@@ -199,7 +244,7 @@ func (s *Server) startChannelRun(sessionID, prompt, requestID, channel string, v
 	if err != nil {
 		return nil, false, err
 	}
-	run = &sessionRun{baseEntryID: &baseEntryID, Inputs: inputs, ID: newRunID("run_"), RequestID: requestID, SessionID: sess.SessionID(), Prompt: prompt, DisplayPrompt: message.DisplayText, State: "running", StartedAt: time.Now(), baseline: serializeSessionContext(sess, baseline), pending: make(map[string]*pendingConfirmation), done: make(chan struct{}), cancel: cancel, ready: make(chan struct{})}
+	run = &sessionRun{policy: policy, baseEntryID: &baseEntryID, Inputs: inputs, ID: newRunID("run_"), RequestID: requestID, SessionID: sess.SessionID(), Prompt: prompt, DisplayPrompt: message.DisplayText, State: "running", StartedAt: time.Now(), baseline: serializeSessionContext(sess, baseline), pending: make(map[string]*pendingConfirmation), done: make(chan struct{}), cancel: cancel, ready: make(chan struct{})}
 	run.Attachments = s.resolvePromptAttachments(run.SessionID, inputs.Attachments)
 	if err := s.saveRunReceipt(run); err != nil {
 		return nil, false, fmt.Errorf("无法保存消息接受凭据，消息尚未执行")

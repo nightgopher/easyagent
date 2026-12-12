@@ -196,3 +196,51 @@ func TestNativeCoreWorkTrackingLifecycle(t *testing.T) {
 		t.Fatal("tracked work or draft was not preserved")
 	}
 }
+
+func TestWorkRunActionsTargetConfirmedRun(t *testing.T) {
+	for _, tc := range []struct{ state, label, action string }{{"running", "取消执行", "cancel"}, {"interrupted", "继续执行", "continue"}} {
+		t.Run(tc.action, func(t *testing.T) {
+			requests := make(chan map[string]string, 2)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPost {
+					if r.URL.Path != "/sessions/owner/run/"+tc.action {
+						t.Errorf("wrong path %s", r.URL.Path)
+					}
+					var body map[string]string
+					if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+						t.Error(err)
+					}
+					requests <- body
+				}
+				fmt.Fprint(w, "{}")
+			}))
+			defer srv.Close()
+			a := newConnectedPreview(t.TempDir())
+			defer a.closeLive()
+			a.Live.Client, _ = newBackendClient(srv.URL, "")
+			a.Live.Connected = true
+			a.Live.Work.Open = true
+			item := nativeWorkItem{ID: "item", SessionID: "owner", Title: "整理反馈", RunID: "run-2", State: "active", RunState: tc.state, CanContinue: true}
+			tt := ui.NewTester(func() { a.workRunAction(item) }, 400, 100)
+			click(t, tt, tc.label+"："+item.Title)
+			if a.Live.Confirm == nil || a.Live.Loading["work-save"] {
+				t.Fatal("missing confirmation")
+			}
+			confirm := a.Live.Confirm.Action
+			confirm()
+			confirm()
+			select {
+			case body := <-requests:
+				if body["run_id"] != item.RunID || (body["request_id"] != "") != (tc.action == "continue") {
+					t.Fatalf("unexpected request %#v", body)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("no action")
+			}
+			waitNative(t, a, func() bool { return !a.Live.Loading["work-save"] })
+			if len(requests) != 0 {
+				t.Fatal("duplicate action")
+			}
+		})
+	}
+}

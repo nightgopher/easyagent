@@ -351,3 +351,14 @@ Markdown 正文|Markdown content
 关闭内置工具不会限制终端命令或其他已授权工具的能力。|Disabling built-in tools does not restrict terminal commands or other authorized tools.
 运行主机未返回有效的工具设置，请刷新后重试。|The host returned invalid tool settings; refresh and try again.
 工具设置已保存，新会话生效。|Tool settings saved for new conversations.
+连接器|Connectors
+管理当前主机的聊天软件连接。|Manage chat connections for the current host.
+返回连接器|Back to connectors
+聊天软件|Chat apps
+显示在首页侧边栏|Show in the sidebar
+打开|Open
+未运行|Stopped
+正在读取…|Loading…
+状态未知|Status unavailable
+由运行主机管理|Managed by host
+进程运行中|Running

@@ -78,7 +78,7 @@ func TestAgentEditorMemoryTabAndShortcut(t *testing.T) {
 	}
 
 	tt = ui.NewTester(a.View, 1240, 820)
-	for _, want := range []string{"基本配置", "独立记忆", "添加记忆", "kb-source-personal-vault-index", "修正", "整理为知识", "删除", "返回 Agent 列表"} {
+	for _, want := range []string{"基本配置", "独立记忆", "添加记忆", "kb-source-personal-vault-index", "修正", "整理为知识", "删除", "返回专家列表"} {
 		if !tt.HasText(want) {
 			t.Fatalf("expected %q in agent editor memory tab", want)
 		}

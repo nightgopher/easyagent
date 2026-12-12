@@ -366,6 +366,7 @@ func TestDirectAccessSettingsCard(t *testing.T) {
 	a.Live.Direct.Token = "direct-secret-7f3a"
 	touch()
 	tt.Frame()
+	click(t, tt, "手动连接")
 	if !tt.HasText("http://192.0.2.10:41008") || !tt.HasText("关闭直连") || !tt.HasText("重新生成令牌") || tt.HasText("开启直连") {
 		t.Fatal("enabled direct access card missing")
 	}
@@ -375,5 +376,42 @@ func TestDirectAccessSettingsCard(t *testing.T) {
 	a.closeSettings()
 	if a.Live.Direct.Token != "" {
 		t.Fatal("direct token survived closing settings")
+	}
+}
+
+func TestDirectAccessSimpleChoice(t *testing.T) {
+	a := alignmentPreview(t)
+	a.Settings.Hosts = []demoHost{{ID: "local", Name: "此 Mac", Local: true}}
+	a.Settings.Host = 0
+	a.Settings.Open, a.Settings.Tab = true, "remote-access"
+	d := &a.Live.Direct
+	d.Loaded = true
+	d.Addresses = directCandidates([]interfaceAddress{{"utun1", "100.64.0.2"}, {"en0", "192.168.5.2"}, {"utun2", "fd7a:115c:a1e0::2"}, {"utun3", "10.60.49.64"}})
+	if d.selectedIP("") != "192.168.5.2" {
+		t.Fatal(d.Addresses)
+	}
+	tt := ui.NewTester(a.View, 1150, 1150)
+	if !tt.HasText("手动选择地址") || tt.HasText("100.64.0.2 · utun1") {
+		t.Fatal("expected collapsed address list")
+	}
+	if dir := os.Getenv("EASYAGENT_PREVIEW_SNAPSHOTS"); dir != "" {
+		saveSnapshot(t, tt, filepath.Join(dir, "direct-simple.png"))
+	}
+	click(t, tt, "手动选择地址")
+	click(t, tt, "100.64.0.2 · utun1")
+	if d.selectedIP(a.Settings.DirectAddress) != "100.64.0.2" {
+		t.Fatal("manual selection lost")
+	}
+	click(t, tt, "恢复自动选择")
+	if a.Settings.DirectAddress != "" {
+		t.Fatal("manual override retained")
+	}
+	d.Addresses = append(d.Addresses, directAddress{IP: "10.1.1.2", Name: "en1"})
+	if d.selectedIP("") != "" {
+		t.Fatal("ambiguous LAN chosen")
+	}
+	d.Addresses = directCandidates([]interfaceAddress{{"utun2", "10.60.49.64"}, {"en0", "8.8.8.8"}})
+	if d.selectedIP("") != "" || d.selectedIP("192.168.5.2") != "" {
+		t.Fatal("unexpected fallback")
 	}
 }

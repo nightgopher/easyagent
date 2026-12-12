@@ -24,7 +24,7 @@ func (a *preview) renderResourceFeedback(key string, retries ...func()) {
 	l := a.Live
 	ui.Show(live(func() bool { return l.ResourceErrors[key] != "" }), func() {
 		ui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
-			ui.Text(live(func() string { return l.ResourceErrors[key] })).Style(style.FontSize(12), style.TextColor(style.Palette.Danger)).Role(ui.RoleStatus)
+			a.failureDetails("resource-"+key, func() string { return l.ResourceErrors[key] })
 			a.action("重试").Style(style.AlignSelf(style.Start)).OnClick(tap(retry))
 		})
 	}, func() {

@@ -233,6 +233,9 @@ func (a *preview) conversationMessages(s *session) {
 		default:
 			a.conversationRow(s, unit.start, unit.selected)
 		}
+		if unit.kind == "tools" || unit.kind == "process" {
+			a.stewardTaskCards(s, unit.start, unit.end)
+		}
 	})
 }
 

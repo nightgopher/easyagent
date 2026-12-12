@@ -166,6 +166,44 @@ func (s *Server) registerFeishuSettings(mux *http.ServeMux) {
 			http.Error(w, `{"error":"飞书配置需要先设置 EA_API_KEY"}`, http.StatusForbidden)
 			return
 		}
+		if r.URL.Path == "/settings/feishu/probe" {
+			var id, secret, domain string
+			if f.envFile != "" {
+				v, err := f.values()
+				if err == nil {
+					id, secret = v["FEISHU_APP_ID"], v["FEISHU_APP_SECRET"]
+				}
+			} else if c, err := feishu.LoadCredentials(); err == nil && c != nil {
+				id, secret, domain = c.AppID, c.AppSecret, c.Platform
+			}
+			if id == "" || secret == "" {
+				writeError(w, 400, "请先配置机器人")
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+			defer cancel()
+			name, _, err := feishu.ProbeCredentialsContext(ctx, id, secret, domain)
+			if err != nil {
+				writeError(w, 502, "无法验证机器人凭据")
+				return
+			}
+			jsonResponse(w, map[string]string{"name": name, "app_id": id})
+			return
+		}
+		if r.URL.Path == "/settings/feishu/bridge/stop" {
+			if f.envFile != "" {
+				writeError(w, 409, "托管主机请使用服务管理工具")
+				return
+			}
+			s.localBridge.stop()
+			status, err := s.localFeishuStatus()
+			if err != nil {
+				writeError(w, 500, "无法读取飞书配置")
+				return
+			}
+			jsonResponse(w, status)
+			return
+		}
 		if r.URL.Path == "/settings/feishu/bridge/restart" && r.Method == "POST" {
 			// 本机桥接跑在 serve 进程内；systemd 托管的主机继续走 PUT 保存重启。
 			if f.envFile != "" {
@@ -251,6 +289,8 @@ func (s *Server) registerFeishuSettings(mux *http.ServeMux) {
 		}
 		_ = json.NewEncoder(w).Encode(status)
 	}
+	mux.HandleFunc("POST /settings/feishu/probe", handler)
+	mux.HandleFunc("POST /settings/feishu/bridge/stop", handler)
 	mux.HandleFunc("GET /settings/feishu", handler)
 	mux.HandleFunc("PUT /settings/feishu", handler)
 	mux.HandleFunc("GET /settings/feishu/pairing", handler)
@@ -271,6 +311,13 @@ func (s *Server) localFeishuStatus() (map[string]any, error) {
 		appID = creds.AppID
 		secretConfigured = creds.AppSecret != ""
 	}
-	return map[string]any{"managed": false, "local_mode": true, "app_id": appID,
-		"secret_configured": secretConfigured, "bridge": s.localBridge.status()}, nil
+	bridge := s.localBridge.status()
+	paired, _ := bridge["paired"].(bool)
+	name := ""
+	if creds != nil {
+		name = creds.BotName
+		paired = paired || creds.UserOpenID != ""
+	}
+	return map[string]any{"name": name, "paired": paired, "managed": false, "local_mode": true, "app_id": appID,
+		"secret_configured": secretConfigured, "bridge": bridge}, nil
 }

@@ -16,14 +16,7 @@ var teamMemberStatusLabels = map[string]string{
 // teamFooter mirrors businessFooter for the team editor, including its own
 // dirty-draft guard on cancel.
 func (a *preview) teamFooter(label string, valid func() bool, save func()) {
-	ui.Row().Style(style.Wrap(true), style.Gap(8), style.Padding(14, 0, 0, 0)).Children(func() {
-		a.primary(label).Disabled(live(func() bool { return !valid() || !a.Live.Connected || a.Live.Loading["business-save"] })).OnClick(tap(save))
-		a.action("取消").Disabled(live(func() bool { return a.Live.Loading["business-save"] })).OnClick(tap(func() { a.teamNavigate(func() { a.Settings.Teams.closeEditors() }) }))
-	})
-	ui.Show(live(func() bool { return a.Live.ResourceErrors["business-save"] != "" }), func() {
-		ui.Text(live(func() string { return a.Live.ResourceErrors["business-save"] })).Style(style.FontSize(12), style.TextColor(style.Palette.Danger)).Role(ui.RoleStatus)
-		a.note("输入已保留。若版本冲突，请取消编辑并刷新后重新修改。")
-	})
+	a.editorFooter(label, valid, save, func() { a.teamNavigate(func() { a.Settings.Teams.closeEditors() }) })
 }
 
 // teamRoster renders the frozen team of the current session with each member's
@@ -186,7 +179,7 @@ func (a *preview) teamSettings() {
 		})
 	}, func() {
 
-		a.note("连接运行主机后，可把多个业务 Agent 组成团队协作。")
+		a.note("连接运行主机后，可把多个专家 组成团队协作。")
 		return
 
 	})
@@ -245,7 +238,7 @@ func (a *preview) teamEditor() {
 		}
 		return true
 	}), func() {
-		a.note("至少选择一名成员。成员从业务 Agent 中选择，执行时使用各自的角色、工具、知识授权与记忆。")
+		a.note("至少选择一名成员。成员从专家 中选择，执行时使用各自的角色、工具、知识授权与记忆。")
 	})
 
 	a.heading("工作区")

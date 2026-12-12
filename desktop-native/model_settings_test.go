@@ -73,7 +73,7 @@ func TestUnifiedModelSettingsNavigation(t *testing.T) {
 	a.Settings.Business.setEmbedding(nativeEmbeddingSettings{Endpoint: "https://example.test/embeddings", Model: "fixture"})
 	a.Settings.ModelServicesLoaded = true
 	tt := ui.NewTester(a.View, 1240, 820)
-	for _, label := range []string{"对话", "判断", "ASR 语音识别", "TTS 语音朗读", "Embedding 向量"} {
+	for _, label := range []string{"对话", "判断", "语音识别", "语音朗读", "向量检索"} {
 		if _, ok := tt.Find(label); !ok {
 			t.Fatalf("missing model category %q", label)
 		}
@@ -85,11 +85,11 @@ func TestUnifiedModelSettingsNavigation(t *testing.T) {
 	if !tt.HasText("开启观察后，选中会话的新消息内容将发送到所选判断模型服务（含其上游），用于分类；观察模式只记录判断，不会静默消息，也不会代替审批。关闭后不再发送。") {
 		t.Fatal("observation disclosure missing")
 	}
-	click(t, tt, "ASR 语音识别")
+	click(t, tt, "语音识别")
 	if _, ok := tt.Find("识别模型"); !ok {
 		t.Fatal("ASR settings missing")
 	}
-	click(t, tt, "TTS 语音朗读")
+	click(t, tt, "语音朗读")
 	if platformSpeechAvailable() {
 		if !tt.HasText("语音朗读") {
 			t.Fatal("TTS settings missing on supported platform")
@@ -97,7 +97,7 @@ func TestUnifiedModelSettingsNavigation(t *testing.T) {
 	} else if !tt.HasText("当前设备暂不支持朗读。") {
 		t.Fatal("unsupported desktop TTS must be explicit")
 	}
-	click(t, tt, "Embedding 向量")
+	click(t, tt, "向量检索")
 	if _, ok := tt.Find("保存向量模型"); !ok {
 		t.Fatal("existing embedding form not shown")
 	}

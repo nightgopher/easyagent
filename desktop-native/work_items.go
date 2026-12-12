@@ -31,6 +31,9 @@ type nativeWorkItem struct {
 	Artifacts      []nativeWorkArtifact `json:"artifacts"`
 	Version        int64                `json:"version"`
 	UpdatedAt      string               `json:"updated_at"`
+	Progress       string               `json:"progress"`
+	RunID          string               `json:"run_id"`
+	CanContinue    bool                 `json:"can_continue"`
 	RunState       string               `json:"run_state"`
 	RunError       string               `json:"run_error"`
 	Attention      string               `json:"attention"`
@@ -68,7 +71,7 @@ func (a *preview) openWork() {
 	l := a.Live
 	l.Work.Open = true
 	if l.Work.View == "" {
-		l.Work.View = "attention"
+		l.Work.View = "all"
 	}
 	a.Workbench = false
 	if l.Connected && l.Data["business-agents"] == nil {
@@ -133,7 +136,7 @@ func (a *preview) trackSession(s *session) {
 		l := a.Live
 		l.Work.View, l.Work.Offset, l.Work.Query, l.Work.AppliedQuery = "open", 0, "", ""
 		l.Work.Expanded = str(object(v)["id"])
-		l.Notice = "已加入任务跟进；会话内容和草稿已保留。"
+		l.Notice = "已加入任务中心；会话内容和草稿已保留。"
 		a.openWork()
 	})
 }
@@ -170,6 +173,9 @@ func workLabel(item nativeWorkItem) string {
 	if label := map[string]string{"confirmation": "等待你确认", "failed": "执行失败", "interrupted": "运行已中断", "cancelled": "运行已取消", "session_missing": "原会话已删除", "waiting_answer": "等待你回答", "waiting_review": "等待你验收", "blocked": "需要你处理"}[item.Attention]; label != "" {
 		return label
 	}
+	if item.RunState == "completed" {
+		return "本轮结束"
+	}
 	if item.RunState == "running" {
 		return "正在处理"
 	}
@@ -186,22 +192,22 @@ func (a *preview) workItemsView() {
 	}
 	ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Padding(padding), style.Gap(gap)).Children(func() {
 		ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
-			a.text("任务跟进").Style(style.FontSize(20), style.FontWeight(600), style.Grow(1))
+			a.text("任务中心").Style(style.FontSize(20), style.FontWeight(600), style.Grow(1))
 			a.action("刷新任务").Disabled(live(func() bool { return l.Loading["work"] || l.Loading["work-save"] })).OnClick(tap(func() { a.loadWorkPage(false) }))
 			a.action("返回对话").OnClick(tap(a.closeWork))
 		})
 		if !compact {
 			a.note(live(func() string {
-				return a.Settings.host().Name + " · 查看需要你处理的事，回到原 Agent 继续。"
+				return a.Settings.host().Name + " · 管家派发的任务和手动跟进的会话，每 5 秒自动更新。"
 			}))
 		}
 		ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
 			ui.For(indexedItems(func() []businessChoice {
-				return []businessChoice{{"attention", "待处理"}, {"open", "跟进中"}, {"all", "全部任务"}}
+				return []businessChoice{{"all", "全部任务"}, {"attention", "待处理"}, {"running", "执行中"}, {"confirmation", "等我确认"}, {"completed", "已完成"}, {"failed", "失败或中断"}, {"open", "跟进中"}}
 			}), func(entry indexed[businessChoice]) int { return entry.Index }, func(entry indexed[businessChoice]) {
 				_, choice := entry.Index, entry.Item
 
-				a.action(live(func() string { return choice.Label })).OnClick(tap(func() { s.View, s.Offset = choice.ID, 0; a.loadWorkPage(false) })).Style(style.When(live(func() bool { return (s.View == choice.ID) }), style.TextColor(style.Palette.Accent), style.Background(style.Palette.Accent.Alpha(.1))))
+				a.action(live(func() string { return choice.Label })).OnClick(tap(func() { s.View, s.Offset, s.Expanded = choice.ID, 0, ""; a.loadWorkPage(false) })).Style(style.When(live(func() bool { return (s.View == choice.ID) }), style.TextColor(style.Palette.Accent), style.Background(style.Palette.Accent.Alpha(.1))))
 
 			})
 		})
@@ -229,7 +235,9 @@ func (a *preview) workItemsView() {
 							a.text("没有匹配的任务").Style(style.FontSize(16))
 
 						})
-						a.note("在会话菜单选择「加入任务跟进」，即可持续记录进展和成果。")
+						ui.Show(live(func() bool { return s.AppliedQuery != "" || s.View != "all" }), func() {
+							a.action("查看全部任务").Style(style.AlignSelf(style.Start)).OnClick(tap(a.showAllWork))
+						}, func() { a.note("从管家派发任务，或在会话菜单选择「加入任务中心」。") })
 						a.action("跟进当前会话").Style(style.AlignSelf(style.Start)).Disabled(live(func() bool { return a.current().RemoteID == "" || !l.Connected || l.Loading["work-save"] })).OnClick(tap(func() { a.trackSession(a.current()) }))
 					})
 
@@ -273,7 +281,14 @@ func (a *preview) workItemRow(item nativeWorkItem) {
 				ui.Show(live(func() bool { return s.Expanded == item.ID }), func() { icon("chevron-down") }, func() { icon("chevron-right") })
 				ui.Text(item.Title).Style(style.FontSize(14), style.FontWeight(600), style.MaxLines(2), style.Grow(1), style.MinWidth(0))
 			})
-			a.businessBadge(workLabel(item))
+			if item.RunState == "running" && item.State != "completed" && item.State != "cancelled" {
+				ui.Spinner()
+			}
+			if item.Attention != "" {
+				a.accentBadge(workLabel(item))
+			} else {
+				a.businessBadge(workLabel(item))
+			}
 		})
 		owner := item.Application
 		if owner == "" {
@@ -282,7 +297,13 @@ func (a *preview) workItemRow(item nativeWorkItem) {
 		if item.AgentID != "" {
 			owner = a.businessAgentName(item.AgentID)
 		}
-		a.note(owner + " · " + filepath.Base(item.Workspace))
+		if item.Workspace != "" {
+			owner += " · " + filepath.Base(item.Workspace)
+		}
+		a.note(owner)
+		if item.Progress != "" && item.Progress != item.Summary {
+			a.text(item.Progress).Style(style.FontSize(13), style.MaxLines(2))
+		}
 		ui.Show(live(func() bool { return item.Summary != "" && s.Expanded != item.ID }), func() {
 
 			ui.Text(item.Summary).Style(style.FontSize(13), style.MaxLines(2), style.TextColor(style.Palette.TextMuted))
@@ -293,10 +314,11 @@ func (a *preview) workItemRow(item nativeWorkItem) {
 
 		}
 		if item.RunError != "" && item.Attention != "" {
-			ui.Text(item.RunError).Style(style.FontSize(12), style.TextColor(style.Palette.Danger)).Style(style.When(live(func() bool { return (s.Expanded != item.ID) }), style.MaxLines(3)))
+			a.failureDetails("work-"+item.ID, func() string { return item.RunError })
 
 		}
 		ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
+			a.workRunAction(item)
 			a.action("回到会话").Label("回到会话：" + item.Title).Disabled(live(func() bool { return item.SessionMissing || !l.Connected })).OnClick(tap(func() { a.openWorkSession(item) }))
 			if item.State != "completed" && item.State != "cancelled" {
 				a.action("标记完成").Label("标记完成：" + item.Title).Disabled(live(func() bool {
@@ -328,7 +350,7 @@ func (a *preview) workItemRow(item nativeWorkItem) {
 
 			})
 			if len(item.Artifacts) == 0 {
-				a.note("尚未登记成果。可让原 Agent 更新任务进展并记录文件或链接。")
+				a.note("还没有成果。回到会话，可让专家补充进展和文件链接。")
 			}
 			if item.State != "completed" && item.State != "cancelled" {
 				a.action("结束跟进").Style(style.AlignSelf(style.Start)).Disabled(live(func() bool {
@@ -341,4 +363,54 @@ func (a *preview) workItemRow(item nativeWorkItem) {
 
 		})
 	})
+}
+
+func (a *preview) showAllWork() {
+	w := &a.Live.Work
+	w.View, w.Query, w.AppliedQuery, w.Expanded, w.Offset = "all", "", "", "", 0
+	a.openWork()
+}
+
+func (a *preview) workRunAction(item nativeWorkItem) {
+	if item.SessionMissing || item.SessionID == "" || item.State == "completed" || item.State == "cancelled" {
+		return
+	}
+	l := a.Live
+	label, path, detail := "取消执行", "cancel", "将停止当前这轮执行，已完成的操作不会撤销。"
+	switch item.RunState {
+	case "running", "waiting_confirmation":
+	case "failed", "cancelled", "interrupted":
+		if !item.CanContinue || item.RunID == "" {
+			if item.RunState != "cancelled" {
+				a.action("检查后重试").Disabled(live(func() bool { return !l.Connected })).OnClick(tap(func() { a.openWorkSession(item) }))
+			}
+			return
+		}
+		label, path, detail = "继续执行", "continue", "从已保存的工具结果继续。请先核对已完成的操作，避免重复执行。"
+	default:
+		return
+	}
+	if item.RunID == "" {
+		return
+	}
+	busy := live(func() bool { return !l.Connected || l.configBusy() || l.Loading["work-save"] })
+	a.action(label).Label(label + "：" + item.Title).Disabled(busy).OnClick(tap(func() {
+		epoch := l.epoch
+		a.requestConfirmation(label+"「"+item.Title+"」？", detail, func() {
+			if epoch != l.epoch || !l.Work.Open || busy() {
+				return
+			}
+			body := map[string]any{"run_id": item.RunID}
+			if path == "continue" {
+				body["request_id"] = requestID()
+			}
+			a.cancelWorkRead()
+			a.operation("work-save", "POST", sessionPath(item.SessionID)+"/run/"+path, body, func(any) {
+				if l.Work.Open {
+					a.loadWorkPage(false)
+				}
+				a.refreshOverview()
+			})
+		})
+	}))
 }

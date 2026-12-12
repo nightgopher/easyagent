@@ -13,7 +13,7 @@ func TestExpertMarketSingleRowCategoryFilter(t *testing.T) {
 	a.Settings.Business.ExpertTab = "market"
 
 	tt := ui.NewTester(a.View, 1100, 860)
-	for _, want := range []string{"我的 Agent", "专家团", "专家市场", "按分类筛选：全部", "按分类筛选：技术", "按分类筛选：办公", "编程助手", "代码审查助手", "知识库助手"} {
+	for _, want := range []string{"我的专家", "专家团", "专家市场", "按分类筛选：全部", "按分类筛选：技术", "按分类筛选：办公", "编程助手", "代码审查助手", "知识库助手"} {
 		if _, ok := tt.Find(want); !ok {
 			t.Fatalf("expected %q in expert market view", want)
 		}

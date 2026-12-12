@@ -59,7 +59,7 @@ func (a *preview) loadHookSettings(force bool) {
 		data, err := json.Marshal(map[string]any{"hooks": m["hooks"]})
 		var doc nativeHookDocument
 		if err != nil || json.Unmarshal(data, &doc) != nil || doc.Hooks == nil || str(m["revision"]) == "" {
-			s.Error = "无法读取 hooks 配置"
+			s.Error = "无法读取触发器配置"
 			return
 		}
 		s.HookDraft, s.HookSaved, s.HookRevision, s.HookEpoch = string(data), string(data), str(m["revision"]), l.epoch
@@ -73,7 +73,7 @@ func (a *preview) saveHookSettings() {
 	}
 	var doc nativeHookDocument
 	if json.Unmarshal([]byte(s.HookDraft), &doc) != nil || doc.Hooks == nil {
-		s.Error = "Hooks 配置无效"
+		s.Error = "触发器配置无效"
 		return
 	}
 	draft := s.HookDraft
@@ -84,7 +84,7 @@ func (a *preview) saveHookSettings() {
 			return
 		}
 		s.HookRevision, s.HookSaved = str(m["revision"]), draft
-		s.message("Hooks 已保存，下次对应事件生效")
+		s.message("触发器已保存，下次对应事件生效")
 	})
 }
 
@@ -120,7 +120,7 @@ func (a *preview) cancelHookEdit() {
 	s := &a.Settings
 	cancel := func() { s.HookFormOpen = false }
 	if s.hookFormDirty() {
-		a.requestConfirmation("放弃未保存的修改？", "取消编辑将丢弃此 Hook 表单中的修改。", cancel)
+		a.requestConfirmation("放弃未保存的修改？", "取消编辑将丢弃此触发器表单中的修改。", cancel)
 		return
 	}
 	cancel()
@@ -168,7 +168,7 @@ func (a *preview) applyHookForm() {
 	} else if s.HookEditIndex < len(items) {
 		items[s.HookEditIndex] = h
 	} else {
-		s.Error = "Hook 已变化，请重新加载"
+		s.Error = "触发器已变化，请重新加载"
 		return
 	}
 	a.setHookItems(items)
@@ -178,7 +178,7 @@ func (a *preview) applyHookForm() {
 
 func (a *preview) liveHookSettings() {
 	l, s := a.Live, &a.Settings
-	a.note("Hooks 以当前主机账号运行，不经过工具审批，可读取工具参数；请只配置你信任的程序。")
+	a.note("自动触发器（Hooks）以当前主机账号运行，不经过工具审批，可读取工具参数；请只配置你信任的程序。")
 	ui.For(indexedItems(func() []string { return []string{"hooks-load", "hooks-save"} }), func(entry indexed[string]) int { return entry.Index }, func(entry indexed[string]) {
 		_, key := entry.Index, entry.Item
 
@@ -191,27 +191,27 @@ func (a *preview) liveHookSettings() {
 		ui.Show(live(func() bool { return !(l.Loading["hooks-load"]) }), func() {
 			ui.Show(live(func() bool { return !(s.HookEpoch != l.epoch || s.HookRevision == "") }), func() {
 				busy := derived(func() bool { return l.Loading["hooks-save"] })
-				ui.Show(busy.Get, func() { a.note("正在保存 Hooks…") })
+				ui.Show(busy.Get, func() { a.note("正在保存触发器…") })
 				items := derived(func() []nativeHook { return a.hookItems() })
-				a.heading(func() string { return fmt.Sprintf("已配置 Hooks · %d", len(items.Get())) })
+				a.heading(func() string { return fmt.Sprintf("已配置触发器 · %d", len(items.Get())) })
 				ui.Show(live(func() bool { return !s.HookFormOpen }), func() {
 
 					ui.Show(func() bool { return len(items.Get()) == 0 }, func() {
 						ui.Column().Style(style.Gap(4), style.Padding(12), style.Radius(8), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Children(func() {
-							a.text("还没有配置 Hook。").Style(style.FontWeight(600))
-							a.note("新建一个 Hook，指定事件发生时要运行的命令。")
+							a.text("还没有配置触发器。").Style(style.FontWeight(600))
+							a.note("新建一个触发器，指定事件发生时要运行的命令。")
 						})
 					})
 					ui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
 						ui.Show(live(func() bool { return !busy.Get() && s.HookDraft != s.HookSaved }), func() {
-							a.primary("重试保存 Hooks").OnClick(tap(a.saveHookSettings))
-							a.action("新建 Hook").Disabled(busy.Get).OnClick(tap(func() { a.editHook(-1) }))
+							a.primary("重试保存触发器").OnClick(tap(a.saveHookSettings))
+							a.action("新建触发器").Disabled(busy.Get).OnClick(tap(func() { a.editHook(-1) }))
 						}, func() {
-							a.primary("新建 Hook").Disabled(busy.Get).OnClick(tap(func() { a.editHook(-1) }))
+							a.primary("新建触发器").Disabled(busy.Get).OnClick(tap(func() { a.editHook(-1) }))
 						})
-						a.action("重新加载 Hooks").Disabled(busy.Get).OnClick(tap(func() {
+						a.action("重新加载触发器").Disabled(busy.Get).OnClick(tap(func() {
 							if s.HookDraft != s.HookSaved {
-								a.requestConfirmation("放弃未保存的 Hooks 修改？", "重新加载会替换当前编辑内容。", func() { a.loadHookSettings(true) })
+								a.requestConfirmation("放弃未保存的触发器修改？", "重新加载会替换当前编辑内容。", func() { a.loadHookSettings(true) })
 								return
 							}
 							a.loadHookSettings(true)
@@ -233,7 +233,7 @@ func (a *preview) liveHookSettings() {
 							})
 							ui.Text(label.Get).Style(style.Grow(1), style.MinWidth(0))
 							enabled := ui.NewSignal(hook.Enabled)
-							ui.Switch(enabled, "").Label(fmt.Sprintf("启用 Hook %d", i+1)).Disabled(live(func() bool { return busy.Get() || s.HookFormOpen })).OnChange(tap(func() {
+							ui.Switch(enabled, "").Label(fmt.Sprintf("启用触发器 %d", i+1)).Disabled(live(func() bool { return busy.Get() || s.HookFormOpen })).OnChange(tap(func() {
 								updated := a.hookItems()
 								if i >= len(updated) {
 									return
@@ -244,7 +244,7 @@ func (a *preview) liveHookSettings() {
 							}))
 							a.action("编辑").Disabled(live(func() bool { return busy.Get() || s.HookFormOpen })).OnClick(tap(func() { a.editHook(i) }))
 							a.danger("删除").Disabled(live(func() bool { return busy.Get() || s.HookFormOpen })).OnClick(tap(func() {
-								a.requestConfirmation("删除 Hook？", hook.Command, func() {
+								a.requestConfirmation("删除触发器？", hook.Command, func() {
 									updated := a.hookItems()
 									if i >= len(updated) {
 										return
@@ -263,11 +263,11 @@ func (a *preview) liveHookSettings() {
 
 					ui.Show(live(func() bool { return s.HookEditIndex < 0 }), func() {
 
-						a.heading("新建 Hook")
+						a.heading("新建触发器")
 
 					}, func() {
 
-						a.heading("编辑 Hook")
+						a.heading("编辑触发器")
 
 					})
 					a.dropdown("触发事件", &s.HookEvent, []string{"工具执行前", "工具执行后", "任务开始", "任务结束", "上下文压缩前"})
@@ -279,10 +279,10 @@ func (a *preview) liveHookSettings() {
 					a.input("可执行文件（绝对路径）", &s.HookCommand, "例如 /usr/local/bin/check", false)
 					a.multiline("命令参数（每行一个）", &s.HookArgs, 2, 5)
 					a.input("超时（秒）", &s.HookTimeout, "10", false)
-					checkbox(&s.HookEnabled, "启用此 Hook")
+					checkbox(&s.HookEnabled, "启用此触发器")
 					a.note("标准输入为 JSON；工具执行前退出失败或返回 deny 会阻止工具，其余事件失败仅记录日志。命令不自动经过 shell。")
 					ui.Row().Style(style.Gap(8)).Children(func() {
-						a.primary("保存 Hook").Disabled(busy.Get).OnClick(tap(a.applyHookForm))
+						a.primary("保存触发器").Disabled(busy.Get).OnClick(tap(a.applyHookForm))
 						a.action("取消编辑").Disabled(busy.Get).OnClick(tap(a.cancelHookEdit))
 					})
 

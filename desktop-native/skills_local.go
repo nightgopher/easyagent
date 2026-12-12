@@ -150,7 +150,10 @@ func (a *preview) liveLocalSkills() {
 				a.note("主机上还没有技能。可以把含 SKILL.md 的文件夹放进技能目录，或前往「市场」安装。")
 				a.action("去技能市场安装").Style(style.AlignSelf(style.Start)).OnClick(tap(a.openSkillMarket))
 			}, func() {
-				ui.Show(live(func() bool { return len(shown.Get()) == 0 }), func() { a.note("没有匹配的技能。") })
+				ui.Show(live(func() bool { return len(shown.Get()) == 0 }), func() {
+					a.note("没有匹配的技能。")
+					a.action("清空搜索").Style(style.AlignSelf(style.Start)).OnClick(tap(func() { s.LocalSkillQuery = "" }))
+				})
 			})
 			a.note("开关自动保存，新会话生效；已有会话可在工作区刷新技能。")
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
