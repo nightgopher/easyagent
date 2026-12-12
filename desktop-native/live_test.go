@@ -247,12 +247,26 @@ func nativeCoreFixture(t *testing.T) (*preview, *httptest.Server, string, *atomi
 			fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", chunk)
 			return
 		}
-		if str(last["role"]) == "user" && text == "请文档专家帮我改一下活动稿的开头。" {
-			args, _ := json.Marshal(map[string]string{"agent_id": os.Getenv("EASYAGENT_FIXTURE_DOC_EXPERT"), "title": "文档改稿", "prompt": "检查文档第一段"})
-			call := map[string]any{"index": 0, "id": "fixture-dispatch", "type": "function", "function": map[string]any{"name": "host_session_create", "arguments": string(args)}}
+		fixtureCall := func(id, name string, input map[string]string) {
+			args, _ := json.Marshal(input)
+			call := map[string]any{"index": 0, "id": id, "type": "function", "function": map[string]any{"name": name, "arguments": string(args)}}
 			chunk, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"index": 0, "delta": map[string]any{"tool_calls": []any{call}}, "finish_reason": "tool_calls"}}})
 			fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", chunk)
+		}
+		if str(last["role"]) == "user" && text == "请文档专家帮我改一下活动稿的开头。" {
+			fixtureCall("fixture-dispatch", "host_session_create", map[string]string{"agent_id": os.Getenv("EASYAGENT_FIXTURE_DOC_EXPERT"), "title": "文档改稿", "prompt": "检查文档第一段"})
 			return
+		}
+		if str(last["role"]) == "user" && text == "让刚才的专家补上报名日期。" {
+			fixtureCall("fixture-lookup", "host_work_search", map[string]string{"query": "文档改稿"})
+			return
+		}
+		if str(last["tool_call_id"]) == "fixture-lookup" {
+			var page nativeWorkPage
+			if json.Unmarshal([]byte(text), &page) == nil && len(page.Items) == 1 {
+				fixtureCall("fixture-followup", "host_session_send", map[string]string{"session_id": page.Items[0].SessionID, "prompt": "补上报名日期"})
+				return
+			}
 		}
 		if str(last["role"]) != "tool" && strings.Contains(text, "fixture_host_work") {
 			chunk := map[string]any{"choices": []any{map[string]any{"index": 0, "delta": map[string]any{"tool_calls": []any{map[string]any{"index": 0, "id": "fixture-work", "type": "function", "function": map[string]any{"name": "host_work_search", "arguments": `{"view":"open"}`}}}}, "finish_reason": "tool_calls"}}}

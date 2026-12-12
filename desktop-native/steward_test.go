@@ -308,6 +308,7 @@ func TestNativeCoreStewardTaskCardRevision(t *testing.T) {
 	}
 	click(t, tt, "补充要求")
 	parent.TaskRevisions[id].Draft = "缩短第二段"
+	touch()
 	tt.Frame()
 	if dir := os.Getenv("EASYAGENT_PREVIEW_SNAPSHOTS"); dir != "" {
 		saveSnapshot(t, tt, filepath.Join(dir, "steward-chat-edit.png"))
@@ -338,5 +339,85 @@ func TestNativeCoreStewardTaskCardRevision(t *testing.T) {
 	}
 	if a.current() != parent || parent.Draft != "改完后帮我整理成一段群公告。" {
 		t.Fatal("revision changed steward session or draft")
+	}
+	parent.Draft = "让刚才的专家补上报名日期。"
+	a.submitLive()
+	waitNative(t, a, func() bool {
+		for _, m := range parent.Messages {
+			if m.Tool == "host_session_send" && m.Status == "完成" && str(m.Details["session_id"]) == id {
+				return true
+			}
+		}
+		return false
+	})
+	waitNative(t, a, func() bool {
+		var run envelope
+		err := a.Live.Client.request(a.Live.hostCtx, "GET", sessionPath(id)+"/run", nil, &run)
+		return err == nil && run.Run != nil && run.Run.Prompt == "补上报名日期" && run.Run.State == "completed"
+	})
+}
+
+func TestStewardDelegationTreeAndNotifications(t *testing.T) {
+	a := newConnectedPreview(t.TempDir())
+	defer a.closeLive()
+	parent := a.current()
+	parent.RemoteID, parent.AgentID, parent.Workspace = "home", desktopStewardID, "/parent"
+	child := &session{ID: 99, RemoteID: "docs", ParentSessionID: "home", Title: "校对文案", Workspace: "/docs"}
+	a.Sessions = []*session{child, parent}
+	tree := a.sidebarProjects()
+	if len(tree.groups) != 1 || len(tree.children["home"]) != 1 {
+		t.Fatal("expected a single tree across workspaces")
+	}
+	a.observeTaskRun(child, "old", "completed")
+	if child.Unread != 0 {
+		t.Fatal("notified historical result")
+	}
+	a.Live.TaskIndexReady = true
+	a.observeTaskRun(child, "new", "running")
+	a.observeTaskRun(child, "new", "completed")
+	a.observeTaskRun(child, "new", "completed")
+	if child.Unread != 1 || !strings.Contains(a.Live.Notice, "校对文案") {
+		t.Fatal("missing or duplicate completion notice")
+	}
+	child.Pinned = true
+	tree = a.sidebarProjects()
+	if len(tree.groups) != 2 || len(tree.children["home"]) != 0 {
+		t.Fatal("pinned task hidden or duplicated")
+	}
+}
+
+func TestStewardSummaryAndNextStep(t *testing.T) {
+	a := newConnectedPreview(t.TempDir())
+	defer a.closeLive()
+	a.Live.Connected = true
+	s := a.current()
+	s.AgentID = desktopStewardID
+	task := func(id string) *message {
+		return &message{Kind: "tool", Tool: "host_session_create", Status: "完成", Args: map[string]any{"title": id}, Details: map[string]any{"session_id": id}}
+	}
+	s.Messages = []*message{task("older"), {User: true, Text: "安排两位专家核对"}, task("one"), task("two"), {Text: "已经派单。\n下一步：检查排期｜整理成稿"}}
+	a.Live.Data["steward-task/one"] = map[string]any{"state": "completed", "reply": "周五发布"}
+	a.Live.Data["steward-task/two"] = map[string]any{"state": "running"}
+	tt := ui.NewTester(func() { a.stewardNextSteps(s) }, 760, 240)
+	tt.Frame()
+	if tt.HasText("汇总专家回复") {
+		t.Fatal("offered incomplete report")
+	}
+	a.Live.Data["steward-task/two"] = map[string]any{"state": "completed", "reply": "周六发布"}
+	touch()
+	tt.Frame()
+	click(t, tt, "汇总专家回复")
+	if !strings.Contains(s.Draft, "周五发布") || !strings.Contains(s.Draft, "周六发布") || strings.Contains(s.Draft, "older") {
+		t.Fatalf("wrong batch: %s", s.Draft)
+	}
+	s.Draft = ""
+	touch()
+	tt.Frame()
+	click(t, tt, "检查排期")
+	if s.Draft != "检查排期" || s.Sending {
+		t.Fatal("suggestion should populate an editable draft")
+	}
+	if suggestedReplies("正文\n下一步：/clear") != nil {
+		t.Fatal("slash command suggested")
 	}
 }

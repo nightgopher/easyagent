@@ -545,6 +545,9 @@ func (a *preview) transcript() {
 					})
 					a.conversationMessages(s)
 					if a.Live != nil {
+						a.stewardNextSteps(s)
+					}
+					if a.Live != nil {
 						a.runResults(s)
 						a.recoveryView(s)
 					}
@@ -920,12 +923,12 @@ func (a *preview) conversationMessage(s *session, i int, m *message, reveal func
 					})).Style(mygostyle.TextColor(mygostyle.Palette.TextMuted))
 				}, func() {
 					ui.Show(latest, func() {
-						a.renderSessionMarkdown(&m.Markdown, live(func() string { return m.Text }), s, "", true)
+						a.renderSessionMarkdown(&m.Markdown, live(func() string { return stewardReplyText(s, m) }), s, "", true)
 					}, func() {
 						if formatted, summary, isJSON := prettyJSONMessage(m.Text); isJSON {
 							a.renderStructuredJSONCard(fmt.Sprintf("msg-json-%d", i), formatted, summary)
 						} else {
-							a.renderSessionMarkdown(&m.Markdown, live(func() string { return m.Text }), s, "", false)
+							a.renderSessionMarkdown(&m.Markdown, live(func() string { return stewardReplyText(s, m) }), s, "", false)
 						}
 					})
 					ui.Show(live(func() bool { return !latest() }), func() {

@@ -30,6 +30,8 @@ type message struct {
 type nativePlanEntry struct{ Content, Status string }
 
 type session struct {
+	TasksCollapsed                               bool
+	TaskRunID, TaskState                         string
 	StewardTaskPoll                              time.Time
 	TaskRevisions                                map[string]*taskRevision
 	deliverySource                               deliverySource

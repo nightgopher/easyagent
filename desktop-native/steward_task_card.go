@@ -35,7 +35,14 @@ func (a *preview) tickStewardTasks() {
 	if l.Data["business-agents"] == nil && !l.Loading["business-agents"] && l.ResourceErrors["business-agents"] == "" {
 		a.resource("business-agents", "/agents")
 	}
-	for _, m := range s.Messages {
+	pending := 0
+	for key, loading := range l.Loading {
+		if loading && strings.HasPrefix(key, "steward-task/") {
+			pending++
+		}
+	}
+	for i := len(s.Messages) - 1; i >= 0 && pending < 6; i-- {
+		m := s.Messages[i]
 		id := stewardTaskID(m)
 		if id == "" {
 			continue
@@ -49,7 +56,8 @@ func (a *preview) tickStewardTasks() {
 		if expertID := str(object(m.Args)["agent_id"]); state == "" && expertID != "" && a.businessAgentName(expertID) == expertID && !l.Loading["business-agents"] {
 			a.resource("business-agents", "/agents")
 		}
-		if state == "" || state == "running" || state == "waiting_confirmation" || number(v["queued"]) > 0 || (state == "idle" && boolean(m.Details["queued"])) {
+		if state == "" || state == "running" || state == "waiting_confirmation" || number(v["queued"]) > 0 {
+			pending++
 			a.resource(key, sessionPath(id)+"/task-status")
 		}
 	}
@@ -157,7 +165,7 @@ func (a *preview) stewardTaskCard(s *session, m *message, id string) {
 			})
 			ui.Show(live(func() bool { return draft.Open }), func() {
 				ui.Row().Style(style.MinWidth(0), style.Align(style.Center), style.Gap(6), style.Padding(6, 8), style.Radius(10), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Children(func() {
-					textAreaBase(&draft.Draft).Lines(1, 5).Label("给原会话的修改意见").Placeholder(live(func() string { return "回复" + owner.Get() + "…" })).Style(style.Grow(1), style.MinWidth(0), style.FontSize(14), style.Padding(5))
+					textAreaBase(&draft.Draft).Lines(1, 5).Placeholder(live(func() string { return "回复" + owner.Get() + "…" })).Label("给原会话的修改意见").Style(style.Grow(1), style.MinWidth(0), style.FontSize(14), style.Padding(5))
 					iconButton("x", "收起回复").OnClick(tap(func() { draft.Open = false }))
 					iconButton("send", "发送到原会话").Style(style.Background(style.Palette.Accent), style.TextColor(style.Palette.AccentText)).Disabled(live(func() bool { return !l.Connected || l.Loading[sendKey] || strings.TrimSpace(draft.Draft) == "" })).OnClick(tap(func() { a.sendTaskRevision(id, draft) }))
 				})

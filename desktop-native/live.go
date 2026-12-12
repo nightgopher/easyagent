@@ -75,6 +75,7 @@ type liveState struct {
 	LastFileState                                                          string
 	LastDrafts                                                             string
 	LastSave                                                               time.Time
+	TaskIndexReady                                                         bool
 	NextSessionRefresh                                                     time.Time
 	SelectAfterRefresh                                                     string
 	Rename, DeleteSession, NewWorkspace                                    bool
@@ -490,6 +491,7 @@ func (a *preview) connectLive() {
 	}
 	l.epoch++
 	l.SelectAfterRefresh = ""
+	l.TaskIndexReady = false
 	l.NextSessionRefresh = time.Time{}
 	delete(l.Data, "permissions")
 	delete(l.ResourceErrors, "permissions")
@@ -497,7 +499,7 @@ func (a *preview) connectLive() {
 	delete(l.ResourceErrors, "builtin-tools")
 	delete(l.ResourceErrors, "builtin-tools-save")
 	for key := range l.Data {
-		if strings.HasPrefix(key, "business-") || strings.HasPrefix(key, "knowledge-") || key == "agent-memories" {
+		if strings.HasPrefix(key, "steward-task/") || strings.HasPrefix(key, "business-") || strings.HasPrefix(key, "knowledge-") || key == "agent-memories" {
 			delete(l.Data, key)
 			delete(l.ResourceErrors, key)
 		}
@@ -737,6 +739,7 @@ func (a *preview) refreshLiveSessions(prefer string) {
 			s.TeamID = str(m["team_id"])
 			s.TeamName = str(m["team_name"])
 			s.Archived = boolean(m["archived"])
+			a.observeTaskRun(s, str(m["task_run_id"]), str(m["task_state"]))
 			s.Pinned = boolean(m["pinned"])
 			next = append(next, s)
 			if state := str(m["run_state"]); (state == "running" || state == "waiting_confirmation") && (s.Seq == 0 || !s.Running) {
@@ -754,6 +757,7 @@ func (a *preview) refreshLiveSessions(prefer string) {
 				a.NextID++
 			}
 		}
+		l.TaskIndexReady = true
 		a.Sessions = next
 		for _, s := range active {
 			a.subscribe(s)
