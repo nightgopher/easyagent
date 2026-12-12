@@ -106,7 +106,10 @@ func (a Application) BuildTools(o runtime.ToolBuildOptions) []agent.Tool {
 		}
 	}
 	if a.Dispatch != nil {
-		list = append(list, stewardtools.Tools(a.Dispatch)...)
+		list = append(list, stewardtools.Tools(func(ctx context.Context, req stewardtools.DispatchRequest) (string, bool, error) {
+			req.ParentSessionID = o.SessionID
+			return a.Dispatch(ctx, req)
+		})...)
 	}
 	if a.Send != nil {
 		list = append(list, stewardtools.SendTools(a.Send)...)

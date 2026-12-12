@@ -350,6 +350,7 @@ func (a *preview) sidebar() {
 			})
 			ui.Column().Style(mygostyle.Padding(12), mygostyle.Gap(6), mygostyle.BorderColor(mygostyle.Palette.Border), mygostyle.BorderWidth(1, 0, 0, 0)).Children(func() {
 				flatButton("settings", live(func() string { return a.tr("设置") })).Style(mygostyle.Justify(mygostyle.Start)).OnClick(tap(func() { a.openSettings("general") }))
+				a.feishuShortcut()
 				a.text(live(func() string { return mygoLabel() + " · Go 原生" })).Style(mygostyle.FontSize(11), mygostyle.TextColor(mygostyle.Palette.TextMuted), mygostyle.Padding(4, 7))
 			})
 		})

@@ -299,6 +299,7 @@ func (a *preview) liveTick() bool {
 	}
 	a.tickMCPStatus()
 	a.tickWork()
+	a.tickStewardTasks()
 	a.tickConversationWorkflows()
 	if ((a.Settings.Open && a.Settings.Tab == "workflows") || (a.Workbench && l.Workbench.Tab == "workflow")) && l.Client != nil && time.Now().After(l.WorkflowNext) && !l.Loading["workflows"] {
 		l.WorkflowNext = time.Now().Add(3 * time.Second)

@@ -62,7 +62,7 @@ var settingsPages = []settingsPage{
 	{"mcp", "MCP 工具", "link", "为当前主机接入工具服务，管理信任与授权。", "立即生效", 1},
 	{"capabilities", "技能", "code", "管理主机上的全局技能，或从市场安装新技能。", "新会话生效", 1},
 	{"experiments", "电脑控制", "wrench", "启用电脑控制工具，配置审批策略与系统权限。", "新会话生效", 1},
-	{"feishu", "飞书机器人", "feishu", "配置应用凭据、查看桥接状态，并完成私聊配对。", "立即生效", 1},
+	{"connectors", "连接器", "link", "管理当前主机的聊天软件连接。", "", 1},
 	{"agents", "Agent 与专家团", "user", "管理角色、团队和专家市场模板。", "下次执行生效", 2},
 	{"workflows", "动态工作流", "activity", "查看多角色协作的运行状态与执行步骤。", "", 2},
 	{"memory-knowledge", "记忆与知识", "book", "管理知识来源、Agent 独立记忆与人工整理发布。", "", 2},
@@ -71,6 +71,7 @@ var settingsPages = []settingsPage{
 var phoneSpeechSettingsPage = settingsPage{"speech", "语音朗读", "play", "选择朗读服务和声音。", "立即生效", 0}
 
 type localPreferences struct {
+	HideFeishuShortcut  bool                 `json:"hide_feishu_shortcut,omitempty"`
 	SpeechProvider      string               `json:"speech_provider,omitempty"`
 	SpeechAuto          bool                 `json:"speech_auto,omitempty"`
 	SpeechVoice         string               `json:"speech_voice,omitempty"`
@@ -337,6 +338,9 @@ func (a *preview) closeSettings() {
 	a.ReturnToComposer = !phoneClient
 }
 func (s *settingsState) page() settingsPage {
+	if s.Tab == "feishu" {
+		return settingsPage{"feishu", "飞书机器人", "feishu", "配置应用凭据、查看桥接状态，并完成私聊配对。", "立即生效", 1}
+	}
 	if s.Tab == phoneSpeechSettingsPage.ID {
 		return phoneSpeechSettingsPage
 	}
@@ -389,8 +393,8 @@ func settingsPageMatches(p settingsPage, search string) bool {
 		text += " 工具服务 stdio sse 扩展"
 	case "experiments":
 		text += " 屏幕 操控 computer use 桌面控制"
-	case "feishu":
-		text += " 机器人 lark 桥接 扫码"
+	case "connectors":
+		text += " 飞书 feishu im 聊天软件 机器人 lark 桥接 扫码"
 	case "teams":
 		text += " 团队 协作 委派"
 	case "memory-knowledge":

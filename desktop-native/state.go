@@ -30,6 +30,8 @@ type message struct {
 type nativePlanEntry struct{ Content, Status string }
 
 type session struct {
+	StewardTaskPoll                              time.Time
+	TaskRevisions                                map[string]*taskRevision
 	deliverySource                               deliverySource
 	composerHistory                              []string
 	composerHistoryIndex                         int

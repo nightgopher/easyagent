@@ -266,7 +266,7 @@ func (a *preview) liveSidebar() {
 		ui.Column().Style(style.Padding(12), style.Gap(6), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 			ui.Row().Style(style.Gap(10)).Children(func() {
 				flatButton("settings", "设置").Style(style.Justify(style.Start)).OnClick(tap(func() { a.openSettings("general") }))
-				flatButton("chat", "飞书").OnClick(tap(func() { a.openSettings("feishu") }))
+				a.feishuShortcut()
 			})
 
 		})

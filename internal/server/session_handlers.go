@@ -651,7 +651,7 @@ func (s *Server) executeCommand(w http.ResponseWriter, r *http.Request) {
 		}
 		if agentID == agentdata.StewardID && len(fields) > 1 {
 			task := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(req.Command), "/workflow"))
-			id, queued, err := s.dispatchStewardSession(ctx, stewardtools.DispatchRequest{Application: "coding", Prompt: "/workflow " + task})
+			id, queued, err := s.dispatchStewardSession(ctx, stewardtools.DispatchRequest{ParentSessionID: sessionID, Application: "coding", Prompt: "/workflow " + task})
 			if err != nil {
 				writeError(w, http.StatusInternalServerError, err.Error())
 				return

@@ -247,6 +247,13 @@ func nativeCoreFixture(t *testing.T) (*preview, *httptest.Server, string, *atomi
 			fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", chunk)
 			return
 		}
+		if str(last["role"]) == "user" && text == "请文档专家帮我改一下活动稿的开头。" {
+			args, _ := json.Marshal(map[string]string{"agent_id": os.Getenv("EASYAGENT_FIXTURE_DOC_EXPERT"), "title": "文档改稿", "prompt": "检查文档第一段"})
+			call := map[string]any{"index": 0, "id": "fixture-dispatch", "type": "function", "function": map[string]any{"name": "host_session_create", "arguments": string(args)}}
+			chunk, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"index": 0, "delta": map[string]any{"tool_calls": []any{call}}, "finish_reason": "tool_calls"}}})
+			fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", chunk)
+			return
+		}
 		if str(last["role"]) != "tool" && strings.Contains(text, "fixture_host_work") {
 			chunk := map[string]any{"choices": []any{map[string]any{"index": 0, "delta": map[string]any{"tool_calls": []any{map[string]any{"index": 0, "id": "fixture-work", "type": "function", "function": map[string]any{"name": "host_work_search", "arguments": `{"view":"open"}`}}}}, "finish_reason": "tool_calls"}}}
 			encoded, _ := json.Marshal(chunk)
@@ -277,6 +284,18 @@ func nativeCoreFixture(t *testing.T) (*preview, *httptest.Server, string, *atomi
 			chunk := map[string]any{"choices": []any{map[string]any{"index": 0, "delta": map[string]any{"tool_calls": []any{map[string]any{"index": 0, "id": "fixture-call", "type": "function", "function": map[string]any{"name": "write", "arguments": string(args)}}}}, "finish_reason": "tool_calls"}}}
 			encoded, _ := json.Marshal(chunk)
 			fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", encoded)
+			return
+		}
+		if text == "检查文档第一段" || text == "缩短第二段" || str(last["tool_call_id"]) == "fixture-dispatch" {
+			reply := "已核对首段。建议先交代活动日期和报名方式，再写现场安排。"
+			if str(last["tool_call_id"]) == "fixture-dispatch" {
+				reply = "已交给文档专家。你可以在这条对话里查看回复和补充修改意见。"
+			}
+			if text == "缩短第二段" {
+				reply = "第二段已精简为一句话：报名后请凭二维码入场。"
+			}
+			chunk, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"index": 0, "delta": map[string]string{"content": reply}, "finish_reason": "stop"}}})
+			fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", chunk)
 			return
 		}
 		fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"真实核心首段 \"}}]}\n\n")

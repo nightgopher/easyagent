@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -273,5 +275,68 @@ func TestPhoneStewardGuardsUnsavedSettingsAndOffline(t *testing.T) {
 	a.openPhoneSteward()
 	if !a.Settings.Open || a.Live.Error == "" {
 		t.Fatal("offline entry must preserve settings and explain the connection")
+	}
+}
+
+func TestNativeCoreStewardTaskCardRevision(t *testing.T) {
+	a, _, _, _ := nativeCoreFixture(t)
+	var expert nativeBusinessAgent
+	if err := a.Live.Client.request(a.Live.hostCtx, "POST", "/agents", map[string]any{"name": "文档专家", "instructions": "负责改稿"}, &expert); err != nil {
+		t.Fatal(err)
+	}
+	a.openSteward()
+	waitNative(t, a, func() bool { return a.current().AgentID == desktopStewardID && a.current().RemoteID != "" })
+	parent := a.current()
+	t.Setenv("EASYAGENT_FIXTURE_DOC_EXPERT", expert.ID)
+	parent.Draft = "请文档专家帮我改一下活动稿的开头。"
+	a.submitLive()
+	var id string
+	waitNative(t, a, func() bool {
+		for _, m := range parent.Messages {
+			if id = stewardTaskID(m); id != "" {
+				return true
+			}
+		}
+		return false
+	})
+	key := "steward-task/" + id
+	waitNative(t, a, func() bool { return strings.Contains(str(object(a.Live.Data[key])["reply"]), "已核对首段") })
+	parent.Draft = "改完后帮我整理成一段群公告。"
+	tt := ui.NewTester(a.View, 1240, 820)
+	if dir := os.Getenv("EASYAGENT_PREVIEW_SNAPSHOTS"); dir != "" {
+		saveSnapshot(t, tt, filepath.Join(dir, "steward-chat.png"))
+	}
+	click(t, tt, "补充要求")
+	parent.TaskRevisions[id].Draft = "缩短第二段"
+	tt.Frame()
+	if dir := os.Getenv("EASYAGENT_PREVIEW_SNAPSHOTS"); dir != "" {
+		saveSnapshot(t, tt, filepath.Join(dir, "steward-chat-edit.png"))
+	}
+	click(t, tt, "发送到原会话")
+	waitNative(t, a, func() bool { return !parent.TaskRevisions[id].Open })
+	var snapshot envelope
+	waitNative(t, a, func() bool {
+		err := a.Live.Client.request(a.Live.hostCtx, "GET", sessionPath(id)+"/run", nil, &snapshot)
+		return err == nil && snapshot.Run != nil && snapshot.Run.Prompt == "缩短第二段" && snapshot.Run.State == "completed"
+	})
+	waitNative(t, a, func() bool { return strings.Contains(str(object(a.Live.Data[key])["reply"]), "第二段已精简") })
+	var sessions []struct {
+		ID     string
+		Parent string `json:"parent_session_id"`
+	}
+	if err := a.Live.Client.request(a.Live.hostCtx, "GET", "/sessions", nil, &sessions); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, child := range sessions {
+		if child.ID == id && child.Parent == parent.RemoteID {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("expert session lost its steward parent")
+	}
+	if a.current() != parent || parent.Draft != "改完后帮我整理成一段群公告。" {
+		t.Fatal("revision changed steward session or draft")
 	}
 }

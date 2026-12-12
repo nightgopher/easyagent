@@ -28,7 +28,7 @@ func TestSettingsSidebarSearch(t *testing.T) {
 	cases := []struct{ query, page string }{
 		{"api key", "models"}, {"codex", "models"},
 		{"工具服务", "mcp"}, {"屏幕", "experiments"},
-		{"中继", "remote-access"}, {"机器人", "feishu"},
+		{"中继", "remote-access"}, {"机器人", "connectors"}, {"飞书", "connectors"},
 		{"token", "usage"}, {"审批", "permissions"}, {"钩子", "hooks"}, {"触发器", "hooks"},
 		{"知识库", "memory-knowledge"}, {"专家市场", "agents"}, {"专家团", "agents"}, {"团队", "agents"},
 	}
@@ -81,5 +81,26 @@ func TestSettingsRestoreIndividualDefaults(t *testing.T) {
 	recovered.loadPreferences(s.Path)
 	if !reflect.DeepEqual(recovered.Preferences, s.Preferences) {
 		t.Fatal("restored defaults were not persisted")
+	}
+}
+
+func TestConnectorOpensFeishuAndRemembersShortcut(t *testing.T) {
+	a := newPreview()
+	a.Settings.Path = filepath.Join(t.TempDir(), "preferences.json")
+	a.openSettings("connectors")
+	tt := ui.NewTester(a.View, 1240, 820)
+	click(t, tt, "显示在首页侧边栏")
+	click(t, tt, "打开")
+	if a.Settings.Tab != "feishu" {
+		t.Fatal("connector did not open Feishu settings")
+	}
+	click(t, tt, "返回连接器")
+	if a.Settings.Tab != "connectors" {
+		t.Fatal("did not return to the connector list")
+	}
+	reloaded := newSettings()
+	reloaded.loadPreferences(a.Settings.Path)
+	if !reloaded.Preferences.HideFeishuShortcut {
+		t.Fatal("sidebar preference did not persist")
 	}
 }
