@@ -69,12 +69,13 @@ func TestApprovalAndArchive(t *testing.T) {
 			for a.current().Running {
 				a.tick()
 			}
+			touch()
 			tt.Frame()
-			if !tt.HasText("审批完成。") {
+			if !tt.HasText("审批完成。 已显示模拟测试结果，没有执行真实工具。你可以继续发消息，或从这条回复创建分支。") {
 				t.Fatal("approval result missing")
 			}
 		} else {
-			if !tt.HasText("已拒绝。") {
+			if !tt.HasText("已拒绝。 演示工具未执行，你可以继续对话。") {
 				t.Fatal("rejection missing")
 			}
 		}
@@ -168,7 +169,7 @@ func TestPreviewSnapshots(t *testing.T) {
 		a := newPreview()
 		a.Active = spec.active
 		a.Workbench = spec.workbench
-		tt := ui.NewTester(a.View, int(spec.w), int(spec.h))
+		tt := ui.NewTester(a.View, float32(int(spec.w)), float32(int(spec.h)))
 		if spec.name == "compact" {
 			click(t, tt, "消息输入")
 			tt.Type("/")
@@ -241,7 +242,7 @@ func TestPermissionMenuAlignmentAndKeyboard(t *testing.T) {
 	}{{1240, 820, true}, {900, 680, false}, {900, 680, true}} {
 		a := newPreview()
 		a.Workbench = size.workbench
-		tt := ui.NewTester(a.View, size.w, size.h)
+		tt := ui.NewTester(a.View, float32(size.w), float32(size.h))
 		anchor, _ := tt.Find("每次询问")
 		click(t, tt, "每次询问")
 		first, ok := tt.Find("权限：每次询问")
@@ -276,7 +277,7 @@ func TestModelMenuEmptyAndMenuDismissal(t *testing.T) {
 		t.Fatal("model search empty state missing")
 	}
 	composer, _ := tt.Find("消息输入")
-	tt.ClickAt(composer.X+8, composer.Y+8)
+	tt.ClickAt(ui.Point{X: composer.X + 8, Y: composer.Y + 8})
 	if a.ModelMenu {
 		t.Fatal("outside click did not dismiss menu")
 	}
@@ -301,7 +302,7 @@ func TestPermissionSnapshots(t *testing.T) {
 	}{{"permission", 1240, 820, true}, {"permission-compact", 900, 680, true}, {"model-menu", 1240, 820, true}} {
 		a := newPreview()
 		a.Workbench = spec.workbench
-		tt := ui.NewTester(a.View, spec.w, spec.h)
+		tt := ui.NewTester(a.View, float32(spec.w), float32(spec.h))
 		if spec.name == "model-menu" {
 			click(t, tt, "coding")
 		} else {
@@ -327,7 +328,7 @@ func TestCommandsAnchorAboveComposer(t *testing.T) {
 	}{{"slash-input", 1240, 820, true, false}, {"slash-compact", 900, 680, false, false}, {"slash-compact-workbench", 900, 680, true, false}, {"slash-tall-input", 900, 680, true, true}} {
 		a := newPreview()
 		a.Workbench = spec.workbench
-		tt := ui.NewTester(a.View, spec.w, spec.h)
+		tt := ui.NewTester(a.View, float32(spec.w), float32(spec.h))
 		click(t, tt, "消息输入")
 		if spec.long {
 			tt.Type(strings.Repeat("这是一条多行草稿。", 50))

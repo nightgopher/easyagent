@@ -10,6 +10,7 @@ import (
 
 type message struct {
 	deliverySource                               deliverySource
+	toolGroup, processGroup                      *toolGroupState
 	WaitingSince                                 time.Time
 	Args                                         any
 	ExpansionTouched                             bool
@@ -27,6 +28,7 @@ type message struct {
 	Steps []string
 }
 type nativePlanEntry struct{ Content, Status string }
+
 type session struct {
 	deliverySource                               deliverySource
 	composerHistory                              []string
@@ -68,7 +70,7 @@ type session struct {
 	Title, Project, Draft, Model                 string
 	Messages                                     []*message
 	Archived                                     bool
-	Scroll                                       ui.ScrollState
+	Scroll                                       scrollState
 	ScrollCooldown                               time.Time
 	LastUserScrollY                              float32
 	Running                                      bool
@@ -78,11 +80,13 @@ type session struct {
 	// AutoApprove holds approval scopes the user allowed for the rest of this
 	// session in this window (see approvalScope); RejectReason is the optional
 	// reason typed on the approval card.
-	AutoApprove  map[string]bool
-	RejectReason string
+	AutoApprove                                   map[string]bool
+	RejectReason                                  string
+	confirmationAttemptRun, confirmationAttemptID string
+	confirmationAttempted                         bool
 }
+
 type preview struct {
-	phoneBarStyle                                                                  mygo.BarStyle
 	PhonePair                                                                      phonePairState
 	UpdaterReady                                                                   bool
 	Window                                                                         *mygo.Window
@@ -102,7 +106,7 @@ type preview struct {
 	ModelMenu, PermissionMenu, MoreMenu, HostMenu, SlashMenu, NewMenu, ContextMenu bool
 	ModelSearch                                                                    string
 	Permission                                                                     string
-	Composer                                                                       ui.Handle
+	Composer                                                                       ui.Element
 	ReturnToComposer                                                               bool
 }
 
@@ -176,7 +180,8 @@ func (a *preview) newSession() {
 	a.Archived = false
 	a.Search = ""
 	a.selectSession(s.ID)
-	a.Composer.Focus()
+	// The pane is made anew for the session: the composer it makes takes the focus asked for.
+	a.ReturnToComposer = true
 }
 func (a *preview) fork(index int) {
 	if a.Live != nil {
@@ -196,7 +201,7 @@ func (a *preview) fork(index int) {
 }
 func follow(s *session) {
 	s.ScrollCooldown = time.Time{}
-	s.Scroll.Y = math.MaxFloat32
+	s.Scroll.ScrollTo(math.MaxFloat32)
 }
 func (a *preview) submit() {
 	if a.Live != nil {
@@ -238,7 +243,7 @@ func (a *preview) tick() bool {
 			continue
 		}
 		changed = true
-		following := s.Scroll.Y >= s.Scroll.MaxY-12
+		following := s.Scroll.Y() >= s.Scroll.MaxY()-12
 		s.Position = min(s.Position+3, len(s.Reply))
 		s.Messages[len(s.Messages)-1].Text = string(s.Reply[:s.Position])
 		if following {

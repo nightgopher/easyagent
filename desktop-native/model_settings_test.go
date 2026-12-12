@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"net/http"
 	"net/http/httptest"
@@ -176,7 +177,7 @@ func TestGlobalModelSettingsLayoutAndEditing(t *testing.T) {
 			a.Settings.Tab = "models"
 			a.Live.Data["models"] = map[string]any{"current": map[string]any{"id": "global-default"}}
 			a.current().Model = "session-override"
-			tt := ui.NewTester(a.View, width, 820)
+			tt := ui.NewTester(a.View, float32(width), 820)
 			for _, text := range []string{"全局模型配置", "主机默认模型", "global-default", "当前会话模型", "session-override"} {
 				if !tt.HasText(text) {
 					t.Fatal("missing context", text)
@@ -189,7 +190,10 @@ func TestGlobalModelSettingsLayoutAndEditing(t *testing.T) {
 			if _, ok := tt.Find("全局模型服务地址"); !ok {
 				t.Fatal("missing global connection form")
 			}
+			tt.Scroll(ui.Point{X: float32(width) - 120, Y: 700}, 0, 350)
+			tt.Frame()
 			a.Live.Loading["model-save"] = true
+			touch()
 			tt.Frame()
 			click(t, tt, "全局默认模型")
 			tt.Type("must-not-edit")
@@ -197,6 +201,7 @@ func TestGlobalModelSettingsLayoutAndEditing(t *testing.T) {
 				t.Fatal("busy form still editable")
 			}
 			a.Live.Loading["model-save"] = false
+			touch()
 			tt.Frame()
 			a.Live.Data["model-check"] = map[string]any{"message": "old catalog", "data": []any{map[string]any{"id": "old-model"}}}
 			click(t, tt, "全局模型服务地址")
@@ -217,8 +222,8 @@ func TestGlobalModelCatalogVirtualizesAndSearchesAfterScrolling(t *testing.T) {
 		data[i] = map[string]any{"id": fmt.Sprintf("model-%04d", i)}
 	}
 	a.Live.Data["model-check"] = map[string]any{"data": data}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Scroll(c).Grow(1).Children(func() { a.liveModelSettings(c) })
+	tt := ui.NewTester(func() {
+		ui.ScrollView().Style(style.Grow(1)).Children(func() { a.liveModelSettings() })
 	}, 900, 1400)
 	if len(tt.Texts()) > 200 {
 		t.Fatalf("built the entire default model catalog: %d texts", len(tt.Texts()))
@@ -227,14 +232,15 @@ func TestGlobalModelCatalogVirtualizesAndSearchesAfterScrolling(t *testing.T) {
 	if !ok || viewport.H == 0 {
 		t.Fatal("missing model catalog")
 	}
-	tt.Scroll(viewport.X+viewport.W/2, viewport.Y+viewport.H/2, 0, 100000)
+	tt.Scroll(ui.Point{X: viewport.X + viewport.W/2, Y: viewport.Y + viewport.H/2}, 0, 100000)
 	for range 3 {
 		tt.Frame()
 	}
 	if _, ok := tt.Find("设为默认模型：model-1199"); !ok {
 		t.Fatal("last catalog model unreachable")
 	}
-	a.Settings.ModelCatalogSearch = "0050"
+	click(t, tt, "搜索检测到的模型")
+	tt.Type("0050")
 	tt.Frame()
 	click(t, tt, "设为默认模型：model-0050")
 	if a.Settings.Model != "model-0050" || len(tt.Texts()) > 200 {
@@ -361,7 +367,7 @@ func TestDefaultModelMenuScrollAndKeyboard(t *testing.T) {
 				a.Live.Models = append(a.Live.Models, fmt.Sprintf("catalog-model-%03d", i))
 			}
 			a.Live.Data["models"] = map[string]any{"current": map[string]any{"id": "coding"}}
-			tt := ui.NewTester(a.View, width, 640)
+			tt := ui.NewTester(a.View, float32(width), 640)
 			trigger, ok := tt.Find("选择主机默认模型")
 			if !ok || trigger.W < 180 || trigger.H < 31.9 || trigger.H > 32.1 {
 				t.Fatalf("default model trigger too small or mis-sized: %+v", trigger)
@@ -378,8 +384,8 @@ func TestDefaultModelMenuScrollAndKeyboard(t *testing.T) {
 			if dir := os.Getenv("EASYAGENT_PREVIEW_SNAPSHOTS"); dir != "" {
 				saveSnapshot(t, tt, filepath.Join(dir, fmt.Sprintf("default-model-menu-%d.png", width)))
 			}
-			tt.Move(viewport.X+viewport.W/2, viewport.Y+viewport.H/2)
-			tt.Scroll(viewport.X+viewport.W/2, viewport.Y+viewport.H/2, 0, 100000)
+			tt.MoveTo(ui.Point{X: viewport.X + viewport.W/2, Y: viewport.Y + viewport.H/2})
+			tt.Scroll(ui.Point{X: viewport.X + viewport.W/2, Y: viewport.Y + viewport.H/2}, 0, 100000)
 			for range 5 {
 				tt.Frame()
 			}
@@ -396,12 +402,45 @@ func TestDefaultModelMenuScrollAndKeyboard(t *testing.T) {
 			}
 			tt.Key(0, ui.KeyEnd)
 			tt.Frame()
+			// Modifier changes can also re-dispatch pointer tracking without
+			// moving the pointer; they must not steal the keyboard highlight.
+			tt.HoldModifiers(ui.Shift)
+			tt.HoldModifiers(0)
 			tt.Key(0, ui.KeyEnter)
 			if a.Settings.DefaultModelChoice != "catalog-model-136" || a.Live.Loading["model-default"] || str(object(object(a.Live.Data["models"])["current"])["id"]) != "coding" {
-				t.Fatal("selection did not update the draft independently of saving")
+				t.Fatalf("selection did not update the draft independently of saving: choice=%q loading=%v current=%q", a.Settings.DefaultModelChoice, a.Live.Loading["model-default"], str(object(object(a.Live.Data["models"])["current"])["id"]))
 			}
 			if _, ok := tt.Find("选择主机默认模型选项列表"); ok {
 				t.Fatal("selection did not close menu")
+			}
+
+			// Moving the pointer after keyboard navigation must still highlight
+			// an option, and clicking an option must still select it.
+			click(t, tt, "选择主机默认模型")
+			tt.Key(0, ui.KeyHome)
+			tt.Frame()
+			if err := tt.Hover("catalog-model-002"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Key(0, ui.KeyEnter)
+			if a.Settings.DefaultModelChoice != "catalog-model-002" {
+				t.Fatalf("pointer movement did not highlight option: %q", a.Settings.DefaultModelChoice)
+			}
+			click(t, tt, "选择主机默认模型")
+			click(t, tt, "catalog-model-003")
+			if a.Settings.DefaultModelChoice != "catalog-model-003" {
+				t.Fatalf("pointer click did not select option: %q", a.Settings.DefaultModelChoice)
+			}
+			trigger, _ = tt.Find("选择主机默认模型")
+			tt.PressButton(trigger.Center(), 0, 1)
+			target, ok := tt.Find("catalog-model-004")
+			if !ok {
+				t.Fatal("missing option for pointer drag")
+			}
+			tt.MoveTo(target.Center())
+			tt.ReleaseButton(target.Center(), 0)
+			if a.Settings.DefaultModelChoice != "catalog-model-004" {
+				t.Fatalf("pointer drag did not select option: %q", a.Settings.DefaultModelChoice)
 			}
 		})
 	}
@@ -532,7 +571,7 @@ func TestModelSourceControlsFitSettingsPage(t *testing.T) {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			a := alignmentPreview(t)
 			a.Settings.Open, a.Settings.Tab = true, "models"
-			tt := ui.NewTester(a.View, width, 1100)
+			tt := ui.NewTester(a.View, float32(width), 1100)
 			for _, label := range []string{"ChatGPT 订阅登录", "OpenAI API Key", "智谱 GLM Coding Plan", "火山引擎 Coding Plan"} {
 				box, ok := tt.Find(label)
 				if !ok || box.X < 0 || box.X+box.W > float32(width) {

@@ -41,7 +41,7 @@ func TestBuiltinToolsSettingsLayoutAndUnavailableHost(t *testing.T) {
 			a.Settings.Open, a.Settings.Tab = true, "permissions"
 			a.Live.Data["permissions"] = map[string]any{"default_mode": "ask", "feishu_mode": "full"}
 			a.Live.Data["builtin-tools"] = builtinFixture(t)
-			tt := ui.NewTester(a.View, width, 1200)
+			tt := ui.NewTester(a.View, float32(width), 1200)
 			for _, label := range []string{"内置工具", "联网搜索", "读取网页", "终端命令", "读取文件", "修改文件"} {
 				if !tt.HasText(label) {
 					t.Fatalf("missing setting %q", label)
@@ -57,12 +57,14 @@ func TestBuiltinToolsSettingsLayoutAndUnavailableHost(t *testing.T) {
 				saveSnapshot(t, tt, filepath.Join(dir, fmt.Sprintf("builtin-tools-%d.png", width)))
 			}
 			a.Settings.Preferences.Language = "English"
+			touch()
 			tt.Frame()
 			if !tt.HasText("Built-in tools") || !tt.HasText("Web search") {
 				t.Fatal("missing English tool settings")
 			}
 			a.Settings.Preferences.Language = "中文"
 			delete(a.Live.Data, "builtin-tools")
+			touch()
 			tt.Frame()
 			if !tt.HasText("无法读取工具设置；请连接支持此功能的运行主机。") {
 				t.Fatal("unsupported host must not be displayed as disabled")

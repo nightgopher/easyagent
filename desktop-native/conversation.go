@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -78,122 +79,181 @@ func copyNativeConversation(s *session) string {
 	}
 	return strings.Join(parts, "\n\n")
 }
-func (a *preview) conversationFind(c *ui.Context, s *session) {
-	editorFocused := false
-	if f := a.Live.Workbench.Files[a.Live.Workbench.ActiveFile]; f != nil {
-		editorFocused = (f.Code != nil && f.Code.Focused()) || (f.Markdown.source != nil && f.Markdown.source.Focused())
-	}
-	for _, m := range s.Messages {
-		if m.Markdown.source != nil && m.Markdown.source.Focused() {
-			editorFocused = true
+func (a *preview) conversationFind(s *session) {
+	editorFocused := derived(func() bool {
+		editorFocused := false
+		if f := a.Live.Workbench.Files[a.Live.Workbench.ActiveFile]; f != nil {
+			editorFocused = (f.Code != nil && f.Code.Focused()) || (f.Markdown.source != nil && f.Markdown.source.Focused())
 		}
-	}
-	if !editorFocused && c.Shortcut(ui.Cmd, ui.KeyF) {
-		s.FindOpen = true
-		s.FindFocus = true
-	}
-
-	if !s.FindOpen {
-		return
-	}
-	matches := conversationMatches(s.Messages, s.FindQuery)
-	if len(matches) > 0 {
-		s.FindIndex = (s.FindIndex + len(matches)) % len(matches)
-	} else {
-		s.FindIndex = 0
-	}
-	ui.Row(c.Key("conversation-find/"+s.RemoteID)).Gap(8).Padding(8, 20).Background(c.Theme().Surface).BorderWidth(0, 0, 1, 0).BorderColor(c.Theme().Border).Children(func() {
-		icon(c, "search")
-		input := ui.TextInput(c, &s.FindQuery).Label("搜索当前会话内容").Placeholder("搜索消息、工具参数和输出…").Grow(1).MinWidth(0)
-		if s.FindFocus {
-			input.AutoFocus()
-			s.FindFocus = false
+		for _, m := range s.Messages {
+			if m.Markdown.source != nil && m.Markdown.source.Focused() {
+				editorFocused = true
+			}
 		}
-		if input.Changed() {
-			s.FindIndex = 0
-			s.FindJump = true
-		}
-		if input.FocusWithin() && input.Shortcut(ui.Shift, ui.KeyEnter) {
-			s.FindIndex--
-			s.FindJump = true
-		} else if input.Submitted() {
-			s.FindIndex++
-			s.FindJump = true
-		}
-		label := "0 / 0"
-		if len(matches) > 0 {
-			label = fmt.Sprintf("%d / %d", s.FindIndex%len(matches)+1, len(matches))
-		}
-		ui.Text(c, label).FontSize(11).TextColor(c.Theme().TextMuted)
-		iconButton(c, "chevron-up", "上一个匹配").Disabled(len(matches) == 0).OnClick(func() { s.FindIndex--; s.FindJump = true })
-		iconButton(c, "chevron-down", "下一个匹配").Disabled(len(matches) == 0).OnClick(func() { s.FindIndex++; s.FindJump = true })
-		iconButton(c, "x", "关闭会话搜索").OnClick(func() { s.FindOpen = false; s.FindQuery = ""; a.ReturnToComposer = true })
+		return editorFocused
 	})
-	if c.Shortcut(0, ui.KeyEscape) {
-		s.FindOpen = false
-		s.FindQuery = ""
-		a.ReturnToComposer = true
-	}
-}
-func (a *preview) conversationMessages(c *ui.Context, s *session) {
-	selected := -1
-	if s.FindOpen {
-		matches := conversationMatches(s.Messages, s.FindQuery)
-		if len(matches) > 0 {
-			selected = matches[(s.FindIndex%len(matches)+len(matches))%len(matches)].Index
+	ui.Show(live(func() bool { return !editorFocused.Get() }), func() {
+		ui.Shortcut(ui.Cmd, ui.KeyF, tap(func() {
+			s.FindOpen = true
+			s.FindFocus = true
+		}))
+	})
+
+	ui.Show(live(func() bool { return !(!s.FindOpen) }), func() {
+		matches := derived(func() []conversationMatch { return conversationMatches(s.Messages, s.FindQuery) })
+		if len(matches.Peek()) > 0 {
+			s.FindIndex = (s.FindIndex + len(matches.Peek())) % len(matches.Peek())
+		} else {
+			s.FindIndex = 0
 		}
-	}
-	if s.Sending && !s.Running {
-		ui.Text(c, "正在提交消息…").TextColor(c.Theme().TextMuted).Role(ui.RoleStatus)
-	}
+		ui.Row().Key("conversation-find/"+s.RemoteID).Style(style.Gap(8), style.Padding(8, 20), style.Background(style.Palette.Surface), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+			icon("search")
+			input := textInput(&s.FindQuery).Placeholder("搜索消息、工具参数和输出…")
+			input.Label("搜索当前会话内容").Style(style.Grow(1), style.MinWidth(0))
+			ui.Show(live(func() bool { return s.FindFocus }), func() {
+
+				input.AutoFocus()
+				s.FindFocus = false
+
+			})
+			input.OnChange(tap(func() { s.FindIndex = 0; s.FindJump = true }))
+			input.OnTextKey(tapB1(func(event ui.TextKey) bool {
+				if event.Key == ui.KeyEnter && event.Mods == ui.Shift {
+					s.FindIndex--
+					s.FindJump = true
+					return true
+				}
+				return false
+			}))
+			input.OnSubmit(tap(func() { s.FindIndex++; s.FindJump = true }))
+			label := derived(func() string {
+				label := "0 / 0"
+				if len(matches.Peek()) > 0 {
+					label = fmt.Sprintf("%d / %d", (s.FindIndex%len(matches.Get())+len(matches.Get()))%len(matches.Get())+1, len(matches.Get()))
+				}
+				return label
+			})
+			ui.Text(label.Get).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+			iconButton("chevron-up", "上一个匹配").Disabled(live(func() bool { return len(matches.Get()) == 0 })).OnClick(tap(func() { s.FindIndex--; s.FindJump = true }))
+			iconButton("chevron-down", "下一个匹配").Disabled(live(func() bool { return len(matches.Get()) == 0 })).OnClick(tap(func() { s.FindIndex++; s.FindJump = true }))
+			iconButton("x", "关闭会话搜索").OnClick(tap(func() { s.FindOpen = false; s.FindQuery = ""; a.ReturnToComposer = true }))
+		})
+		// TODO(mygo 1.0): this handler changes s.FindOpen, s.FindQuery, a.ReturnToComposer, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		ui.Shortcut(0, ui.KeyEscape, tap(func() {
+			s.FindOpen = false
+			s.FindQuery = ""
+			a.ReturnToComposer = true
+		}))
+	}, func() {
+
+		return
+
+	})
+}
+
+type conversationUnit struct {
+	kind     string
+	start    int
+	end      int
+	selected int
+	first    *message
+	process  processRange
+}
+
+func (a *preview) conversationUnits(s *session, selected int) []conversationUnit {
+	var units []conversationUnit
 	for i := 0; i < len(s.Messages); {
-		if a.Live != nil && !s.Messages[i].User {
+		m := s.Messages[i]
+		if a.Live != nil && !m.User {
 			p := conversationProcess(s, i)
-			// Existing consecutive tool groups already have the desired compact display.
-			// Use the turn container when reasoning or intermediate prose needs grouping.
-			needsProcess := false
 			limit := p.End
 			if p.Answer >= 0 {
 				limit = p.Answer
 			}
+			needsProcess := false
 			for j := i; j < limit; j++ {
 				if s.Messages[j].Kind == "thought" || (s.Messages[j].Kind == "" && s.Messages[j].Tool == "") {
 					needsProcess = true
+					break
 				}
 			}
 			if needsProcess {
-				a.processMessages(c, s, p, selected)
+				match := -1
+				if selected >= i && selected < p.End {
+					match = selected
+				}
+				units = append(units, conversationUnit{kind: "process", start: i, end: p.End, selected: match, first: m, process: p})
 				i = p.End
 				continue
 			}
 		}
-
-		if a.Live != nil && s.Messages[i].Kind == "tool" {
+		if a.Live != nil && m.Kind == "tool" {
 			end := i + 1
 			for end < len(s.Messages) && s.Messages[end].Kind == "tool" {
 				end++
 			}
-			a.toolGroup(c.Key(i), s, i, end, selected)
+			match := -1
+			if selected >= i && selected < end {
+				match = selected
+			}
+			units = append(units, conversationUnit{kind: "tools", start: i, end: end, selected: match, first: m})
 			i = end
 			continue
 		}
-		a.conversationRow(c.Key(i), s, i, selected)
+		match := -1
+		if selected == i {
+			match = selected
+		}
+		units = append(units, conversationUnit{kind: "message", start: i, end: i + 1, selected: match, first: m})
 		i++
 	}
+	return units
 }
-func (a *preview) conversationRow(c *ui.Context, s *session, index, selected int) {
-	row := ui.Column(c).MinWidth(0).Gap(8)
-	if index == selected {
-		row.Background(c.Theme().Accent.Alpha(.07)).Radius(6).Label("当前搜索匹配")
-		if s.FindJump {
-			row.ScrollIntoView()
-			s.FindJump = false
+
+func (a *preview) conversationMessages(s *session) {
+	selected := derived(func() int {
+		if s.FindOpen {
+			matches := conversationMatches(s.Messages, s.FindQuery)
+			if len(matches) > 0 {
+				return matches[(s.FindIndex%len(matches)+len(matches))%len(matches)].Index
+			}
 		}
+		return -1
+	})
+	ui.Show(live(func() bool { return s.Sending && !s.Running }), func() {
+		ui.Text("正在提交消息…").Style(style.TextColor(style.Palette.TextMuted)).Role(ui.RoleStatus)
+	})
+	units := derived(func() []conversationUnit { return a.conversationUnits(s, selected.Get()) })
+	ui.For(units, func(unit conversationUnit) string { return fmt.Sprintf("%s/%d", unit.kind, unit.start) }, func(unit conversationUnit) {
+		switch unit.kind {
+		case "process":
+			a.processMessages(s, unit.process, unit.selected)
+		case "tools":
+			a.toolGroup(s, unit.start, unit.end, unit.selected)
+		default:
+			a.conversationRow(s, unit.start, unit.selected)
+		}
+	})
+}
+
+func (a *preview) conversationRow(s *session, index, selected int) {
+	row := ui.Column().Style(style.MinWidth(0), style.Gap(8))
+	if index == selected {
+		row.Style(style.Background(style.Palette.Accent.Alpha(.07))).Style(style.Radius(6)).Label("当前搜索匹配")
+		ui.Watch(live(func() bool { return s.FindJump }), func(jump, _ bool) {
+			if jump {
+				row.ScrollIntoView(ui.ScrollIntoViewOptions{})
+				s.FindJump = false
+				touch()
+			}
+		})
 	}
 	// Message actions stay hidden until the row is hovered or holds focus, so
 	// history reads cleanly; keyboard users reveal them by tabbing in.
-	reveal := row.Hovered() || row.FocusWithin()
-	row.Children(func() { a.conversationMessage(c, s, index, s.Messages[index], reveal) })
+	hovered := ui.NewSignal(false)
+	row.OnHover(func(in bool) { hovered.Set(in) })
+	reveal := func() bool { return hovered.Get() || row.FocusWithin() }
+	row.Children(func() { a.conversationMessage(s, index, s.Messages[index], reveal) })
 }
 
 type toolGroupState struct {
@@ -202,104 +262,135 @@ type toolGroupState struct {
 	Density                        string
 }
 
-func (a *preview) toolGroup(c *ui.Context, s *session, start, end, selected int) {
-	tools := s.Messages[start:end]
-	running, failed, success, declined, commands := false, false, 0, 0, 0
-	files := map[string]bool{}
-	duration := 0.0
-	for _, m := range tools {
-		running = running || m.Status == "执行中"
-		failed = failed || m.Status == "失败" || m.Status == "未完成"
-		if m.Status == "完成" {
-			success++
-		}
-		if m.Status == "已拒绝" {
-			declined++
-		}
-		if str(object(m.Args)["command"]) != "" {
-			commands++
-		}
-		if path := toolFilePath(m); path != "" {
-			files[path] = true
-		}
-		duration += m.DurationMS
+func (a *preview) toolGroup(s *session, start, end, selected int) {
+	type metrics struct {
+		running, failed                    bool
+		success, declined, commands, files int
+		duration                           float64
+		density                            string
 	}
-	root := ui.Column(c).MinWidth(0).Gap(5)
-	state := ui.Local(root, "group", func() toolGroupState {
-		return toolGroupState{Open: running || failed, Running: running, Failed: failed, Shown: 25, Density: s.Density}
+	stats := derived(func() metrics {
+		var out metrics
+		out.density = s.Density
+		files := map[string]bool{}
+		for i := start; i < min(end, len(s.Messages)); i++ {
+			m := s.Messages[i]
+			out.running = out.running || m.Status == "执行中"
+			out.failed = out.failed || m.Status == "失败" || m.Status == "未完成"
+			if m.Status == "完成" {
+				out.success++
+			}
+			if m.Status == "已拒绝" {
+				out.declined++
+			}
+			if str(object(m.Args)["command"]) != "" {
+				out.commands++
+			}
+			if path := toolFilePath(m); path != "" {
+				files[path] = true
+			}
+			out.duration += m.DurationMS
+		}
+		out.files = len(files)
+		return out
 	})
-	if state.Density != s.Density {
-		state.Density = s.Density
-		state.Touched = false
-		state.Open = running || failed || s.Density == "verbose"
-		state.Failed = failed
+	first := s.Messages[start]
+	if first.toolGroup == nil {
+		current := stats.Peek()
+		first.toolGroup = &toolGroupState{Open: current.running || current.failed, Running: current.running, Failed: current.failed, Shown: 25, Density: current.density}
 	}
-	// 失败出现时自动展开一次；用户手动收起后不再强制打开，
-	// 只更新 Failed 标记，下次新失败再自动展开。
-	if failed && !state.Failed {
-		state.Open = true
-		state.Touched = true
-	}
-	state.Failed = failed
-	if state.Running && !running && !state.Touched {
-		state.Open = false
-	}
-	state.Running = running
+	state := first.toolGroup
 	if selected >= start && selected < end {
 		state.Open = true
 		state.Shown = max(state.Shown, selected-start+1)
 	}
-	title := fmt.Sprintf("%d 个工具调用", len(tools))
-	if commands > 0 {
-		title += fmt.Sprintf(" · %d 条命令", commands)
-	}
-	if len(files) > 0 {
-		title += fmt.Sprintf(" · %d 个文件", len(files))
-	}
-	status := fmt.Sprintf("%d 成功", success)
-	if failed {
-		status += " · 有失败"
-	}
-	if declined > 0 {
-		status += fmt.Sprintf(" · %d 已拒绝", declined)
-	}
-	if running {
-		status = "执行中 · " + status
-	}
-	if duration > 0 {
-		status += fmt.Sprintf(" · %.1fs", duration/1000)
-	}
-	root.Children(func() {
-		head := ui.ButtonBase(c).Label("工具组："+title).FillWidth().MinWidth(0).Padding(9, 10).Gap(8).Radius(7).Background(c.Theme().Surface).Expanded(state.Open).OnClick(func() { state.Open = !state.Open; state.Touched = true })
-		head.Children(func() {
-			glyph := "chevron-right"
-			if state.Open {
-				glyph = "chevron-down"
-			}
-			icon(c, glyph)
-			icon(c, "wrench")
-			ui.Text(c, title).FontSize(12).Grow(1).MinWidth(0).SingleLine()
-			ui.Text(c, status).FontSize(10).TextColor(c.Theme().TextMuted)
-		})
-		if !state.Open {
-			return
+	ui.Watch(live(func() metrics { return stats.Get() }), func(current, _ metrics) {
+		changed := false
+		if state.Density != current.density {
+			state.Density, state.Touched = current.density, false
+			state.Open = current.running || current.failed || current.density == "verbose"
+			state.Failed = current.failed
+			changed = true
 		}
-		for i := start; i < min(end, start+state.Shown); i++ {
-			m := s.Messages[i]
-			// 搜索命中行展开一次即可；不每帧强制覆盖用户的手动折叠。
-			if selected == i && !m.ExpansionTouched {
-				m.Expanded = true
-				m.ExpansionTouched = true
-			}
-			a.conversationRow(c.Key(i), s, i, selected)
+		if current.failed && !state.Failed {
+			state.Open, state.Touched = true, true
+			changed = true
 		}
-		if state.Shown < len(tools) {
-			a.action(c, fmt.Sprintf("显示更多调用（还剩 %d 个）", len(tools)-state.Shown)).AlignSelf(ui.Start).OnClick(func() { state.Shown += 25 })
+		if state.Running && !current.running && !state.Touched {
+			state.Open = false
+			changed = true
+		}
+		state.Running, state.Failed = current.running, current.failed
+		if changed {
+			touch()
 		}
 	})
-	for i := start; i < end; i++ {
+	title := live(func() string {
+		m := stats.Get()
+		text := fmt.Sprintf("%d 个工具调用", end-start)
+		if m.commands > 0 {
+			text += fmt.Sprintf(" · %d 条命令", m.commands)
+		}
+		if m.files > 0 {
+			text += fmt.Sprintf(" · %d 个文件", m.files)
+		}
+		return text
+	})
+	status := live(func() string {
+		m := stats.Get()
+		text := fmt.Sprintf("%d 成功", m.success)
+		if m.failed {
+			text += " · 有失败"
+		}
+		if m.declined > 0 {
+			text += fmt.Sprintf(" · %d 已拒绝", m.declined)
+		}
+		if m.running {
+			text = "执行中 · " + text
+		}
+		if m.duration > 0 {
+			text += fmt.Sprintf(" · %.1fs", m.duration/1000)
+		}
+		return text
+	})
+	ui.Column().Style(style.MinWidth(0), style.Gap(5)).Children(func() {
+		ui.ButtonBase().Label(live(func() string { return "工具组：" + title() })).Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(9, 10), style.Gap(8), style.Radius(7), style.Background(style.Palette.Surface)).Expanded(live(func() bool { return state.Open })).OnClick(tap(func() { state.Open = !state.Open; state.Touched = true })).Children(func() {
+			ui.Icon(live(func() *ui.SVG {
+				if state.Open {
+					return icons["chevron-down"]
+				}
+				return icons["chevron-right"]
+			})).Style(style.FontSize(16))
+			icon("wrench")
+			ui.Text(title).Style(style.FontSize(12), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+			ui.Text(status).Style(style.FontSize(10), style.TextColor(style.Palette.TextMuted))
+		})
+		ui.Show(live(func() bool { return state.Open }), func() {
+			visible := derived(func() []int {
+				var indexes []int
+				for i := start; i < min(end, min(len(s.Messages), start+state.Shown)); i++ {
+					indexes = append(indexes, i)
+				}
+				return indexes
+			})
+			ui.For(visible, func(i int) int { return i }, func(i int) {
+				m := s.Messages[i]
+				if selected == i && !m.ExpansionTouched {
+					m.Expanded = true
+					m.ExpansionTouched = true
+				}
+				a.conversationRow(s, i, selected)
+			})
+			ui.Show(live(func() bool { return state.Shown < end-start }), func() {
+				a.action(live(func() string {
+					return fmt.Sprintf("显示更多调用（还剩 %d 个）", max(0, end-start-state.Shown))
+				})).Style(style.AlignSelf(style.Start)).OnClick(tap(func() { state.Shown += 25 }))
+			})
+		})
+	})
+	for i := start; i < end && i < len(s.Messages); i++ {
 		if s.Messages[i].Tool == "create_workflow" {
-			a.conversationWorkflow(c.Key(fmt.Sprintf("workflow/%d", i)), s, s.Messages[i])
+			a.conversationWorkflow(s, s.Messages[i])
 		}
 	}
 }
@@ -354,192 +445,252 @@ func toolSummary(m *message) string {
 	}
 	return ""
 }
-func (a *preview) nativeTool(c *ui.Context, m *message) {
-	ui.Column(c).Gap(6).MinWidth(0).Children(func() {
-		label := "展开工具结果"
-		if m.Expanded {
-			label = "收起工具结果"
-		}
-		head := ui.ButtonBase(c).Label(label).FillWidth().MinWidth(0).Padding(7, 9).Gap(8).Radius(6).Background(c.Theme().Surface).Expanded(m.Expanded).OnClick(func() { m.Expanded = !m.Expanded; m.ExpansionTouched = true })
-		head.Children(func() {
-			glyph := "chevron-right"
+func (a *preview) nativeTool(m *message) {
+	c := ui.Current()
+	ui.Column().Style(style.Gap(6), style.MinWidth(0)).Children(func() {
+		label := live(func() string {
 			if m.Expanded {
-				glyph = "chevron-down"
+				return "收起工具结果"
 			}
-			icon(c, glyph)
-			mark := "check"
-			color := c.Theme().TextMuted
-			if m.Status == "执行中" || m.Kind == "thought" {
-				mark = "activity"
-			}
-			if m.Status == "失败" || m.Status == "未完成" {
-				mark = "alert-circle"
-				color = c.Theme().Danger
-			}
-			if m.Status == "已拒绝" {
-				mark = "shield"
-				color = c.Theme().Warning
-			}
-			ui.Row(c).TextColor(color).Children(func() { icon(c, mark) })
-			name := m.Tool
-			if m.Tool == "task" {
-				name = "子任务"
-			}
-			if m.Tool == "team_delegate" {
-				name = "成员：" + str(object(m.Args)["member"])
-			}
-			if m.Tool == "search_tools" {
-				name = a.tr("查找工具")
-			}
-			ui.Text(c, name).FontSize(12).FontWeight(500)
-			ui.Text(c, toolDescription(m)).FontSize(11).TextColor(c.Theme().TextMuted).Grow(1).MinWidth(0).SingleLine()
-			if summary := toolSummary(m); summary != "" {
-				ui.Text(c, summary).FontSize(10).TextColor(c.Theme().TextMuted).MaxWidth(110).SingleLine()
-			}
-			ui.Text(c, m.Status).FontSize(10).TextColor(color)
+			return "展开工具结果"
 		})
-		if !m.Expanded {
-			return
-		}
-		ui.Column(c).Padding(8, 10).Gap(8).MinWidth(0).Children(func() {
-			if m.Args != nil {
-				nativeDisclosure(c, "arguments", "调用参数", func() { nativePre(c, pretty(m.Args)) })
-			}
-			if len(m.Details) > 0 {
-				nativeDisclosure(c, "details", "执行详情", func() { nativePre(c, pretty(m.Details)) })
-			}
-			if path := toolFilePath(m); path != "" {
-				flatButton(c, "file", path).AlignSelf(ui.Start).FontSize(11).MinWidth(0).Label("工具文件：" + path).OnClick(func() { a.openResource("files"); a.openNativeFile(path) })
-			}
-			a.action(c, "加入整理材料").AlignSelf(ui.Start).OnClick(func() {
-				text := m.Result
-				if text == "" {
-					text = m.Text
+		head := ui.ButtonBase().Label(label).Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(7, 9), style.Gap(8), style.Radius(6), style.Background(style.Palette.Surface)).Expanded(live(func() bool { return m.Expanded })).OnClick(tap(func() { m.Expanded = !m.Expanded; m.ExpansionTouched = true }))
+		head.Children(func() {
+			ui.Icon(live(func() *ui.SVG {
+				if m.Expanded {
+					return icons["chevron-down"]
 				}
-				a.collectMaterial(text, "session:"+a.current().RemoteID+"/tool:"+m.CallID)
+				return icons["chevron-right"]
+			})).Style(style.FontSize(16))
+			color := live(func() style.Color {
+				if m.Status == "失败" || m.Status == "未完成" {
+					return style.Palette.Danger
+				}
+				if m.Status == "已拒绝" {
+					return style.Palette.Warning
+				}
+				return style.Palette.TextMuted
 			})
-			if m.Kind == "thought" || m.Kind == "compaction" {
-				a.renderSessionMarkdown(c, &m.Markdown, m.Text, a.current(), "", false)
-				return
-			}
-			if m.Tool == "task" || m.Tool == "team_delegate" {
-				a.subagentDetail(c, m)
-				return
-			}
-			args := object(m.Args)
-			old, next := "", ""
-			for _, key := range []string{"old_string", "old_text", "oldText"} {
-				if text := str(args[key]); text != "" {
-					old = text
-					break
+			ui.Row().Style(style.TextColor(color)).Children(func() {
+				ui.Icon(live(func() *ui.SVG {
+					switch {
+					case m.Status == "已拒绝":
+						return icons["shield"]
+					case m.Status == "失败" || m.Status == "未完成":
+						return icons["alert-circle"]
+					case m.Status == "执行中" || m.Kind == "thought":
+						return icons["activity"]
+					default:
+						return icons["check"]
+					}
+				})).Style(style.FontSize(16))
+			})
+			name := derived(func() string {
+				name := m.Tool
+				if m.Tool == "task" {
+					name = "子任务"
 				}
-			}
-			for _, key := range []string{"new_string", "new_text", "newText"} {
-				if text := str(args[key]); text != "" {
-					next = text
-					break
+				if m.Tool == "team_delegate" {
+					name = "成员：" + str(object(m.Args)["member"])
 				}
-			}
-			if old != "" && next != "" {
-				nativeDisclosure(c, "inline-diff", "修改预览", func() {
-					root := ui.Column(c).Height(230).MinWidth(0)
-					diff := *ui.Local(root, "diff", func() *editor.DiffState {
-						return &editor.DiffState{Old: editor.NewBuffer(old), New: editor.NewBuffer(next), Wrap: true}
-					})
-					root.Children(func() { editor.DiffView(c, diff).Fill() })
+				if m.Tool == "search_tools" {
+					name = a.tr("查找工具")
+				}
+				return name
+			})
+			ui.Text(name.Get).Style(style.FontSize(12), style.FontWeight(500))
+			ui.Text(live(func() string { return toolDescription(m) })).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+			ui.Show(live(func() bool { return toolSummary(m) != "" }), func() {
+				ui.Text(live(func() string { return toolSummary(m) })).Style(style.FontSize(10), style.TextColor(style.Palette.TextMuted), style.MaxWidth(110), style.SingleLine(true))
+			})
+			ui.Text(live(func() string { return m.Status })).Style(style.FontSize(10), style.TextColor(color))
+		})
+		ui.Show(live(func() bool { return !(!m.Expanded) }), func() {
+			ui.Column().Style(style.Padding(8, 10), style.Gap(8), style.MinWidth(0)).Children(func() {
+				ui.Show(live(func() bool { return m.Args != nil }), func() {
+
+					nativeDisclosure("arguments", "调用参数", func() { nativePre(live(func() string { return pretty(m.Args) })) })
+
 				})
-			}
-			result := m.Result
-			if result == "" && m.Args == nil {
-				result = m.Text
-			}
-			if result == "" && m.Status == "未完成" {
-				result = "此工具调用未完成或已中断"
-			}
-			nativePre(c, ansiSequence.ReplaceAllString(result, ""))
-			a.action(c, "复制输出").AlignSelf(ui.Start).OnClick(func() { c.WriteClipboard(result); c.Toast("已复制输出") })
+				ui.Show(live(func() bool { return len(m.Details) > 0 }), func() {
+
+					nativeDisclosure("details", "执行详情", func() { nativePre(live(func() string { return pretty(m.Details) })) })
+
+				})
+				if path := toolFilePath(m); path != "" {
+					flatButton("file", path).Style(style.AlignSelf(style.Start), style.FontSize(11), style.MinWidth(0)).Label("工具文件：" + path).OnClick(tap(func() { a.openResource("files"); a.openNativeFile(path) }))
+				}
+				a.action("加入整理材料").Style(style.AlignSelf(style.Start)).OnClick(tap(func() {
+					text := m.Result
+					if text == "" {
+						text = m.Text
+					}
+					a.collectMaterial(text, "session:"+a.current().RemoteID+"/tool:"+m.CallID)
+				}))
+				ui.Show(live(func() bool { return !(m.Kind == "thought" || m.Kind == "compaction") }), func() {
+					ui.Show(live(func() bool { return !(m.Tool == "task" || m.Tool == "team_delegate") }), func() {
+						type diffText struct{ old, next string }
+						texts := derived(func() diffText {
+							args := object(m.Args)
+							var result diffText
+							for _, key := range []string{"old_string", "old_text", "oldText"} {
+								if result.old = str(args[key]); result.old != "" {
+									break
+								}
+							}
+							for _, key := range []string{"new_string", "new_text", "newText"} {
+								if result.next = str(args[key]); result.next != "" {
+									break
+								}
+							}
+							return result
+						})
+						ui.Show(live(func() bool { value := texts.Get(); return value.old != "" && value.next != "" }), func() {
+							nativeDisclosure("inline-diff", "修改预览", func() {
+								diff := &editor.DiffState{Old: editor.NewBuffer(""), New: editor.NewBuffer(""), Wrap: true}
+								ui.Watch(live(func() diffText { return texts.Get() }), func(value, _ diffText) {
+									diff.Old.Reset(value.old)
+									diff.New.Reset(value.next)
+								})
+								ui.Column().Style(style.Height(230), style.MinWidth(0)).Children(func() { editor.DiffView(diff).Style(style.Width(style.Fill), style.Height(style.Fill)) })
+							})
+						})
+						result := derived(func() string {
+							result := m.Result
+							if result == "" && m.Args == nil {
+								result = m.Text
+							}
+							if result == "" && m.Status == "未完成" {
+								result = "此工具调用未完成或已中断"
+							}
+							return result
+						})
+						nativePre(live(func() string { return ansiSequence.ReplaceAllString(result.Get(), "") }))
+						a.action("复制输出").Style(style.AlignSelf(style.Start)).OnClick(tap(func() { c.WriteClipboard(result.Get()); c.Toast("已复制输出") }))
+					}, func() {
+
+						a.subagentDetail(m)
+						return
+
+					})
+				}, func() {
+
+					a.renderSessionMarkdown(&m.Markdown, m.Text, a.current(), "", false)
+					return
+
+				})
+			})
+		}, func() {
+
+			return
+
 		})
 	})
 }
 
 // subagentDetail shows a task call as a sub-task: the steps it took and, once
 // done, its answer as rendered Markdown (#244).
-func (a *preview) subagentDetail(c *ui.Context, m *message) {
-	if len(m.Steps) > 0 {
-		nativeDisclosure(c, "steps", fmt.Sprintf("执行步骤（%d）", len(m.Steps)), func() {
-			ui.Column(c).Gap(3).Children(func() {
+func (a *preview) subagentDetail(m *message) {
+	ui.Show(live(func() bool { return len(m.Steps) > 0 }), func() {
+
+		nativeDisclosure("steps", fmt.Sprintf("执行步骤（%d）", len(m.Steps)), func() {
+			ui.Column().Style(style.Gap(3)).Children(func() {
 				for i, step := range m.Steps {
-					ui.Text(c.Key(i), step).FontSize(11).TextColor(c.Theme().TextMuted).SingleLine().MinWidth(0)
+					ui.Text(step).Key(i).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.MinWidth(0))
 				}
 			})
 		})
-	}
-	if m.Status == "执行中" {
-		a.note(c, "子任务执行中…")
+
+	})
+	ui.Show(live(func() bool { return !(m.Status == "执行中") }), func() {
+		ui.Show(live(func() bool { return !(strings.TrimSpace(m.Result) == "") }), func() {
+			a.renderSessionMarkdown(&m.Markdown, m.Result, a.current(), "", false)
+		}, func() {
+
+			a.note("子任务没有返回结论")
+			return
+
+		})
+	}, func() {
+
+		a.note("子任务执行中…")
 		return
-	}
-	if strings.TrimSpace(m.Result) == "" {
-		a.note(c, "子任务没有返回结论")
-		return
-	}
-	a.renderSessionMarkdown(c, &m.Markdown, m.Result, a.current(), "", false)
+
+	})
 }
 
-func (a *preview) nativeThought(c *ui.Context, s *session, i int, m *message) {
-	isGenerating := s.Running && i == len(s.Messages)-1
-	if isGenerating && !m.ExpansionTouched {
-		m.Expanded = true
-	} else if !isGenerating && !m.ExpansionTouched {
-		m.Expanded = false
-	}
+func (a *preview) nativeThought(s *session, i int, m *message) {
+	c := ui.Current()
+	isGenerating := derived(func() bool { return s.Running && i == len(s.Messages)-1 })
+	ui.Show(live(func() bool { return isGenerating.Get() && !m.ExpansionTouched }), func() {
 
-	ui.Column(c).Gap(6).MinWidth(0).Children(func() {
+		m.Expanded = true
+
+	}, func() {
+		ui.Show(live(func() bool { return !isGenerating.Get() && !m.ExpansionTouched }), func() {
+
+			m.Expanded = false
+
+		})
+	})
+
+	ui.Column().Style(style.Gap(6), style.MinWidth(0)).Children(func() {
 		label := "展开深度思考"
 		if m.Expanded {
 			label = "收起深度思考"
 		}
-		head := ui.ButtonBase(c).Label(label).FillWidth().MinWidth(0).Padding(6, 10).Gap(8).Radius(6).Background(c.Theme().SurfaceHover.Alpha(.3)).Expanded(m.Expanded).OnClick(func() {
+		// TODO(mygo 1.0): .Background(style.Palette.SurfaceHover.Alpha(.3)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		head := ui.ButtonBase().Label(label).Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(6, 10), style.Gap(8), style.Radius(6), style.Background(style.Palette.SurfaceHover.Alpha(.3))).Expanded(live(func() bool { return m.Expanded })).OnClick(tap(func() {
 			m.Expanded = !m.Expanded
 			m.ExpansionTouched = true
-		})
+		}))
 		head.Children(func() {
 			glyph := "chevron-right"
 			if m.Expanded {
 				glyph = "chevron-down"
 			}
-			icon(c, glyph)
+			icon(glyph)
 			iconGlyph := "sparkle"
-			iconColor := c.Theme().TextMuted
+			iconColor := style.Palette.TextMuted
 			statusText := "深度思考"
-			if isGenerating {
+			if isGenerating.Peek() {
 				iconGlyph = "activity"
-				iconColor = c.Theme().Accent
+				iconColor = style.Palette.Accent
 				statusText = "正在思考…"
 			} else if words := len([]rune(strings.TrimSpace(m.Text))); words > 0 {
 				statusText = fmt.Sprintf("已深度思考 · %d 字", words)
 			}
-			ui.Row(c).TextColor(iconColor).Children(func() { icon(c, iconGlyph) })
-			ui.Text(c, "思考过程").FontSize(12).FontWeight(500)
-			ui.Spacer(c)
-			ui.Text(c, statusText).FontSize(11).TextColor(c.Theme().TextMuted)
+			ui.Row().Style(style.TextColor(iconColor)).Children(func() { icon(iconGlyph) })
+			ui.Text("思考过程").Style(style.FontSize(12), style.FontWeight(500))
+			ui.Spacer()
+			ui.Text(statusText).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 		})
-		if !m.Expanded {
-			return
-		}
-		ui.Column(c).Padding(10, 14).Background(c.Theme().Surface.Alpha(.35)).Border(1, c.Theme().Border.Alpha(.5)).Radius(8).MinWidth(0).Children(func() {
-			if strings.TrimSpace(m.Text) == "" && isGenerating {
-				a.text(c, "思考中…").FontSize(12).TextColor(c.Theme().TextMuted)
-			} else {
-				a.renderSessionMarkdown(c, &m.Markdown, m.Text, s, "", isGenerating)
-			}
-			if !isGenerating && strings.TrimSpace(m.Text) != "" {
-				ui.Row(c).Children(func() {
-					iconButton(c, "copy", "复制思考内容").Size(24, 24).OnClick(func() {
-						c.WriteClipboard(m.Text)
-						c.Toast("已复制思考内容")
-					})
+		ui.Show(live(func() bool { return !(!m.Expanded) }), func() {
+			ui.Column().Style(style.Padding(10, 14), style.Background(style.Palette.Surface.Alpha(.35)), style.BorderWidth(1), style.BorderColor(style.Palette.Border.Alpha(.5)), style.Radius(8), style.MinWidth(0)).Children(func() {
+				ui.Show(live(func() bool { return strings.TrimSpace(m.Text) == "" && isGenerating.Get() }), func() {
+
+					a.text("思考中…").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+
+				}, func() {
+
+					a.renderSessionMarkdown(&m.Markdown, m.Text, s, "", isGenerating.Peek())
+
 				})
-			}
+				ui.Show(live(func() bool { return !isGenerating.Get() && strings.TrimSpace(m.Text) != "" }), func() {
+
+					ui.Row().Children(func() {
+						iconButton("copy", "复制思考内容").Style(style.Width(24), style.Height(24)).OnClick(tap(func() {
+							c.WriteClipboard(m.Text)
+							c.Toast("已复制思考内容")
+						}))
+					})
+
+				})
+			})
+		}, func() {
+
+			return
+
 		})
 	})
 }

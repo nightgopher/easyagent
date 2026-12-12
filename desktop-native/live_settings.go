@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -161,29 +162,36 @@ func (a *preview) saveLiveDefaultModel(model string) {
 // remoteProviderSettings renders the 远程主机「模型连接（远程）」card: it reads
 // and writes the connected host's provider connection via GET/PUT
 // /settings/provider, so the model plane can be re-pointed without SSH.
-func (a *preview) remoteProviderSettings(c *ui.Context) {
+func (a *preview) remoteProviderSettings() {
 	s := &a.Settings
 	l := a.Live
-	a.heading(c, "模型连接（远程）")
-	if l.Loading["provider-settings"] {
-		a.note(c, "正在读取…")
-	}
+	a.heading("模型连接（远程）")
+	ui.Show(live(func() bool { return l.Loading["provider-settings"] }), func() {
+
+		a.note("正在读取…")
+
+	})
 	if errText, bad := l.ResourceErrors["provider-settings"]; bad && errText != "" {
-		a.note(c, "读取失败："+errText+"。远程主机核心需要升级到包含 /settings/provider 的版本。")
+		a.note("读取失败：" + errText + "。远程主机核心需要升级到包含 /settings/provider 的版本。")
 		return
 	}
-	if l.Data["provider-settings"] == nil {
+	ui.Show(live(func() bool { return !(l.Data["provider-settings"] == nil) }), func() {
+		a.dropdown("提供方", &s.RemoteProvider, []string{"openai", "anthropic"})
+		a.input("接口地址", &s.RemoteBaseURL, "留空保持不变（可选）", false)
+		a.input("API 密钥", &s.RemoteAPIKey, "留空保持不变", true)
+		a.input("模型", &s.RemoteModel, "模型 ID", false)
+		ui.Show(live(func() bool { return s.RemoteKeySet }), func() {
+
+			a.note(live(func() string { return "已保存密钥（" + s.RemoteKeyHint + "）；留空保留现有密钥。" }))
+
+		})
+		a.action("保存").Disabled(live(func() bool { return l.Loading["provider-save"] })).OnClick(tap(func() { a.saveRemoteProviderSettings() }))
+		a.note("保存后新会话立即使用新连接；进行中的会话仍使用原连接。")
+	}, func() {
+
 		return
-	}
-	a.dropdown(c, "提供方", &s.RemoteProvider, []string{"openai", "anthropic"})
-	a.input(c, "接口地址", &s.RemoteBaseURL, "留空保持不变（可选）", false)
-	a.input(c, "API 密钥", &s.RemoteAPIKey, "留空保持不变", true)
-	a.input(c, "模型", &s.RemoteModel, "模型 ID", false)
-	if s.RemoteKeySet {
-		a.note(c, "已保存密钥（"+s.RemoteKeyHint+"）；留空保留现有密钥。")
-	}
-	a.action(c, "保存").Disabled(l.Loading["provider-save"]).OnClick(func() { a.saveRemoteProviderSettings() })
-	a.note(c, "保存后新会话立即使用新连接；进行中的会话仍使用原连接。")
+
+	})
 }
 
 func (a *preview) saveRemoteProviderSettings() {
@@ -201,73 +209,76 @@ func (a *preview) saveRemoteProviderSettings() {
 	})
 }
 
-func (a *preview) liveSettingsPage(c *ui.Context) {
+func (a *preview) liveSettingsPage() {
 	l := a.Live
-	tab := a.Settings.Tab
-	if tab != "speech" && tab != "hooks" && tab != "permissions" && tab != "agents" && tab != "teams" && tab != "memory-knowledge" && tab != "appearance" && tab != "general" && tab != "connections" && tab != "models" && tab != "capabilities" && tab != "mcp" {
-		ui.Row(c).Children(func() {
-			a.note(c, a.connectionLabel())
-			ui.Spacer(c)
-			a.action(c, "刷新").OnClick(a.loadSettingsPage)
+	tab := derived(func() string { return a.Settings.Tab })
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	if tab.Peek() != "speech" && tab.Peek() != "hooks" && tab.Peek() != "permissions" && tab.Peek() != "agents" && tab.Peek() != "teams" && tab.Peek() != "memory-knowledge" && tab.Peek() != "appearance" && tab.Peek() != "general" && tab.Peek() != "connections" && tab.Peek() != "models" && tab.Peek() != "capabilities" && tab.Peek() != "mcp" {
+		ui.Row().Children(func() {
+			a.note(live(func() string { return a.connectionLabel() }))
+			ui.Spacer()
+			a.action("刷新").OnClick(tap(a.loadSettingsPage))
 		})
 	}
-	switch tab {
+	switch tab.Peek() {
 	case "workflows":
-		a.liveWorkflowSettings(c)
+		a.liveWorkflowSettings()
 	case "hooks":
-		a.liveHookSettings(c)
+		a.liveHookSettings()
 	case "remote-access":
-		a.liveRemoteAccessSettings(c)
+		a.liveRemoteAccessSettings()
 	case "agents":
-		a.businessSettings(c)
+		a.businessSettings()
 	case "teams":
-		a.teamSettings(c)
+		a.teamSettings()
 	case "memory-knowledge":
-		a.memoryKnowledgeSettings(c)
+		a.memoryKnowledgeSettings()
 	case "permissions":
-		a.livePermissionSettings(c)
-		a.liveBuiltinToolSettings(c)
-		a.toolDiscoverySettings(c)
+		a.livePermissionSettings()
+		a.liveBuiltinToolSettings()
+		a.toolDiscoverySettings()
 	case "general":
-		a.generalSettings(c)
-		a.note(c, "会话、草稿、主机和桌面对话模型配置保存在此原生应用的数据目录。桌面对话模型 API Key 与主机密钥保存在 macOS 钥匙串；判断和识别服务配置由运行主机保存。EasyCode 登录凭据保存在仅当前用户可访问的目录。")
-		a.action(c, "打开应用数据目录").AlignSelf(ui.Start).OnClick(func() { go mygo.Shell.OpenPath(l.Dir) })
+		a.generalSettings()
+		a.note("会话、草稿、主机和桌面对话模型配置保存在此原生应用的数据目录。桌面对话模型 API Key 与主机密钥保存在 macOS 钥匙串；判断和识别服务配置由运行主机保存。EasyCode 登录凭据保存在仅当前用户可访问的目录。")
+		a.action("打开应用数据目录").Style(style.AlignSelf(style.Start)).OnClick(tap(func() { go mygo.Shell.OpenPath(l.Dir) }))
 	case "appearance":
-		a.appearanceSettings(c)
+		a.appearanceSettings()
 	case "speech":
-		a.speechSettings(c)
+		a.speechSettings()
 	case "models":
 		if phoneClient {
-			a.liveModelSettings(c)
+			a.liveModelSettings()
 		} else {
-			a.unifiedModelSettings(c)
+			a.unifiedModelSettings()
 		}
 	case "connections":
-		a.liveConnectionSettings(c)
+		a.liveConnectionSettings()
 	case "usage":
-		a.liveUsageSettings(c)
+		a.liveUsageSettings()
 	case "experiments":
-		a.liveComputerSettings(c)
+		a.liveComputerSettings()
 	case "mcp":
-		a.liveMCPSettings(c)
+		a.liveMCPSettings()
 	case "capabilities":
-		a.liveCapabilitySettings(c)
+		a.liveCapabilitySettings()
 	case "skillMarket":
-		a.liveMarketSettings(c)
+		a.liveMarketSettings()
 	case "feishu":
-		a.livePermissionSettings(c)
-		a.liveFeishuSettings(c)
+		a.livePermissionSettings()
+		a.liveFeishuSettings()
 	}
 }
-func (a *preview) unifiedModelSettings(c *ui.Context) {
+func (a *preview) unifiedModelSettings() {
 	s := &a.Settings
-	ui.Row(c).Gap(4).Wrap().Children(func() {
-		for _, tab := range []businessChoice{{"chat", "对话"}, {"decision", "判断"}, {"asr", "ASR 语音识别"}, {"tts", "TTS 语音朗读"}, {"embedding", "Embedding 向量"}} {
-			btn := a.action(c, tab.Label)
-			if s.ModelTab == tab.ID || s.ModelTab == "" && tab.ID == "chat" {
-				btn.Background(c.Theme().Accent.Alpha(.12)).TextColor(c.Theme().Accent)
-			}
-			btn.OnClick(func() {
+	ui.Row().Style(style.Gap(4), style.Wrap(true)).Children(func() {
+		ui.For(indexedItems(func() []businessChoice {
+			return []businessChoice{{"chat", "对话"}, {"decision", "判断"}, {"asr", "ASR 语音识别"}, {"tts", "TTS 语音朗读"}, {"embedding", "Embedding 向量"}}
+		}), func(entry indexed[businessChoice]) int { return entry.Index }, func(entry indexed[businessChoice]) {
+			_, tab := entry.Index, entry.Item
+
+			btn := a.action(live(func() string { return tab.Label })).Style(style.When(live(func() bool { return (s.ModelTab == tab.ID || s.ModelTab == "" && tab.ID == "chat") }), style.Background(style.Palette.Accent.Alpha(.12)), style.TextColor(style.Palette.Accent)))
+
+			btn.OnClick(tap(func() {
 				if s.ModelTab == tab.ID || s.ModelTab == "" && tab.ID == "chat" {
 					return
 				}
@@ -292,20 +303,23 @@ func (a *preview) unifiedModelSettings(c *ui.Context) {
 				} else {
 					a.businessNavigate(next)
 				}
-			})
+			}))
+
+		})
+	})
+	remountOn(live(func() string { return s.ModelTab }), func() {
+		switch s.ModelTab {
+		case "decision", "asr":
+			a.modelServicesSettings(s.ModelTab)
+		case "tts":
+			a.note("朗读由当前设备提供，不使用运行主机的模型配置。")
+			a.speechSettings()
+		case "embedding":
+			a.embeddingSettings()
+		default:
+			a.liveModelSettings()
 		}
 	})
-	switch s.ModelTab {
-	case "decision", "asr":
-		a.modelServicesSettings(c, s.ModelTab)
-	case "tts":
-		a.note(c, "朗读由当前设备提供，不使用运行主机的模型配置。")
-		a.speechSettings(c)
-	case "embedding":
-		a.embeddingSettings(c)
-	default:
-		a.liveModelSettings(c)
-	}
 }
 
 func (a *preview) loadModelServices() {
@@ -322,61 +336,75 @@ func (a *preview) loadModelServices() {
 	})
 }
 
-func (a *preview) modelServicesSettings(c *ui.Context, tab string) {
+func (a *preview) modelServicesSettings(tab string) {
 	s, l := &a.Settings, a.Live
 	if tab == "decision" {
-		a.heading(c, "判断模型")
-		a.note(c, "开启观察后，选中会话的新消息内容将发送到所选判断模型服务（含其上游），用于分类；观察模式只记录判断，不会静默消息，也不会代替审批。关闭后不再发送。")
+		a.heading("判断模型")
+		a.note("开启观察后，选中会话的新消息内容将发送到所选判断模型服务（含其上游），用于分类；观察模式只记录判断，不会静默消息，也不会代替审批。关闭后不再发送。")
 	} else {
-		a.heading(c, "ASR 语音识别")
-		a.note(c, "语音输入由当前运行主机发送至所配置的识别服务。")
+		a.heading("ASR 语音识别")
+		a.note("语音输入由当前运行主机发送至所配置的识别服务。")
 	}
-	if !s.ModelServicesLoaded {
-		if errText := l.ResourceErrors["model-services-load"]; errText != "" {
-			a.note(c, "读取模型服务配置失败："+errText+"。请确认主机支持模型服务设置接口。")
-		} else if l.Loading["model-services-load"] {
-			a.note(c, "正在读取配置…")
+	ui.Show(live(func() bool { return !(!s.ModelServicesLoaded) }), func() {
+		v := &s.ModelServices
+		busy := derived(func() bool { return l.Loading["model-services-save"] })
+		if tab == "decision" {
+			a.input("判断模型", &v.JevModel, "留空使用主机默认值", false).Disabled(busy.Get)
+			a.input("判断服务地址", &v.JevBaseURL, "留空使用主机默认值", false).Disabled(busy.Get)
+			a.input("判断服务密钥", &v.JevAPIKey, "留空保留已保存的密钥", true).Disabled(busy.Get)
+			ui.Show(live(func() bool { return v.JevKeySet }), func() {
+
+				a.note("已保存判断服务密钥。")
+
+			})
+			checkbox(&v.Observe, "允许观察选中会话的新消息").Disabled(busy.Get)
 		} else {
-			a.note(c, "尚未读取模型服务配置。")
-		}
-		a.action(c, "重新读取模型服务").Disabled(l.Loading["model-services-load"]).OnClick(a.loadModelServices)
-		return
-	}
-	v := &s.ModelServices
-	busy := l.Loading["model-services-save"]
-	payload := map[string]any{}
-	if tab == "decision" {
-		a.input(c, "判断模型", &v.JevModel, "留空使用主机默认值", false).Disabled(busy)
-		a.input(c, "判断服务地址", &v.JevBaseURL, "留空使用主机默认值", false).Disabled(busy)
-		a.input(c, "判断服务密钥", &v.JevAPIKey, "留空保留已保存的密钥", true).Disabled(busy)
-		if v.JevKeySet {
-			a.note(c, "已保存判断服务密钥。")
-		}
-		ui.Checkbox(c, &v.Observe, "允许观察选中会话的新消息").Disabled(busy)
-		payload = map[string]any{"jev_model": v.JevModel, "jev_base_url": v.JevBaseURL, "jev_api_key": v.JevAPIKey, "jev_observe_triage": v.Observe}
-	} else {
-		a.input(c, "识别模型", &v.ASRModel, "留空使用主机默认值", false).Disabled(busy)
-		a.input(c, "识别服务地址", &v.ASRBaseURL, "留空使用主机默认值", false).Disabled(busy)
-		a.input(c, "识别服务密钥", &v.ASRAPIKey, "留空保留已保存的密钥", true).Disabled(busy)
-		if v.ASRKeySet {
-			a.note(c, "已保存识别服务密钥。")
-		}
-		payload = map[string]any{"asr_model": v.ASRModel, "asr_base_url": v.ASRBaseURL, "asr_api_key": v.ASRAPIKey}
-	}
-	a.note(c, "这里显示已保存的配置；环境变量可能覆盖配置，实际生效值以主机为准。更换服务地址会清除原地址保存的密钥，请同时填写新密钥。")
-	ui.Row(c).Gap(8).Wrap().Children(func() {
-		a.primary(c, "保存模型服务").Disabled(busy).OnClick(func() { a.saveModelServices(payload) })
-		if tab == "decision" && v.JevKeySet || tab == "asr" && v.ASRKeySet {
-			a.action(c, "清除已保存密钥").Disabled(busy || s.ModelServices != s.SavedModelServices).OnClick(func() {
-				a.requestConfirmation("清除已保存密钥？", "此操作会清除主机上保存的密钥；环境变量中的密钥不受影响。", func() {
-					key := "clear_jev_api_key"
-					if tab == "asr" {
-						key = "clear_asr_api_key"
-					}
-					a.saveModelServices(map[string]any{key: true})
-				})
+			a.input("识别模型", &v.ASRModel, "留空使用主机默认值", false).Disabled(busy.Get)
+			a.input("识别服务地址", &v.ASRBaseURL, "留空使用主机默认值", false).Disabled(busy.Get)
+			a.input("识别服务密钥", &v.ASRAPIKey, "留空保留已保存的密钥", true).Disabled(busy.Get)
+			ui.Show(live(func() bool { return v.ASRKeySet }), func() {
+
+				a.note("已保存识别服务密钥。")
+
 			})
 		}
+		a.note("这里显示已保存的配置；环境变量可能覆盖配置，实际生效值以主机为准。更换服务地址会清除原地址保存的密钥，请同时填写新密钥。")
+		ui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
+			a.primary("保存模型服务").Disabled(busy.Get).OnClick(tap(func() {
+				var payload map[string]any
+				if tab == "decision" {
+					payload = map[string]any{"jev_model": v.JevModel, "jev_base_url": v.JevBaseURL, "jev_api_key": v.JevAPIKey, "jev_observe_triage": v.Observe}
+				} else {
+					payload = map[string]any{"asr_model": v.ASRModel, "asr_base_url": v.ASRBaseURL, "asr_api_key": v.ASRAPIKey}
+				}
+				a.saveModelServices(payload)
+			}))
+			ui.Show(live(func() bool { return tab == "decision" && v.JevKeySet || tab == "asr" && v.ASRKeySet }), func() {
+
+				a.action("清除已保存密钥").Disabled(live(func() bool { return busy.Peek() || s.ModelServices != s.SavedModelServices })).OnClick(tap(func() {
+					a.requestConfirmation("清除已保存密钥？", "此操作会清除主机上保存的密钥；环境变量中的密钥不受影响。", func() {
+						key := "clear_jev_api_key"
+						if tab == "asr" {
+							key = "clear_asr_api_key"
+						}
+						a.saveModelServices(map[string]any{key: true})
+					})
+				}))
+
+			})
+		})
+	}, func() {
+
+		if errText := l.ResourceErrors["model-services-load"]; errText != "" {
+			a.note("读取模型服务配置失败：" + errText + "。请确认主机支持模型服务设置接口。")
+		} else if l.Loading["model-services-load"] {
+			a.note("正在读取配置…")
+		} else {
+			a.note("尚未读取模型服务配置。")
+		}
+		a.action("重新读取模型服务").Disabled(live(func() bool { return l.Loading["model-services-load"] })).OnClick(tap(a.loadModelServices))
+		return
+
 	})
 }
 
@@ -390,239 +418,280 @@ func (a *preview) saveModelServices(payload map[string]any) {
 	})
 }
 
-func (a *preview) liveModelSettings(c *ui.Context) {
-	if a.shouldShowModelOnboarding() {
-		a.modelOnboardingWizard(c)
-		return
-	}
-	s := &a.Settings
-	l := a.Live
-	busy := l.configBusy() || l.Loading["model-check"] || l.Loading["model-default"]
-	if s.host().Local && !phoneClient {
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			a.note(c, "新手可使用分步向导快速接入模型。")
-			ui.Spacer(c)
-			a.action(c, "打开新手向导").OnClick(func() {
-				s.OnboardingForce = true
-				s.OnboardingDismissed = false
-				s.OnboardingCompleted = false
-				s.OnboardingPath = ""
+func (a *preview) liveModelSettings() {
+	ui.Show(live(func() bool { return !(a.shouldShowModelOnboarding()) }), func() {
+		s := &a.Settings
+		l := a.Live
+		busy := derived(func() bool { return l.configBusy() || l.Loading["model-check"] || l.Loading["model-default"] })
+		ui.Show(live(func() bool { return s.host().Local && !phoneClient }), func() {
+
+			ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+				a.note("新手可使用分步向导快速接入模型。")
+				ui.Spacer()
+				a.action("打开新手向导").OnClick(tap(func() {
+					s.OnboardingForce = true
+					s.OnboardingDismissed = false
+					s.OnboardingCompleted = false
+					s.OnboardingPath = ""
+				}))
 			})
+
 		})
-	}
-	ui.Row(c).Children(func() {
-		a.heading(c, SettingCopyGlobalModelConfig+a.dirtySuffix())
-		ui.Spacer(c)
-		a.action(c, SettingCopyRefreshModels).Disabled(busy || l.Loading["model-list"]).OnClick(a.refreshModels)
-	})
-	currentInfo := object(object(l.Data["models"])["current"])
-	defaultModel := str(currentInfo["id"])
-	if defaultModel == "" {
-		defaultModel = "尚未读取"
-	}
-	if s.DefaultModelChoice == "" && defaultModel != "尚未读取" {
-		s.DefaultModelChoice = defaultModel
-	}
-	ui.Column(c).Gap(8).Children(func() {
-		ui.Row(c).Gap(12).Wrap().AlignItems(ui.Center).Children(func() {
-			ui.Text(c, a.tr(SettingCopyDefaultModel)).FontSize(13).FontWeight(500)
-			if len(l.Models) > 0 {
-				choices := l.Models
-				if s.DefaultModelChoice == "" {
-					s.DefaultModelChoice = choices[0]
-				}
-				a.selectControl(c.Key("host-default-model"), "选择主机默认模型", &s.DefaultModelChoice, choices).Width(280).MaxWidth(320).Grow(1).Shrink(1).MinWidth(0).Height(32).Disabled(busy)
-			} else {
-				a.input(c, "", &s.DefaultModelChoice, "填写模型 ID", false).Label("主机默认模型")
+		ui.Row().Children(func() {
+			a.heading(live(func() string { return SettingCopyGlobalModelConfig + a.dirtySuffix() }))
+			ui.Spacer()
+			a.action(SettingCopyRefreshModels).Disabled(live(func() bool { return busy.Peek() || l.Loading["model-list"] })).OnClick(tap(a.refreshModels))
+		})
+		currentInfo := derived(func() map[string]any { return object(object(l.Data["models"])["current"]) })
+		defaultModel := derived(func() string {
+			defaultModel := str(currentInfo.Peek()["id"])
+			if defaultModel == "" {
+				defaultModel = "尚未读取"
 			}
-			a.primary(c, SettingCopySaveDefaultModel).Disabled(busy || strings.TrimSpace(s.DefaultModelChoice) == "").OnClick(func() {
-				a.saveLiveDefaultModel(s.DefaultModelChoice)
-			})
+			return defaultModel
 		})
-		if discoveryError := str(object(l.Data["models"])["discovery_error"]); discoveryError != "" {
-			a.note(c, "模型拉取失败: "+discoveryError)
-		}
-	})
-	a.preferenceRow(c, SettingCopyCurrentModel, a.current().Model, func() {})
-	a.note(c, SettingCopyModelNote)
-	if str(object(l.Data["models"])["source"]) == "unconfigured" && s.host().Local {
-		a.note(c, unconfiguredModelNotice)
-	}
-	if !s.host().Local {
-		a.note(c, SettingCopyRemoteModelNote)
-		ui.Row(c).Gap(8).Wrap().Children(func() {
-			for index, h := range l.Config.Hosts {
-				selectedButton(c, a.action(c, h.Name), h.ID == l.Config.ActiveHost).Disabled(l.Connecting).OnClick(func() { a.selectLiveHost(index) })
+		ui.Show(live(func() bool { return s.DefaultModelChoice == "" && defaultModel.Get() != "尚未读取" }), func() {
+
+			s.DefaultModelChoice = defaultModel.Peek()
+
+		})
+		ui.Column().Style(style.Gap(8)).Children(func() {
+			ui.Row().Style(style.Gap(12), style.Wrap(true), style.Align(style.Center)).Children(func() {
+				ui.Text(live(func() string { return a.tr(SettingCopyDefaultModel) })).Style(style.FontSize(13), style.FontWeight(500))
+				ui.Show(live(func() bool { return len(l.Models) > 0 }), func() {
+
+					choices := derived(func() []string { return l.Models })
+					ui.Show(live(func() bool { return s.DefaultModelChoice == "" }), func() {
+
+						s.DefaultModelChoice = choices.Peek()[0]
+
+					})
+					a.selectControl("选择主机默认模型", &s.DefaultModelChoice, choices.Peek()).Style(style.Width(280), style.MaxWidth(320), style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Height(32)).Disabled(busy.Get)
+
+				}, func() {
+
+					a.input("", &s.DefaultModelChoice, "填写模型 ID", false).Label("主机默认模型")
+
+				})
+				a.primary(SettingCopySaveDefaultModel).Disabled(live(func() bool { return busy.Peek() || strings.TrimSpace(s.DefaultModelChoice) == "" })).OnClick(tap(func() {
+					a.saveLiveDefaultModel(s.DefaultModelChoice)
+				}))
+			})
+			if discoveryError := str(object(l.Data["models"])["discovery_error"]); discoveryError != "" {
+				a.note("模型拉取失败: " + discoveryError)
 			}
 		})
-		a.remoteProviderSettings(c)
-		return
-	}
-	a.heading(c, "模型服务")
-	a.modelSourceSelector(c, busy)
-	if s.ModelShowChatGPT {
-		a.codexSettings(c)
-		return
-	}
-	if s.Mode == SettingCopyDesktopMode {
-		a.savedModelProfiles(c)
-	}
-	ui.Column(c).Gap(12).Disabled(busy).Children(func() {
-		if s.Mode == "在桌面客户端配置" {
-			ui.Row(c).Gap(16).Wrap().Children(func() {
-				for index := 0; index < 4; index++ {
-					ui.Column(c.Key(index)).Basis(220).Grow(1).MinWidth(180).Children(func() {
-						switch index {
-						case 0:
-							if a.dropdown(c, "模型服务", &s.Provider, []string{"OpenAI 兼容服务 / 网关", SettingCopyOpenAIResponsesProvider, "Anthropic", SettingCopyDeepSeekProvider, SettingCopyOpenAIProvider, SettingCopyZhipuProvider, SettingCopyVolcProvider}).Changed() {
-								s.APIKey = ""
-								a.clearModelCheck()
-								// 切到预设服务时把仍是各家默认占位的地址替换为对应端点，已有自定义地址不动
-								if s.Provider == SettingCopyZhipuProvider || s.Provider == SettingCopyVolcProvider || s.Provider == SettingCopyOpenAIProvider || s.Provider == SettingCopyOpenAIResponsesProvider || s.Provider == SettingCopyDeepSeekProvider {
-									switch s.BaseURL {
-									case "", "http://localhost:4001", "https://api.anthropic.com", SettingCopyZhipuBaseURL, SettingCopyVolcBaseURL, SettingCopyOpenAIBaseURL, SettingCopyDeepSeekBaseURL:
-										switch s.Provider {
-										case SettingCopyZhipuProvider:
-											s.BaseURL = SettingCopyZhipuBaseURL
-										case SettingCopyVolcProvider:
-											s.BaseURL = SettingCopyVolcBaseURL
-										case SettingCopyDeepSeekProvider:
-											s.BaseURL = SettingCopyDeepSeekBaseURL
-										default:
-											s.BaseURL = SettingCopyOpenAIBaseURL
-										}
+		a.preferenceRow(SettingCopyCurrentModel, a.current().Model, func() {})
+		a.note(SettingCopyModelNote)
+		ui.Show(live(func() bool { return str(object(l.Data["models"])["source"]) == "unconfigured" && s.host().Local }), func() {
+
+			a.note(unconfiguredModelNotice)
+
+		})
+		ui.Show(live(func() bool { return !(!s.host().Local) }), func() {
+			a.heading("模型服务")
+			a.modelSourceSelector(busy.Get)
+			ui.Show(live(func() bool { return !(s.ModelShowChatGPT) }), func() {
+				ui.Show(live(func() bool { return s.Mode == SettingCopyDesktopMode }), func() {
+
+					a.savedModelProfiles()
+
+				})
+				ui.Column().Style(style.Gap(12)).Disabled(busy.Get).Children(func() {
+					ui.Show(live(func() bool { return s.Mode == "在桌面客户端配置" }), func() {
+
+						ui.Row().Style(style.Gap(16), style.Wrap(true)).Children(func() {
+							for index := 0; index < 4; index++ {
+								ui.Column().Key(index).Style(style.Basis(220), style.Grow(1), style.MinWidth(180)).Children(func() {
+									switch index {
+									case 0:
+										a.dropdown("模型服务", &s.Provider, []string{"OpenAI 兼容服务 / 网关", SettingCopyOpenAIResponsesProvider, "Anthropic", SettingCopyDeepSeekProvider, SettingCopyOpenAIProvider, SettingCopyZhipuProvider, SettingCopyVolcProvider}).OnChange(tap(func() {
+
+											s.APIKey = ""
+											a.clearModelCheck()
+											// 切到预设服务时把仍是各家默认占位的地址替换为对应端点，已有自定义地址不动
+											if s.Provider == SettingCopyZhipuProvider || s.Provider == SettingCopyVolcProvider || s.Provider == SettingCopyOpenAIProvider || s.Provider == SettingCopyOpenAIResponsesProvider || s.Provider == SettingCopyDeepSeekProvider {
+												switch s.BaseURL {
+												case "", "http://localhost:4001", "https://api.anthropic.com", SettingCopyZhipuBaseURL, SettingCopyVolcBaseURL, SettingCopyOpenAIBaseURL, SettingCopyDeepSeekBaseURL:
+													switch s.Provider {
+													case SettingCopyZhipuProvider:
+														s.BaseURL = SettingCopyZhipuBaseURL
+													case SettingCopyVolcProvider:
+														s.BaseURL = SettingCopyVolcBaseURL
+													case SettingCopyDeepSeekProvider:
+														s.BaseURL = SettingCopyDeepSeekBaseURL
+													default:
+														s.BaseURL = SettingCopyOpenAIBaseURL
+													}
+												}
+											}
+										}))
+									case 1:
+										placeholder := live(func() string {
+											switch s.Provider {
+											case "Anthropic":
+												return "https://api.anthropic.com"
+											case SettingCopyZhipuProvider:
+												return SettingCopyZhipuBaseURL
+											case SettingCopyVolcProvider:
+												return SettingCopyVolcBaseURL
+											case SettingCopyDeepSeekProvider:
+												return SettingCopyDeepSeekBaseURL
+											case SettingCopyOpenAIProvider, SettingCopyOpenAIResponsesProvider:
+												return SettingCopyOpenAIBaseURL
+											}
+											return "http://localhost:4001"
+										})
+										a.input("服务地址", &s.BaseURL, placeholder, false).Label("全局模型服务地址").OnChange(tap(a.clearModelCheck))
+									case 2:
+										placeholder := live(func() string {
+											if s.Provider == SettingCopyZhipuProvider {
+												return "填写模型 ID，或从下方常用模型选择"
+											}
+											return "填写模型 ID，或检测连接后选择"
+										})
+										a.input("默认模型", &s.Model, placeholder, false).Label("全局默认模型")
+									case 3:
+										placeholder := live(func() string {
+											provider := desktopModelProviderID(s.Provider)
+											target := modelConfig{Provider: provider, BaseURL: s.BaseURL}
+											profile, saved := availableModelProfiles(l.Config)[modelProfileID(target)]
+											if l.Config.Model.HasKey && sameModelCredentialTarget(l.Config.Model, target) || saved && profile.HasKey && sameModelCredentialTarget(profile, target) {
+												return "留空保留已存入钥匙串的密钥"
+											}
+											return "首次配置请输入 API Key"
+										})
+										a.input("API Key", &s.APIKey, placeholder, true).OnChange(tap(a.clearModelCheck))
 									}
+								})
+							}
+						})
+						nativeDisclosure("reasoning-settings", "思考与流式响应", func() {
+							choices := []string{"沿用模型默认", "开启思考", "关闭思考"}
+							if s.Provider == "Anthropic" {
+								choices = append(choices, "自适应思考")
+							}
+							a.dropdown("思考模式", &s.Thinking, choices)
+							if s.Provider == "Anthropic" && thinkingMode(s.Thinking) == "enabled" {
+								a.input("思考预算（token）", &s.ThinkingBudget, "至少 1024，例如 4096", false)
+							}
+							if s.Provider != "Anthropic" {
+								a.dropdown("推理强度", &s.ReasoningEffort, []string{"沿用模型默认", "none", "minimal", "low", "medium", "high", "xhigh", "max"})
+							}
+							a.input("流空闲超时", &s.StreamIdleTimeout, "默认 300s；例如 5m", false)
+							a.note("留空沿用模型默认；仅对支持的模型开启思考，可能增加耗时和 token。adaptive 仅供支持它的 Anthropic 模型使用。")
+						})
+						a.note("配置适用于此 Mac 的本地 Agent。密钥保存在 macOS 钥匙串；远程 Agent 的访问令牌在运行主机中配置。")
+						ui.Show(live(func() bool { return s.Provider == SettingCopyOpenAIProvider }), func() {
+
+							a.note("OpenAI API Key 使用 API 账户计费；ChatGPT 订阅登录请使用下方登录入口。")
+
+						})
+
+					}, func() {
+						ui.Show(live(func() bool { return s.Mode == SettingCopyEasyCodeMode }), func() {
+
+							a.note("使用飞书登录 EasyCode，无需单独配置网关；模型使用所登录账号的额度。")
+
+						}, func() {
+
+							a.note("读取 ~/.easyagent/config.yaml、~/.easyagent/.env 和当前环境中的模型与工具配置。修改后点击应用即可重新读取。")
+							a.action("配置全局模型").Style(style.AlignSelf(style.Start)).OnClick(tap(func() {
+								s.Mode = "在桌面客户端配置"
+								if s.Model == "" {
+									s.Model = str(object(object(l.Data["models"])["current"])["id"])
 								}
-							}
-						case 1:
-							placeholder := "http://localhost:4001"
-							switch s.Provider {
-							case "Anthropic":
-								placeholder = "https://api.anthropic.com"
-							case SettingCopyZhipuProvider:
-								placeholder = SettingCopyZhipuBaseURL
-							case SettingCopyVolcProvider:
-								placeholder = SettingCopyVolcBaseURL
-							case SettingCopyDeepSeekProvider:
-								placeholder = SettingCopyDeepSeekBaseURL
-							case SettingCopyOpenAIProvider, SettingCopyOpenAIResponsesProvider:
-								placeholder = SettingCopyOpenAIBaseURL
-							}
-							if a.input(c, "服务地址", &s.BaseURL, placeholder, false).Label("全局模型服务地址").Changed() {
 								a.clearModelCheck()
-							}
-						case 2:
-							placeholder := "填写模型 ID，或检测连接后选择"
-							if s.Provider == SettingCopyZhipuProvider {
-								placeholder = "填写模型 ID，或从下方常用模型选择"
-							}
-							a.input(c, "默认模型", &s.Model, placeholder, false).Label("全局默认模型")
-						case 3:
-							placeholder := "首次配置请输入 API Key"
-							provider := desktopModelProviderID(s.Provider)
-							target := modelConfig{Provider: provider, BaseURL: s.BaseURL}
-							profile, saved := availableModelProfiles(l.Config)[modelProfileID(target)]
-							if l.Config.Model.HasKey && sameModelCredentialTarget(l.Config.Model, target) || saved && profile.HasKey && sameModelCredentialTarget(profile, target) {
-								placeholder = "留空保留已存入钥匙串的密钥"
-							}
-							if a.input(c, "API Key", &s.APIKey, placeholder, true).Changed() {
-								a.clearModelCheck()
+							}))
+
+						})
+					})
+				})
+				ui.Show(live(func() bool { return s.Mode == SettingCopyEasyCodeMode }), func() {
+
+					a.easyCodeSettings()
+
+				})
+				running := derived(func() bool {
+					running := false
+					for _, session := range a.Sessions {
+						running = running || session.Running || session.Pending || session.Sending
+					}
+					return running
+				})
+				missingURL := derived(func() bool { return s.Mode == "在桌面客户端配置" && strings.TrimSpace(s.BaseURL) == "" })
+				missingHint := derived(func() string { return modelIncompleteHint(s.Mode, s.BaseURL, s.Model, l.EasyCode.LoggedIn) })
+				incomplete := derived(func() bool { return missingHint.Peek() != "" })
+				ui.Row().Style(style.Gap(12), style.Wrap(true), style.Margin(12, 0, 0, 0)).Children(func() {
+					a.action("检测连接").Disabled(live(func() bool { return busy.Get() || missingURL.Get() })).OnClick(tap(a.checkLiveModel))
+					a.primary("应用并重新连接").Disabled(live(func() bool { return busy.Peek() || l.Connecting || incomplete.Peek() || running.Peek() })).OnClick(tap(a.applyLiveModel))
+					a.action("撤销未保存修改").Disabled(busy.Get).OnClick(tap(func() { a.syncSettingsConfig(); s.APIKey = ""; a.clearModelCheck() }))
+				})
+				a.note(missingHint.Get)
+				ui.Show(busy.Get, func() { a.note("正在处理模型配置…") })
+				ui.Show(running.Get, func() { a.note("当前有任务正在执行，完成或停止任务后即可应用配置。") })
+				a.note("检测只读取模型目录，不发送推理请求。应用后新会话使用新的默认模型，已有会话的单独选择保留。")
+				ui.Show(live(func() bool { return len(object(l.Data["model-check"])) > 0 }), func() {
+					a.heading("检测到的模型")
+					a.note(live(func() string { return str(object(l.Data["model-check"])["message"]) }))
+					a.input("搜索检测到的模型", &s.ModelCatalogSearch, "按模型 ID 搜索", false)
+					names := derived(func() []string {
+						var names []string
+						query := strings.ToLower(s.ModelCatalogSearch)
+						for _, item := range list(object(l.Data["model-check"])["data"]) {
+							name := str(object(item)["id"])
+							if strings.Contains(strings.ToLower(name), query) {
+								names = append(names, name)
 							}
 						}
+						return names
 					})
+					ui.Show(live(func() bool { return len(names.Get()) == 0 }), func() { a.note("没有匹配的模型") })
+					ui.List(indexedItems(names.Get), func(item indexed[string]) int { return item.Index }, func(item indexed[string], row ui.ListRow) {
+						name := item.Item
+						menuOption("cpu", name, live(func() bool { return s.Model == name })).Label("设为默认模型：" + name).Disabled(live(func() bool { return busy.Get() || s.Mode != "在桌面客户端配置" })).OnClick(tap(func() { s.Model = name }))
+					}).Label("默认模型目录").Style(style.MaxHeight(260), style.NoShrink(true))
+				})
+				ui.Show(live(func() bool { return s.Mode == "在桌面客户端配置" && s.Provider == SettingCopyZhipuProvider }), func() {
+
+					a.heading("常用模型")
+					a.note(SettingCopyZhipuModelNote)
+					a.note("套餐与 API Key 可在智谱开放平台（open.bigmodel.cn）的 Coding Plan 页面获取。")
+					ui.List(zhipuModelPresets, func(name string) string { return name }, func(name string, row ui.ListRow) {
+						menuOption("cpu", name, live(func() bool { return s.Model == name })).Label("设为默认模型：" + name).Disabled(busy.Get).OnClick(tap(func() { s.Model = name }))
+					}).Label("智谱常用模型").Style(style.MaxHeight(180), style.NoShrink(true))
+
+				})
+				if catalog := object(l.Data["models"]); str(catalog["discovery_error"]) != "" {
+					a.note("模型目录读取失败；当前配置的模型仍可选择。")
 				}
+			}, func() {
+
+				a.codexSettings()
+				return
+
 			})
-			nativeDisclosure(c, "reasoning-settings", "思考与流式响应", func() {
-				choices := []string{"沿用模型默认", "开启思考", "关闭思考"}
-				if s.Provider == "Anthropic" {
-					choices = append(choices, "自适应思考")
-				}
-				a.dropdown(c, "思考模式", &s.Thinking, choices)
-				if s.Provider == "Anthropic" && thinkingMode(s.Thinking) == "enabled" {
-					a.input(c, "思考预算（token）", &s.ThinkingBudget, "至少 1024，例如 4096", false)
-				}
-				if s.Provider != "Anthropic" {
-					a.dropdown(c, "推理强度", &s.ReasoningEffort, []string{"沿用模型默认", "none", "minimal", "low", "medium", "high", "xhigh", "max"})
-				}
-				a.input(c, "流空闲超时", &s.StreamIdleTimeout, "默认 300s；例如 5m", false)
-				a.note(c, "留空沿用模型默认；仅对支持的模型开启思考，可能增加耗时和 token。adaptive 仅供支持它的 Anthropic 模型使用。")
+		}, func() {
+
+			a.note(SettingCopyRemoteModelNote)
+			ui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
+				ui.For(indexedItems(live(func() []hostConfig { return l.Config.Hosts })), func(entry indexed[hostConfig]) int { return entry.Index }, func(entry indexed[hostConfig]) {
+					index, h := entry.Index, entry.Item
+
+					selectedButton(a.action(live(func() string { return h.Name })), h.ID == l.Config.ActiveHost).Disabled(live(func() bool { return l.Connecting })).OnClick(tap(func() { a.selectLiveHost(index) }))
+
+				})
 			})
-			a.note(c, "配置适用于此 Mac 的本地 Agent。密钥保存在 macOS 钥匙串；远程 Agent 的访问令牌在运行主机中配置。")
-			if s.Provider == SettingCopyOpenAIProvider {
-				a.note(c, "OpenAI API Key 使用 API 账户计费；ChatGPT 订阅登录请使用下方登录入口。")
-			}
-		} else if s.Mode == SettingCopyEasyCodeMode {
-			a.note(c, "使用飞书登录 EasyCode，无需单独配置网关；模型使用所登录账号的额度。")
-		} else {
-			a.note(c, "读取 ~/.easyagent/config.yaml、~/.easyagent/.env 和当前环境中的模型与工具配置。修改后点击应用即可重新读取。")
-			a.action(c, "配置全局模型").AlignSelf(ui.Start).OnClick(func() {
-				s.Mode = "在桌面客户端配置"
-				if s.Model == "" {
-					s.Model = str(object(object(l.Data["models"])["current"])["id"])
-				}
-				a.clearModelCheck()
-			})
-		}
-	})
-	if s.Mode == SettingCopyEasyCodeMode {
-		a.easyCodeSettings(c)
-	}
-	running := false
-	for _, session := range a.Sessions {
-		running = running || session.Running || session.Pending || session.Sending
-	}
-	missingURL := s.Mode == "在桌面客户端配置" && strings.TrimSpace(s.BaseURL) == ""
-	missingHint := modelIncompleteHint(s.Mode, s.BaseURL, s.Model, l.EasyCode.LoggedIn)
-	incomplete := missingHint != ""
-	ui.Row(c).Gap(12).Wrap().Margin(12, 0, 0, 0).Children(func() {
-		a.action(c, "检测连接").Disabled(busy || missingURL).OnClick(a.checkLiveModel)
-		a.primary(c, "应用并重新连接").Disabled(busy || l.Connecting || incomplete || running).OnClick(a.applyLiveModel)
-		a.action(c, "撤销未保存修改").Disabled(busy).OnClick(func() { a.syncSettingsConfig(); s.APIKey = ""; a.clearModelCheck() })
-	})
-	if missingHint != "" {
-		a.note(c, missingHint)
-	}
-	if busy {
-		a.note(c, "正在处理模型配置…")
-	}
-	if running {
-		a.note(c, "当前有任务正在执行，完成或停止任务后即可应用配置。")
-	}
-	a.note(c, "检测只读取模型目录，不发送推理请求。应用后新会话使用新的默认模型，已有会话的单独选择保留。")
-	if catalog := object(l.Data["model-check"]); len(catalog) > 0 {
-		a.heading(c, "检测到的模型")
-		a.note(c, str(catalog["message"]))
-		a.input(c, "搜索检测到的模型", &s.ModelCatalogSearch, "按模型 ID 搜索", false)
-		query := strings.ToLower(s.ModelCatalogSearch)
-		var names []string
-		for _, item := range list(catalog["data"]) {
-			name := str(object(item)["id"])
-			if strings.Contains(strings.ToLower(name), query) {
-				names = append(names, name)
-			}
-		}
-		if len(names) == 0 {
-			a.note(c, "没有匹配的模型")
-		}
-		ui.List(c.Key(query), nil, len(names)).Label("默认模型目录").MaxHeight(260).Shrink(0).
-			ItemKey(func(i int) any { return names[i] }).Rows(func(row ui.ListRow) {
-			c, name := row.Context, names[row.Index]
-			menuOption(c.Key(name), "cpu", name, s.Model == name).Label("设为默认模型：" + name).Disabled(busy || s.Mode != "在桌面客户端配置").OnClick(func() { s.Model = name })
+			a.remoteProviderSettings()
+			return
+
 		})
-	}
-	if s.Mode == "在桌面客户端配置" && s.Provider == SettingCopyZhipuProvider {
-		a.heading(c, "常用模型")
-		a.note(c, SettingCopyZhipuModelNote)
-		a.note(c, "套餐与 API Key 可在智谱开放平台（open.bigmodel.cn）的 Coding Plan 页面获取。")
-		ui.List(c.Key("zhipu-presets"), nil, len(zhipuModelPresets)).Label("智谱常用模型").MaxHeight(180).Shrink(0).
-			ItemKey(func(i int) any { return zhipuModelPresets[i] }).Rows(func(row ui.ListRow) {
-			c, name := row.Context, zhipuModelPresets[row.Index]
-			menuOption(c.Key(name), "cpu", name, s.Model == name).Label("设为默认模型：" + name).Disabled(busy).OnClick(func() { s.Model = name })
-		})
-	}
-	if catalog := object(l.Data["models"]); str(catalog["discovery_error"]) != "" {
-		a.note(c, "模型目录读取失败；当前配置的模型仍可选择。")
-	}
+	}, func() {
+
+		a.modelOnboardingWizard()
+		return
+
+	})
 }
 
 func modelSource(form modelForm) string {
@@ -726,67 +795,96 @@ func (a *preview) selectModelSource(source string) {
 	change()
 }
 
-func (a *preview) modelSourceSelector(c *ui.Context, busy bool) {
+func (a *preview) modelSourceSelector(busy func() bool) {
 	s := &a.Settings
-	selected := modelSource(s.modelForm)
-	if s.ModelShowChatGPT {
-		selected = "chatgpt"
-	}
-	for _, group := range []struct {
+	selected := derived(func() string {
+		selected := modelSource(s.modelForm)
+		if s.ModelShowChatGPT {
+			selected = "chatgpt"
+		}
+		return selected
+	})
+	ui.For(indexedItems(func() []struct {
 		title   string
 		entries [][2]string
-	}{
-		{"账号登录", [][2]string{{"chatgpt", "ChatGPT 订阅登录"}, {"easycode", "EasyCode 飞书登录"}}},
-		{"API 与 Coding Plan", [][2]string{{"deepseek", SettingCopyDeepSeekProvider}, {"openai", SettingCopyOpenAIProvider}, {"zhipu", SettingCopyZhipuProvider}, {"volc", SettingCopyVolcProvider}, {"custom", "其他服务"}, {"inherit", "沿用命令行配置"}}},
 	} {
-		a.note(c, group.title)
-		ui.Row(c).Gap(8).Wrap().Children(func() {
-			for _, entry := range group.entries {
+		return []struct {
+			title   string
+			entries [][2]string
+		}{
+			{"账号登录", [][2]string{{"chatgpt", "ChatGPT 订阅登录"}, {"easycode", "EasyCode 飞书登录"}}},
+			{"API 与 Coding Plan", [][2]string{{"deepseek", SettingCopyDeepSeekProvider}, {"openai", SettingCopyOpenAIProvider}, {"zhipu", SettingCopyZhipuProvider}, {"volc", SettingCopyVolcProvider}, {"custom", "其他服务"}, {"inherit", "沿用命令行配置"}}},
+		}
+	}), func(slot indexed[struct {
+		title   string
+		entries [][2]string
+	}]) int {
+		return slot.Index
+	}, func(slot indexed[struct {
+		title   string
+		entries [][2]string
+	}]) {
+		_, group := slot.Index, slot.Item
+		a.note(group.title)
+		ui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
+			ui.For(indexedItems(func() [][2]string { return group.entries }), func(row indexed[[2]string]) int { return row.Index }, func(row indexed[[2]string]) {
+				_, entry := row.Index, row.Item
+
 				id, label := entry[0], entry[1]
-				selectedButton(c.Key(id), a.action(c.Key(id), label), selected == id).Disabled(busy).OnClick(func() { a.selectModelSource(id) })
-			}
+				selectedButton(a.action(label), live(func() bool { return selected.Get() == id })).Disabled(busy).OnClick(tap(func() { a.selectModelSource(id) }))
+
+			})
 		})
-	}
+	})
 }
 
-func (a *preview) savedModelProfiles(c *ui.Context) {
+func (a *preview) savedModelProfiles() {
 	profiles := availableModelProfiles(a.Live.Config)
-	if len(profiles) == 0 {
-		return
-	}
-	ids := make([]string, 0, len(profiles))
-	for id, p := range profiles {
-		if isModelOverride(p) && p.HasKey && id == modelProfileID(p) {
-			ids = append(ids, id)
-		}
-	}
-	sort.Strings(ids)
-	if len(ids) == 0 {
-		return
-	}
-	a.heading(c, "已保存的模型服务")
-	a.note(c, "各服务的密钥分别保存；选择后可检查配置并应用为当前主机的模型服务。")
-	ui.Row(c).Gap(8).Wrap().Children(func() {
-		for _, id := range ids {
-			p := profiles[id]
-			label := modelFormFromConfig(p).Provider + " · " + p.Model
-			if u, err := url.Parse(p.BaseURL); err == nil && u.Host != "" {
-				label += " · " + u.Host
-			}
-			load := func() {
-				choice := a.Settings.DefaultModelChoice
-				a.Settings.modelForm = modelFormFromConfig(p)
-				a.Settings.DefaultModelChoice = choice
-				a.clearModelCheck()
-			}
-			a.action(c.Key(id), label).MaxWidth(320).Disabled(a.Live.configBusy()).OnClick(func() {
-				if a.settingsFormDirty() {
-					a.requestConfirmation("切换模型配置", "当前有未保存的模型设置，切换将丢弃这些修改。", load)
-					return
+	ui.Show(live(func() bool { return !(len(profiles) == 0) }), func() {
+		ids := derived(func() []string {
+			ids := make([]string, 0, len(profiles))
+			for id, p := range profiles {
+				if isModelOverride(p) && p.HasKey && id == modelProfileID(p) {
+					ids = append(ids, id)
 				}
-				load()
-			})
+			}
+			return ids
+		})
+		sort.Strings(ids.Peek())
+		if len(ids.Peek()) == 0 {
+			return
 		}
+		a.heading("已保存的模型服务")
+		a.note("各服务的密钥分别保存；选择后可检查配置并应用为当前主机的模型服务。")
+		ui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
+			ui.For(indexedItems(func() []string { return ids.Peek() }), func(entry indexed[string]) int { return entry.Index }, func(entry indexed[string]) {
+				_, id := entry.Index, entry.Item
+
+				p := derived(func() modelConfig { return profiles[id] })
+				label := modelFormFromConfig(p.Peek()).Provider + " · " + p.Peek().Model
+				if u, err := url.Parse(p.Peek().BaseURL); err == nil && u.Host != "" {
+					label += " · " + u.Host
+				}
+				load := func() {
+					choice := a.Settings.DefaultModelChoice
+					a.Settings.modelForm = modelFormFromConfig(p.Get())
+					a.Settings.DefaultModelChoice = choice
+					a.clearModelCheck()
+				}
+				a.action(label).Style(style.MaxWidth(320)).Disabled(live(func() bool { return a.Live.configBusy() })).OnClick(tap(func() {
+					if a.settingsFormDirty() {
+						a.requestConfirmation("切换模型配置", "当前有未保存的模型设置，切换将丢弃这些修改。", load)
+						return
+					}
+					load()
+				}))
+
+			})
+		})
+	}, func() {
+
+		return
+
 	})
 }
 func (a *preview) clearModelCheck() {
@@ -1046,82 +1144,111 @@ func (a *preview) applyLiveModel() {
 		})
 	}()
 }
-func (a *preview) liveConnectionSettings(c *ui.Context) {
+func (a *preview) liveConnectionSettings() {
 	l := a.Live
 	s := &a.Settings
 	if phoneClient {
-		a.phonePairView(c)
+		a.phonePairView()
 	}
 	if phoneClient {
-		a.note(c, "已连接的电脑；会话和文件保存在对应电脑上。")
+		a.note("已连接的电脑；会话和文件保存在对应电脑上。")
 	} else {
-		a.note(c, "管理本机与远程连接。会话、文件和工具保存在各自主机上。")
+		a.note("管理本机与远程连接。会话、文件和工具保存在各自主机上。")
 	}
-	for index, h := range l.Config.Hosts {
-		active := h.ID == l.Config.ActiveHost
-		borderColor := c.Theme().Border
-		if active {
-			borderColor = c.Theme().Accent.Alpha(.30)
+	ui.For(indexedItems(live(func() []hostConfig { return l.Config.Hosts })), func(entry indexed[hostConfig]) int { return entry.Index }, func(entry indexed[hostConfig]) {
+		index, h := entry.Index, entry.Item
+
+		active := derived(func() bool { return h.ID == l.Config.ActiveHost })
+		borderColor := style.Palette.Border
+		if active.Peek() {
+			borderColor = style.Palette.Accent.Alpha(.30)
 		}
 		hostIcon := "globe"
 		if h.Local {
 			hostIcon = "laptop"
 		}
-		ui.Row(c.Key(h.ID)).Gap(12).AlignItems(ui.Center).Padding(14, 16).Margin(4, 0).Radius(10).Background(c.Theme().Surface.Alpha(.88)).Border(1, borderColor).Children(func() {
-			a.expertIconTile(c, hostIcon)
-			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-				ui.Row(c).Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
-					a.text(c, h.Name).Bold()
-					if active {
-						a.accentBadge(c, "当前主机")
+		// TODO(mygo 1.0): .Background(style.Palette.Surface.Alpha(.88)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Key(h.ID).Style(style.Gap(12), style.Align(style.Center), style.Padding(14, 16), style.Margin(4, 0), style.Radius(10), style.Background(style.Palette.Surface.Alpha(.88)), style.BorderWidth(1), style.BorderColor(borderColor)).Children(func() {
+			a.expertIconTile(hostIcon)
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
+				ui.Row().Style(style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
+					a.text(live(func() string { return h.Name })).Style(style.FontWeight(style.Bold))
+					if active.Peek() {
+						a.accentBadge("当前主机")
 					}
 				})
-				value := h.URL
-				if h.Local {
-					value = "应用管理的本地核心"
-				} else if h.Relay != nil {
-					value = "加密中继连接"
-				}
-				a.note(c, value)
+				value := derived(func() string {
+					value := h.URL
+					if h.Local {
+						value = "应用管理的本地核心"
+					} else if h.Relay != nil {
+						value = "加密中继连接"
+					}
+					return value
+				})
+				a.note(value.Peek())
 			})
-			label := "连接"
-			if active {
-				label = a.connectionLabel()
-			}
-			a.action(c, label).Disabled(l.Connecting).OnClick(func() { a.selectLiveHost(index) })
-			if !h.Local {
-				a.action(c, "编辑").OnClick(func() {
+			label := derived(func() string {
+				label := "连接"
+				if active.Peek() {
+					label = a.connectionLabel()
+				}
+				return label
+			})
+			a.action(label.Peek()).Disabled(live(func() bool { return l.Connecting })).OnClick(tap(func() { a.selectLiveHost(index) }))
+			ui.Show(live(func() bool { return !h.Local }), func() {
+
+				a.action("编辑").OnClick(tap(func() {
 					s.hostForm = hostForm{EditHost: h.ID, HostName: h.Name, HostURL: h.URL}
 					a.PhoneHostEditor = true
-				})
-				a.danger(c, "移除").OnClick(func() {
+				}))
+				a.danger("移除").OnClick(tap(func() {
 					l.Confirm = &nativeConfirmation{"移除主机连接？", h.Name + "；不会删除主机上的会话或文件。", func() { a.removeLiveHost(index) }}
-				})
-			}
-		})
-	}
-	if phoneClient && !a.PhoneHostEditor {
-		a.action(c, "手动添加连接").AlignSelf(ui.Start).OnClick(func() { a.PhoneHostEditor = true; s.hostForm = hostForm{} })
-	}
-	if !phoneClient || a.PhoneHostEditor {
-		heading, saveLabel := "添加远程主机", "保存连接"
-		if s.EditHost != "" {
-			heading, saveLabel = "编辑连接", "保存修改"
-		}
-		a.heading(c, heading+a.dirtySuffix())
-		a.input(c, "连接名称", &s.HostName, "例如 迷你主机", false)
-		a.input(c, "服务地址", &s.HostURL, "http://192.0.2.10:8080", false)
-		a.input(c, "访问令牌", &s.HostToken, "原地址留空保留令牌；新连接留空表示无令牌", true).Bind(&s.HostTokenField)
-		ui.Row(c).Gap(8).Children(func() {
-			a.primary(c, saveLabel).Disabled(l.Loading["host-save"]).OnClick(a.saveLiveHost)
-			if a.settingsFormDirty() {
-				a.action(c, "放弃修改").OnClick(a.discardSettingsForms)
-			}
-			a.action(c, "新增连接").OnClick(func() { s.hostForm = hostForm{} })
-		})
-	}
+				}))
 
-	a.action(c, "重连当前主机").AlignSelf(ui.Start).Disabled(l.Connecting).OnClick(a.connectLive)
+			})
+		})
+
+	})
+	ui.Show(live(func() bool { return phoneClient && !a.PhoneHostEditor }), func() {
+
+		a.action("手动添加连接").Style(style.AlignSelf(style.Start)).OnClick(tap(func() { a.PhoneHostEditor = true; s.hostForm = hostForm{} }))
+
+	})
+	ui.Show(live(func() bool { return !phoneClient || a.PhoneHostEditor }), func() {
+
+		heading := live(func() string {
+			if s.EditHost != "" {
+				return "编辑连接" + a.dirtySuffix()
+			}
+			return "添加远程主机" + a.dirtySuffix()
+		})
+		saveLabel := live(func() string {
+			if s.EditHost != "" {
+				return "保存修改"
+			}
+			return "保存连接"
+		})
+		a.heading(heading)
+		a.input("连接名称", &s.HostName, "例如 迷你主机", false)
+		a.input("服务地址", &s.HostURL, "http://192.0.2.10:8080", false)
+		tokenField := a.input("访问令牌", &s.HostToken, "原地址留空保留令牌；新连接留空表示无令牌", true).Ref(&s.HostTokenField)
+		if s.RepairCredential {
+			tokenField.AutoFocus()
+		}
+		ui.Row().Style(style.Gap(8)).Children(func() {
+			a.primary(saveLabel).Disabled(live(func() bool { return l.Loading["host-save"] })).OnClick(tap(a.saveLiveHost))
+			ui.Show(live(func() bool { return a.settingsFormDirty() }), func() {
+
+				a.action("放弃修改").OnClick(tap(a.discardSettingsForms))
+
+			})
+			a.action("新增连接").OnClick(tap(func() { s.hostForm = hostForm{} }))
+		})
+
+	})
+
+	a.action("重连当前主机").Style(style.AlignSelf(style.Start)).Disabled(live(func() bool { return l.Connecting })).OnClick(tap(a.connectLive))
 }
 func (a *preview) selectLiveHost(index int) {
 	l := a.Live
@@ -1259,7 +1386,6 @@ func (a *preview) removeLiveHost(index int) {
 		l.Config = removed.Config
 		if a.Settings.EditHost == id {
 			a.Settings.hostForm = hostForm{}
-			a.Settings.HostTokenField.CancelFocus()
 		}
 		if active {
 			// Keep the source identity until switching has captured its drafts.
@@ -1278,122 +1404,193 @@ func (a *preview) removeLiveHost(index int) {
 	})
 }
 
-func (a *preview) liveUsageSettings(c *ui.Context) {
-	if a.resourceFeedback(c, "usage", a.loadSettingsPage) {
-		return
-	}
-	m := object(a.Live.Data["usage"])
-	total := object(m["total"])
-	total["total_tokens"] = number(total["input_tokens"]) + number(total["output_tokens"])
-	a.heading(c, "近 30 天用量概览")
-	a.note(c, "基于核心持久化的执行收据统计，包含多轮工具调用与子 Agent 用量。")
-	// Without a connection the totals would read as zero, which reads as
-	// "no usage" — show an explicit placeholder instead.
-	format := formatCount
-	if !a.Live.Connected {
-		format = func(any) string { return "—" }
-	}
-	ui.Row(c).Gap(12).Children(func() {
-		for _, item := range []struct{ label, key string }{{"总 Tokens", "total_tokens"}, {"输入 Tokens", "input_tokens"}, {"输出 Tokens", "output_tokens"}, {"总任务数 (Runs)", "run_count"}} {
-			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(8).Padding(12).Background(c.Theme().Surface).Border(1, c.Theme().Border).Radius(8).Children(func() { a.note(c, item.label); ui.Text(c, format(total[item.key])).FontSize(20).Bold() })
+func (a *preview) liveUsageSettings() {
+	a.renderResourceFeedback("usage", a.loadSettingsPage)
+	ui.Show(live(func() bool { return !(a.resourceFeedback("usage", a.loadSettingsPage)) }), func() {
+		m := derived(func() map[string]any { return object(a.Live.Data["usage"]) })
+		total := derived(func() map[string]any { return object(m.Peek()["total"]) })
+		total.Peek()["total_tokens"] = number(total.Peek()["input_tokens"]) + number(total.Peek()["output_tokens"])
+		a.heading("近 30 天用量概览")
+		a.note("基于核心持久化的执行收据统计，包含多轮工具调用与子 Agent 用量。")
+		// Without a connection the totals would read as zero, which reads as
+		// "no usage" — show an explicit placeholder instead.
+		format := formatCount
+		if !a.Live.Connected {
+			format = func(any) string { return "—" }
 		}
-	})
-	child := object(total["subagent_usage"])
-	a.note(c, "其中子 Agent · 输入 "+format(child["input_tokens"])+" · 输出 "+format(child["output_tokens"]))
-	a.heading(c, "会话用量排行")
-	for _, raw := range list(m["sessions"]) {
-		row := object(raw)
-		id := str(row["session_id"])
-		title := id
-		for _, s := range a.Sessions {
-			if s.RemoteID == id {
-				title = s.Title
-			}
-		}
-		a.preferenceRow(c, title, fmt.Sprintf("%s 次任务 · 输入 %s · 输出 %s · 合计 %s", formatCount(row["run_count"]), formatCount(row["input_tokens"]), formatCount(row["output_tokens"]), formatCount(number(row["input_tokens"])+number(row["output_tokens"]))), func() {
-			a.action(c, "打开会话").OnClick(func() {
+		ui.Row().Style(style.Gap(12)).Children(func() {
+			ui.For(indexedItems(func() []struct {
+				label string
+				key   string
+			} {
+				return []struct{ label, key string }{{"总 Tokens", "total_tokens"}, {"输入 Tokens", "input_tokens"}, {"输出 Tokens", "output_tokens"}, {"总任务数 (Runs)", "run_count"}}
+			}), func(entry indexed[struct {
+				label string
+				key   string
+			}]) int {
+				return entry.Index
+			}, func(entry indexed[struct {
+				label string
+				key   string
+			}]) {
+				_, item := entry.Index, entry.Item
+				ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(8), style.Padding(12), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(8)).Children(func() {
+					a.note(item.label)
+					ui.Text(format(total.Peek()[item.key])).Style(style.FontSize(20), style.FontWeight(style.Bold))
+				})
+			})
+		})
+		child := derived(func() map[string]any { return object(total.Peek()["subagent_usage"]) })
+		a.note("其中子 Agent · 输入 " + format(child.Peek()["input_tokens"]) + " · 输出 " + format(child.Peek()["output_tokens"]))
+		a.heading("会话用量排行")
+		ui.For(indexedItems(live(func() []any { return list(m.Peek()["sessions"]) })), func(slot indexed[any]) int { return slot.Index }, func(slot indexed[any]) {
+			_, raw := slot.Index, slot.Item
+
+			row := derived(func() map[string]any { return object(raw) })
+			id := derived(func() string { return str(row.Peek()["session_id"]) })
+			title := derived(func() string {
+				title := id.Peek()
 				for _, s := range a.Sessions {
-					if s.RemoteID == id {
-						a.closeSettings()
-						a.selectSession(s.ID)
+					if s.RemoteID == id.Peek() {
+						title = s.Title
 					}
 				}
+				return title
 			})
+			a.preferenceRow(title.Peek(), fmt.Sprintf("%s 次任务 · 输入 %s · 输出 %s · 合计 %s", formatCount(row.Peek()["run_count"]), formatCount(row.Peek()["input_tokens"]), formatCount(row.Peek()["output_tokens"]), formatCount(live(func() float64 { return number(row.Peek()["input_tokens"]) + number(row.Peek()["output_tokens"]) }))), func() {
+				a.action("打开会话").OnClick(tap(func() {
+					for _, s := range a.Sessions {
+						if s.RemoteID == id.Get() {
+							a.closeSettings()
+							a.selectSession(s.ID)
+						}
+					}
+				}))
+			})
+
 		})
-	}
-	if len(list(m["sessions"])) == 0 {
-		a.note(c, "暂无执行用量。")
-	}
+		ui.Show(live(func() bool { return len(list(m.Get()["sessions"])) == 0 }), func() {
+
+			a.note("暂无执行用量。")
+
+		})
+	}, func() {
+
+		return
+
+	})
 }
-func (a *preview) liveComputerSettings(c *ui.Context) {
-	if a.resourceFeedback(c, "computer", a.loadSettingsPage) {
-		return
-	}
-	l := a.Live
-	m := object(l.Data["computer"])
-	if l.Data["computer"] == nil {
-		a.note(c, "正在读取电脑控制状态，请连接主机后刷新。")
-		return
-	}
-	a.settingsCard(c, "computer-control-card", func() {
-		a.note(c, "开关对新会话生效。实际权限由当前运行主机的系统管理。")
-		enabled := boolean(m["enabled"])
-		a.preferenceRow(c, "启用电脑控制", "允许新会话使用电脑控制工具。", func() {
-			if ui.Switch(c, &enabled).Label("启用电脑控制").Disabled(l.Loading["computer-save"]).Changed() {
-				a.operation("computer-save", "POST", "/computer/settings", map[string]any{"enabled": enabled}, func(v any) { l.Data["computer"] = v })
-			}
-		})
-		a.preferenceRow(c, "审批策略", "普通操作可自动执行；高风险操作仍会询问。", func() {
-			ui.Row(c).Gap(8).Children(func() {
-				for _, choice := range []struct{ key, label string }{{"ask", "逐批询问"}, {"auto", "自动执行"}} {
-					selectedButton(c, a.action(c, choice.label), str(m["approval_policy"]) == choice.key).Disabled(l.Loading["computer-save"]).OnClick(func() {
-						a.operation("computer-save", "POST", "/computer/settings", map[string]any{"approval_policy": choice.key}, func(v any) { l.Data["computer"] = v })
+func (a *preview) liveComputerSettings() {
+	a.renderResourceFeedback("computer", a.loadSettingsPage)
+	ui.Show(live(func() bool { return !(a.resourceFeedback("computer", a.loadSettingsPage)) }), func() {
+		l := a.Live
+		m := derived(func() map[string]any { return object(l.Data["computer"]) })
+		ui.Show(live(func() bool { return !(l.Data["computer"] == nil) }), func() {
+			a.settingsCard("computer-control-card", func() {
+				a.note("开关对新会话生效。实际权限由当前运行主机的系统管理。")
+				enabled := ui.NewSignal(false)
+				ui.Watch(live(func() bool { return boolean(m.Get()["enabled"]) }), func(value, _ bool) { enabled.Set(value) })
+				a.preferenceRow("启用电脑控制", "允许新会话使用电脑控制工具。", func() {
+					ui.Switch(enabled, "").Label("启用电脑控制").Disabled(live(func() bool { return l.Loading["computer-save"] })).OnChange(tap(func() {
+						next := enabled.Peek()
+						a.operation("computer-save", "POST", "/computer/settings", map[string]any{"enabled": next}, func(v any) { l.Data["computer"] = v })
+						enabled.Set(boolean(m.Get()["enabled"]))
+					}))
+				})
+				a.preferenceRow("审批策略", "普通操作可自动执行；高风险操作仍会询问。", func() {
+					ui.Row().Style(style.Gap(8)).Children(func() {
+						for _, choice := range []struct{ key, label string }{{"ask", "逐批询问"}, {"auto", "自动执行"}} {
+							selectedButton(a.action(choice.label), live(func() bool { return str(m.Get()["approval_policy"]) == choice.key })).Disabled(live(func() bool { return l.Loading["computer-save"] })).OnClick(tap(func() {
+								a.operation("computer-save", "POST", "/computer/settings", map[string]any{"approval_policy": choice.key}, func(v any) { l.Data["computer"] = v })
+							}))
+						}
 					})
-				}
+				})
 			})
+			availability, permissions, lease := "不可用（需要 macOS 14+ 桌面组件）", "当前主机未提供电脑控制组件", str(m.Peek()["lease_holder"])
+			if lease == "" {
+				lease = "空闲"
+			}
+			if boolean(m.Peek()["available"]) {
+				availability = "组件已就绪，等待系统授权"
+				permissions = "缺少系统授权"
+				if missing := list(m.Peek()["missing"]); len(missing) > 0 {
+					permissions = "缺少：" + displayText(missing)
+				}
+			}
+			if boolean(m.Peek()["granted"]) {
+				availability = "就绪"
+				permissions = "已授予"
+			}
+			ui.For(indexedItems(live(func() []struct {
+				label string
+				value string
+			} {
+				return []struct{ label, value string }{{"Provider", str(m.Peek()["provider"])}, {"可用性", availability}, {"系统权限", permissions}, {"当前占用", lease}, {"已控制应用（审计）", displayText(m.Peek()["approved_apps"])}}
+			})), func(entry indexed[struct {
+				label string
+				value string
+			}]) int {
+				return entry.Index
+			}, func(entry indexed[struct {
+				label string
+				value string
+			}]) {
+				_, row := entry.Index, entry.Item
+				a.preferenceRow(row.label, row.value, func() {})
+			})
+			a.action("请求系统权限").Style(style.AlignSelf(style.Start)).Disabled(live(func() bool {
+				return !a.Settings.host().Local || !boolean(m.Peek()["available"]) || l.Loading["permissions"]
+			})).OnClick(tap(func() {
+				a.operation("permissions", "POST", "/computer/permissions", map[string]any{}, func(any) { a.loadSettingsPage() })
+			}))
+			a.danger("清除应用审计记录").Style(style.AlignSelf(style.Start)).OnClick(tap(func() {
+				l.Confirm = &nativeConfirmation{"清除应用审计记录？", "仅清除审批记录，不会撤销系统权限。", func() {
+					a.operation("computer-save", "POST", "/computer/settings", map[string]any{"clear_approved_apps": true}, func(v any) { l.Data["computer"] = v })
+				}}
+			}))
+		}, func() {
+
+			a.note("正在读取电脑控制状态，请连接主机后刷新。")
+			return
+
 		})
-	})
-	availability, permissions, lease := "不可用（需要 macOS 14+ 桌面组件）", "当前主机未提供电脑控制组件", str(m["lease_holder"])
-	if lease == "" {
-		lease = "空闲"
-	}
-	if boolean(m["available"]) {
-		availability = "组件已就绪，等待系统授权"
-		permissions = "缺少系统授权"
-		if missing := list(m["missing"]); len(missing) > 0 {
-			permissions = "缺少：" + displayText(missing)
-		}
-	}
-	if boolean(m["granted"]) {
-		availability = "就绪"
-		permissions = "已授予"
-	}
-	for _, row := range []struct{ label, value string }{{"Provider", str(m["provider"])}, {"可用性", availability}, {"系统权限", permissions}, {"当前占用", lease}, {"已控制应用（审计）", displayText(m["approved_apps"])}} {
-		a.preferenceRow(c, row.label, row.value, func() {})
-	}
-	a.action(c, "请求系统权限").AlignSelf(ui.Start).Disabled(!a.Settings.host().Local || !boolean(m["available"]) || l.Loading["permissions"]).OnClick(func() {
-		a.operation("permissions", "POST", "/computer/permissions", map[string]any{}, func(any) { a.loadSettingsPage() })
-	})
-	a.danger(c, "清除应用审计记录").AlignSelf(ui.Start).OnClick(func() {
-		l.Confirm = &nativeConfirmation{"清除应用审计记录？", "仅清除审批记录，不会撤销系统权限。", func() {
-			a.operation("computer-save", "POST", "/computer/settings", map[string]any{"clear_approved_apps": true}, func(v any) { l.Data["computer"] = v })
-		}}
+	}, func() {
+
+		return
+
 	})
 }
-func (a *preview) liveCapabilitySettings(c *ui.Context) {
+func (a *preview) liveCapabilitySettings() {
 	s := &a.Settings
-	if s.CapabilityTab == "" {
+	ui.Show(live(func() bool { return s.CapabilityTab == "" }), func() {
+
 		s.CapabilityTab = "mine"
-	}
-	ui.Row(c).Gap(10).Wrap().AlignItems(ui.Center).Children(func() {
-		ui.Row(c).Gap(2).Padding(3).Radius(8).Background(c.Theme().Surface).Border(1, c.Theme().Border).Children(func() {
+
+	})
+	ui.Row().Style(style.Gap(10), style.Wrap(true), style.Align(style.Center)).Children(func() {
+		ui.Row().Style(style.Gap(2), style.Padding(3), style.Radius(8), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Children(func() {
 			tabs := []struct{ id, label string }{
 				{"mine", "我的技能"},
 				{"market", "市场"},
 			}
-			for _, t := range tabs {
-				selected := s.CapabilityTab == t.id
-				btn := flatButton(c, "", a.tr(t.label)).Padding(7, 12).Selected(selected).OnClick(func() {
+			ui.For(indexedItems(func() []struct {
+				id    string
+				label string
+			} {
+				return tabs
+			}), func(entry indexed[struct {
+				id    string
+				label string
+			}]) int {
+				return entry.Index
+			}, func(entry indexed[struct {
+				id    string
+				label string
+			}]) {
+				_, t := entry.Index, entry.Item
+				selected := derived(func() bool { return s.CapabilityTab == t.id })
+				flatButton("", live(func() string { return a.tr(t.label) })).Style(style.Padding(7, 12)).Checked(selected.Get).OnClick(tap(func() {
 					if s.CapabilityTab != t.id {
 						a.Settings.Notice, a.Settings.Error = "", ""
 					}
@@ -1403,28 +1600,28 @@ func (a *preview) liveCapabilitySettings(c *ui.Context) {
 					} else {
 						a.loadLocalSkills()
 					}
-				})
-				if selected {
-					btn.TextColor(c.Theme().Text).Background(c.Theme().SurfaceHover)
-				}
-			}
+				})).Style(style.When(live(func() bool { return (selected.Get()) }), style.TextColor(style.Palette.Text), style.Background(style.Palette.SurfaceHover)))
+			})
 		})
-		ui.Spacer(c)
-		a.action(c, "刷新").Disabled(a.Live.Loading[localSkillsKey] || a.Live.Loading["market"]).OnClick(func() {
+		ui.Spacer()
+		a.action("刷新").Disabled(live(func() bool { return a.Live.Loading[localSkillsKey] || a.Live.Loading["market"] })).OnClick(tap(func() {
 			if s.CapabilityTab == "market" {
 				a.searchMarket()
 			} else {
 				a.refreshSkillLists()
 				a.resource("companions", "/companions")
 			}
-		})
+		}))
 	})
-	if s.CapabilityTab == "market" {
-		a.liveMarketSettings(c)
+	ui.Show(live(func() bool { return !(s.CapabilityTab == "market") }), func() {
+		a.liveLocalSkills()
+		a.companionStrip()
+	}, func() {
+
+		a.liveMarketSettings()
 		return
-	}
-	a.liveLocalSkills(c)
-	a.companionStrip(c)
+
+	})
 }
 func sortedKeys(m map[string]any) []string {
 	keys := make([]string, 0, len(m))

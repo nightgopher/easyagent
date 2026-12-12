@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -190,7 +191,7 @@ func TestWallpaperControlsRenderingAndPersistence(t *testing.T) {
 				a := wallpaperPreview(t)
 				a.Settings.Preferences.Language = language
 				a.openSettings("appearance")
-				tt := ui.NewTester(a.View, width, 1000)
+				tt := ui.NewTester(a.View, float32(width), 1000)
 				for _, label := range []string{"纯色", "山间薄雾", "暮色海面", "本地图片", "选择图片"} {
 					r, ok := tt.Find(a.tr(label))
 					if !ok || r.W < 60 || r.X < 240 || r.X+r.W > float32(width) {
@@ -207,6 +208,8 @@ func TestWallpaperControlsRenderingAndPersistence(t *testing.T) {
 				if dir := os.Getenv("EASYAGENT_PREVIEW_SNAPSHOTS"); dir != "" {
 					saveSnapshot(t, tt, filepath.Join(dir, fmt.Sprintf("wallpaper-settings-%d-%s.png", width, language)))
 				}
+				// Scroll the settings pane to reach the slider on narrow windows.
+				tt.Scroll(ui.Point{X: float32(width - 80), Y: 800}, 0, 350)
 				// Keyboard control is available without a pointer drag.
 				click(t, tt, a.tr("调节背景强度"))
 				before := a.Settings.Preferences.Background.Strength
@@ -219,6 +222,7 @@ func TestWallpaperControlsRenderingAndPersistence(t *testing.T) {
 				if restored.Preferences.Background != a.Settings.Preferences.Background {
 					t.Fatal("strength was not persisted")
 				}
+				tt.Scroll(ui.Point{X: float32(width - 80), Y: 500}, 0, -1000)
 				click(t, tt, a.tr("浅色"))
 				if a.Settings.Preferences.Background.Source != "mist" {
 					t.Fatal("theme selection cleared wallpaper")
@@ -256,6 +260,7 @@ func TestWallpaperDoesNotCoverContentOrInterceptInput(t *testing.T) {
 		withImage := tt.Image().RGBAAt(600, 300)
 		sideWithImage := tt.Image().RGBAAt(40, 650)
 		a.Settings.Preferences.Background.Source = ""
+		touch()
 		tt.Frame()
 		withoutImage := tt.Image().RGBAAt(600, 300)
 		if sideWithoutImage := tt.Image().RGBAAt(40, 650); sideWithoutImage != sideWithImage {
@@ -265,7 +270,13 @@ func TestWallpaperDoesNotCoverContentOrInterceptInput(t *testing.T) {
 			t.Fatal("wallpaper is hidden behind an opaque root")
 		}
 		a.Settings.Preferences.Background.Source = "mist"
+		touch()
+		tt.Frame()
+		if restored := tt.Image().RGBAAt(600, 300); restored != withImage {
+			t.Fatal("wallpaper was not restored after switching back")
+		}
 		a.current().Messages = []*message{{Text: "背景保留安静的层次，文字依然清楚。\n\n```go\nfmt.Println(\"EasyAgent\")\n```"}}
+		touch()
 		tt.Frame()
 		if dir := os.Getenv("EASYAGENT_PREVIEW_SNAPSHOTS"); dir != "" {
 			saveSnapshot(t, tt, filepath.Join(dir, "wallpaper-chat-"+theme+".png"))
@@ -293,6 +304,7 @@ func TestWallpaperBlurLeavesForegroundUntouched(t *testing.T) {
 	sharp := tt.Image().RGBAAt(650, 450)
 	foreground := tt.Image().RGBAAt(40, 650)
 	a.Settings.Preferences.Background.Blur = 16
+	touch()
 	tt.Frame()
 	if tt.Image().RGBAAt(650, 450) == sharp {
 		t.Fatal("blur did not affect the wallpaper")
@@ -321,7 +333,7 @@ func BenchmarkWallpaperFrame(b *testing.B) {
 }
 
 func TestWallpaperTextContrastAtMaximumStrength(t *testing.T) {
-	luminance := func(c ui.Color) float64 {
+	luminance := func(c style.Color) float64 {
 		var l float64
 		for i, v := range []uint8{c.R, c.G, c.B} {
 			s := float64(v) / 255
@@ -337,12 +349,12 @@ func TestWallpaperTextContrastAtMaximumStrength(t *testing.T) {
 	for _, mode := range []string{"dark", "light"} {
 		prefs := localPreferences{Theme: mode, Background: wallpaperPreferences{Source: "mist", Strength: 100}}
 		theme := previewTheme(&ui.Theme{}, prefs)
-		worst := ui.Hex("#000000")
+		worst := style.Hex("#000000")
 		if theme.Dark {
-			worst = ui.Hex("#ffffff")
+			worst = style.Hex("#ffffff")
 		}
 		background := theme.Background.Mix(worst, wallpaperOpacity(prefs.Background))
-		for _, text := range []ui.Color{theme.Text, theme.TextMuted} {
+		for _, text := range []style.Color{theme.Text, theme.TextMuted} {
 			a, b := luminance(background), luminance(text)
 			if contrast := (max(a, b) + .05) / (min(a, b) + .05); contrast < 4.5 {
 				t.Errorf("%s contrast %.2f falls below 4.5:1", mode, contrast)

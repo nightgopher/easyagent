@@ -111,7 +111,7 @@ func TestNativeRemoteWorkspaceFormAndCancellation(t *testing.T) {
 				a.Settings.Preferences.Theme = theme
 				var picks atomic.Int32
 				a.Live.PickDirectory = func(mygo.OpenDialogOptions) ([]string, error) { picks.Add(1); return nil, nil }
-				tt := ui.NewTester(a.View, width, 820)
+				tt := ui.NewTester(a.View, float32(width), 820)
 				click(t, tt, "选择项目目录")
 				if !a.Live.NewWorkspace || !tt.HasText("选择远程项目") || picks.Load() != 0 {
 					t.Fatal("remote picker opened this Mac's filesystem")

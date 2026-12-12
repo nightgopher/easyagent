@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -28,10 +29,10 @@ func (a *preview) openWorkspacePicker() {
 	options := mygo.OpenDialogOptions{Parent: a.Window, Directory: true, ButtonLabel: "打开", Title: "选择项目文件夹"}
 	a.run("folder-picker", func(context.Context, *backendClient) (any, error) { return choose(options) }, func(v any) {
 		paths, _ := v.([]string)
-		if len(paths) == 0 || paths[0] == "" {
-			l.FolderButton.Focus()
-			return
-		}
+			if len(paths) == 0 || paths[0] == "" {
+				focus(l.FolderButton)
+				return
+			}
 		a.createLiveSessionIn("", paths[0], "")
 	})
 }
@@ -71,31 +72,39 @@ func (a *preview) selectRemoteWorkspace() {
 	a.createLiveSessionIn("", path, "")
 }
 
-func (a *preview) workspacePathDialog(c *ui.Context) {
+func (a *preview) workspacePathDialog() {
+	c := ui.Current()
 	l := a.Live
-	if l.NewWorkspace && l.WorkspaceHost != l.Config.ActiveHost {
-		l.NewWorkspace = false
-	}
-	panel := ui.DialogBase(c, &l.NewWorkspace, func(back, panel ui.Element) {
-		w, h := c.Size()
-		back.Background(ui.RGBA(0, 0, 0, .55))
-		panel.Label("选择远程项目").Width(min(480, w-40)).MaxHeight(h-40).Padding(28).Radius(12).Background(c.Theme().Surface).Border(1, c.Theme().Border).Gap(0)
-		ui.Text(c, "选择远程项目").Role(ui.RoleHeading).FontSize(20).FontWeight(500).Margin(0, 0, 12, 0)
-		ui.Text(c, "填写 "+a.Settings.host().Name+" 上的工作区绝对路径。文件和工具会在该主机上运行。").FontSize(13).LineHeight(1.8).TextColor(c.Theme().TextMuted)
-		ui.Column(c).Margin(24, 0).Gap(10).Children(func() {
-			ui.Text(c, "工作区路径").FontSize(12).TextColor(c.Theme().TextMuted)
-			ui.TextInput(c, &l.WorkspacePath).Label("工作区路径").Placeholder("/home/q/projects/my-project").AutoFocus().Padding(12).Radius(8).FontSize(13).Background(c.Theme().Background).Border(1, c.Theme().Border).OnSubmit(a.selectRemoteWorkspace)
-		})
-		valid := absoluteWorkspace(l.WorkspacePath)
-		if strings.TrimSpace(l.WorkspacePath) != "" && !valid {
-			ui.Text(c, "请填写绝对路径").Role(ui.RoleStatus).FontSize(12).TextColor(c.Theme().Danger).Margin(0, 0, 12, 0)
+	ui.Watch(live(func() bool { return l.NewWorkspace && l.WorkspaceHost != l.Config.ActiveHost }), func(mismatch, _ bool) {
+		if mismatch {
+			l.NewWorkspace = false
+			touch()
 		}
-		ui.Row(c).Justify(ui.End).Gap(12).Children(func() {
-			a.action(c, "取消").Padding(8, 14).OnClick(func() { l.NewWorkspace = false; l.FolderButton.Focus() })
-			a.primary(c, "选择项目").Padding(8, 14).Disabled(!valid || l.configBusy() || l.Loading["create-session"]).OnClick(a.selectRemoteWorkspace)
+	})
+	size := c.Size()
+	ui.DialogBase(mirror(&l.NewWorkspace), func(back, panel ui.Element) {
+		back.Style(s.Background(s.RGBA(0, 0, 0, .55)))
+		panel.Label("选择远程项目").Style(s.Width(func() float32 { return min(480, max(0, size.Get().Width-40)) }), s.MaxHeight(func() float32 { return max(0, size.Get().Height-40) }), s.Padding(28), s.Radius(12)).Style(s.Background(s.Palette.Surface)).Style(s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(0))
+		ui.Text("选择远程项目").Role(ui.RoleHeading).Style(s.FontSize(20), s.FontWeight(500), s.Margin(0, 0, 12, 0))
+		ui.Text(live(func() string {
+			return "填写 " + a.Settings.host().Name + " 上的工作区绝对路径。文件和工具会在该主机上运行。"
+		})).Style(s.FontSize(13), s.LineHeight(1.8), s.TextColor(s.Palette.TextMuted))
+		ui.Column().Style(s.Margin(24, 0), s.Gap(10)).Children(func() {
+			ui.Text("工作区路径").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			textInput(&l.WorkspacePath).Placeholder("/home/q/projects/my-project").OnSubmit(tap(a.selectRemoteWorkspace)).Label("工作区路径").AutoFocus().Style(s.Padding(12), s.Radius(8), s.FontSize(13), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
+		})
+		valid := live(func() bool { return absoluteWorkspace(l.WorkspacePath) })
+		ui.Show(live(func() bool { return strings.TrimSpace(l.WorkspacePath) != "" && !valid() }), func() {
+			ui.Text("请填写绝对路径").Role(ui.RoleStatus).Style(s.FontSize(12), s.TextColor(s.Palette.Danger), s.Margin(0, 0, 12, 0))
+		})
+		ui.Row().Style(s.Justify(s.End), s.Gap(12)).Children(func() {
+			a.action("取消").Style(s.Padding(8, 14)).OnClick(tap(func() { l.NewWorkspace = false; focus(l.FolderButton) }))
+			a.primary("选择项目").Style(s.Padding(8, 14)).Disabled(live(func() bool { return !valid() || l.configBusy() || l.Loading["create-session"] })).OnClick(tap(a.selectRemoteWorkspace))
 		})
 	})
-	if panel.Valid() && panel.Dismissed() {
-		l.FolderButton.Focus()
-	}
+	ui.Watch(live(func() bool { return l.NewWorkspace }), func(open, previous bool) {
+		if previous && !open && l.FolderButton.Valid() {
+			focus(l.FolderButton)
+		}
+	})
 }

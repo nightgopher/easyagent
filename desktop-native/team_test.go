@@ -62,7 +62,7 @@ func TestTeamManagementLayouts(t *testing.T) {
 					if screen == "team-editor" {
 						a.editTeam(a.teams()[0])
 					}
-					tt := ui.NewTester(a.View, width, 820)
+					tt := ui.NewTester(a.View, float32(width), 820)
 					for _, label := range []string{"创建团队", "保存团队", "启动团队"} {
 						if box, ok := tt.Find(label); ok && box.W > 190 {
 							t.Fatalf("stretched action %s: %+v", label, box)

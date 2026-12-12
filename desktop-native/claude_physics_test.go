@@ -1,22 +1,28 @@
 package main
 
 import (
-	"math"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestScrollPinningCooldown(t *testing.T) {
 	a := alignmentPreview(t)
 	s := a.current()
-	s.Scroll.MaxY = 1000
-	s.Scroll.Y = 980
-	s.LastUserScrollY = 980
+	tt := ui.NewTester(func() {
+		ui.ScrollView().Style(style.Width(200), style.Height(200)).TrackScroll(s.Scroll.get()).Children(func() {
+			ui.Box().Style(style.Height(1200), style.NoShrink(true))
+		})
+	}, 200, 200)
+	s.Scroll.ScrollTo(980)
+	tt.Frame()
+	s.LastUserScrollY = s.Scroll.Y()
 
-	// User actively scrolls upward by 50px
-	s.Scroll.Y = 930
+	// User actively scrolls upward by 50px.
+	s.Scroll.ScrollTo(930)
+	tt.Frame()
 	// Trigger receive with text delta
 	a.receive(envelope{
 		SessionID: s.RemoteID,
@@ -28,7 +34,8 @@ func TestScrollPinningCooldown(t *testing.T) {
 	if time.Now().After(s.ScrollCooldown) {
 		t.Fatal("expected ScrollCooldown to be active after user scrolled up")
 	}
-	if s.Scroll.Y == math.MaxFloat32 {
+	tt.Frame()
+	if s.Scroll.Y() >= s.Scroll.MaxY() {
 		t.Fatal("scroll auto-follow should have been blocked during cooldown")
 	}
 
@@ -37,8 +44,9 @@ func TestScrollPinningCooldown(t *testing.T) {
 	if !s.ScrollCooldown.IsZero() {
 		t.Fatal("follow() should clear ScrollCooldown")
 	}
-	if s.Scroll.Y != math.MaxFloat32 {
-		t.Fatal("follow() should set Scroll.Y to MaxFloat32")
+	tt.Frame()
+	if s.Scroll.Y() != s.Scroll.MaxY() {
+		t.Fatal("follow() should scroll to the end")
 	}
 }
 
@@ -83,8 +91,8 @@ func TestWorkbenchSplitterPhysics(t *testing.T) {
 	a.Settings.Preferences.WorkbenchWidth = 500
 
 	var lastSaved float32
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.resizeEdge(c, "调整工作台宽度", false, 500, 340, 900, func(v float32) {
+	tt := ui.NewTester(func() {
+		a.resizeEdge("调整工作台宽度", false, 500, 340, 900, func(v float32) {
 			lastSaved = v
 			a.Settings.Preferences.WorkbenchWidth = v
 		})
@@ -110,8 +118,8 @@ func TestPromptCachingUsage(t *testing.T) {
 		},
 	}
 
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.contextUsagePanel(c, s)
+	tt := ui.NewTester(func() {
+		a.contextUsagePanel(s)
 	}, 400, 500)
 	tt.Frame()
 
@@ -121,6 +129,20 @@ func TestPromptCachingUsage(t *testing.T) {
 	}
 	if !tt.HasText("Prompt Caching 复用 3500 tokens") {
 		t.Fatal("expected 'Prompt Caching 复用 3500 tokens' in context usage panel")
+	}
+
+	s.Usage = map[string]any{
+		"estimated_tokens": float64(8000), "context_window": float64(100000), "window_known": true,
+		"last_request":   map[string]any{"input_tokens": float64(100), "output_tokens": float64(50)},
+		"subagent_usage": map[string]any{"input_tokens": float64(200), "output_tokens": float64(30)},
+	}
+	touch()
+	tt.Frame()
+	if !tt.HasText("8000 / 100000 tokens") || !tt.HasText("子 Agent 累计用量") || !tt.HasText("输入 100 · 输出 50") {
+		t.Fatal("context panel did not update after usage was replaced")
+	}
+	if tt.HasText("缓存命中 70%") || tt.HasText("Prompt Caching 复用 3500 tokens") {
+		t.Fatal("context panel still shows stale cache usage")
 	}
 }
 
@@ -133,13 +155,13 @@ func TestKnowledgeViewParityAndTags(t *testing.T) {
 	l.Data["kb"] = map[string]any{
 		"entries": []any{
 			map[string]any{
-				"path":      "docs/guide.md",
-				"rel_path":  "docs/guide.md",
-				"title":     "Go 并发指南",
-				"category":  "tech",
-				"summary":   "详细讲解 channel 与 goroutine 调度。",
-				"tags":      []any{"Go", "并发", "性能"},
-				"modified":  "2026-10-17",
+				"path":     "docs/guide.md",
+				"rel_path": "docs/guide.md",
+				"title":    "Go 并发指南",
+				"category": "tech",
+				"summary":  "详细讲解 channel 与 goroutine 调度。",
+				"tags":     []any{"Go", "并发", "性能"},
+				"modified": "2026-10-17",
 			},
 		},
 	}
@@ -154,8 +176,8 @@ func TestKnowledgeViewParityAndTags(t *testing.T) {
 		},
 	}
 
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.kbWorkbench(c)
+	tt := ui.NewTester(func() {
+		a.kbWorkbench()
 	}, 500, 700)
 	tt.Frame()
 
@@ -174,6 +196,7 @@ func TestKnowledgeViewParityAndTags(t *testing.T) {
 	entry := object(list(object(l.Data["kb"])["entries"])[0])
 	a.openKBEntry(entry)
 	l.Data["kb-read"] = map[string]any{"content": "# Go 并发指南正文\n调度器模型详解。"}
+	touch()
 	tt.Frame()
 
 	if !tt.HasText("返回") {
@@ -196,6 +219,7 @@ func TestKnowledgeViewParityAndTags(t *testing.T) {
 		"duplicate_groups":        []any{},
 		"tag_clusters":            []any{},
 	}
+	touch()
 	tt.Frame()
 
 	if !tt.HasText("待优化") || !tt.HasText("1") {

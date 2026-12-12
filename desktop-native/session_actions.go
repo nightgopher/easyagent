@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -106,71 +107,80 @@ func (a *preview) forkNativeSessionTo(s *session, application *string) {
 	}
 	a.operation("fork/"+s.RemoteID, "POST", sessionPath(s.RemoteID)+"/fork", body, func(v any) { a.refreshLiveSessions(str(object(v)["id"])) })
 }
-func (a *preview) sessionOptions(c *ui.Context, s *session, close func()) {
-	menuOption(c, "activity", "加入任务跟进", false).Disabled(s.RemoteID == "" || !a.Live.Connected || a.Live.Loading["work-save"]).OnClick(func() { close(); a.trackSession(s) })
-	busy := s.Running || s.Pending || s.Sending
-	pin := "置顶"
-	if s.Pinned {
-		pin = "取消置顶"
-	}
-	menuOption(c, "pin", pin, false).Disabled(a.Live.Loading["preferences/"+s.RemoteID]).OnClick(func() { close(); a.patchSessionPreference(s, map[string]any{"pinned": !s.Pinned}, nil) })
-	menuOption(c, "git-branch", "分叉会话", false).Disabled(busy || a.Live.Loading["fork/"+s.RemoteID]).OnClick(func() { close(); a.forkNativeSession(s) })
-	menuOption(c, "download", "导出会话", false).Disabled(busy || a.Live.Loading["export/"+s.RemoteID]).OnClick(func() { close(); a.exportNativeSession(s) })
+func (a *preview) sessionOptions(s *session, close func()) {
+	menuOption("activity", "加入任务跟进", false).Disabled(live(func() bool { return s.RemoteID == "" || !a.Live.Connected || a.Live.Loading["work-save"] })).OnClick(tap(func() { close(); a.trackSession(s) }))
+	busy := live(func() bool { return s.Running || s.Pending || s.Sending })
+	pin := live(func() string {
+		if s.Pinned {
+			return "取消置顶"
+		}
+		return "置顶"
+	})
+	menuOption("pin", pin, false).Disabled(live(func() bool { return a.Live.Loading["preferences/"+s.RemoteID] })).OnClick(tap(func() { close(); a.patchSessionPreference(s, map[string]any{"pinned": !s.Pinned}, nil) }))
+	menuOption("git-branch", "分叉会话", false).Disabled(live(func() bool { return busy() || a.Live.Loading["fork/"+s.RemoteID] })).OnClick(tap(func() { close(); a.forkNativeSession(s) }))
+	menuOption("download", "导出会话", false).Disabled(live(func() bool { return busy() || a.Live.Loading["export/"+s.RemoteID] })).OnClick(tap(func() { close(); a.exportNativeSession(s) }))
 	for _, target := range []struct{ Name, ID string }{{"编程", ""}} {
-		menuOption(c, "git-branch", "分叉为："+target.Name, false).Disabled(busy || a.Live.Loading["fork/"+s.RemoteID]).OnClick(func() { close(); a.forkNativeSessionTo(s, &target.ID) })
+		menuOption("git-branch", "分叉为："+target.Name, false).Disabled(live(func() bool { return busy() || a.Live.Loading["fork/"+s.RemoteID] })).OnClick(tap(func() { close(); a.forkNativeSessionTo(s, &target.ID) }))
 	}
-	menuOption(c, "edit", "重命名", false).OnClick(func() { close(); a.renameNativeSession(s) })
-	archive := "归档"
-	if s.Archived {
-		archive = "恢复对话"
-	}
-	menuOption(c, "archive", archive, false).Disabled(busy || a.Live.Loading["preferences/"+s.RemoteID]).OnClick(func() { close(); a.patchSessionPreference(s, map[string]any{"archived": !s.Archived}, nil) })
-	menuOption(c, "delete", "删除", false).Disabled(busy).OnClick(func() { close(); a.deleteNativeSession(s) })
+	menuOption("edit", "重命名", false).OnClick(tap(func() { close(); a.renameNativeSession(s) }))
+	archive := live(func() string {
+		if s.Archived {
+			return "恢复对话"
+		}
+		return "归档"
+	})
+	menuOption("archive", archive, false).Disabled(live(func() bool { return busy() || a.Live.Loading["preferences/"+s.RemoteID] })).OnClick(tap(func() { close(); a.patchSessionPreference(s, map[string]any{"archived": !s.Archived}, nil) }))
+	menuOption("delete", "删除", false).Disabled(busy).OnClick(tap(func() { close(); a.deleteNativeSession(s) }))
 }
-func (a *preview) sessionRow(c *ui.Context, s *session) {
-	root := ui.Row(c.Key(s.ID)).Gap(1).MinWidth(0).Radius(6)
-	open := ui.Local(root, "menu", func() bool { return false })
-	if a.Active == s.ID {
-		root.Background(c.Theme().Accent.Alpha(.12)).Border(1, c.Theme().Accent.Alpha(.26))
-	} else if root.Hovered() {
-		root.Background(c.Theme().SurfaceHover)
-	}
+func (a *preview) sessionRow(s *session) {
+	root := ui.Row().Key(s.ID).Style(style.Gap(1), style.MinWidth(0), style.Radius(6), style.When(live(func() bool { return a.Active == s.ID }), style.Background(style.Palette.Accent.Alpha(.12)), style.BorderWidth(1), style.BorderColor(style.Palette.Accent.Alpha(.26))), style.When(live(func() bool { return a.Active != s.ID }), style.Hover(style.Background(style.Palette.SurfaceHover))))
+	open := false
 	root.Children(func() {
-		item := ui.ButtonBase(c).Label(s.Title).Grow(1).MinWidth(0).MinHeight(34).Padding(5, 8).Gap(7).OnClick(func() { a.selectSession(s.ID) })
+		item := ui.ButtonBase().Label(live(func() string { return s.Title })).Style(style.Grow(1), style.MinWidth(0), style.MinHeight(34), style.Padding(5, 8), style.Gap(7)).OnClick(tap(func() { a.selectSession(s.ID) }))
 		item.Children(func() {
-			ui.Text(c, s.Title).FontSize(13).MaxLines(1).Grow(1).MinWidth(0)
-			if s.Pinned {
-				icon(c, "pin")
-			}
-			if s.Unread > 0 {
-				ui.Text(c, fmt.Sprint(s.Unread)).Label("未读结果").FontSize(10).Padding(2, 5).Radius(8).Background(c.Theme().Accent.Alpha(.15)).TextColor(c.Theme().Accent)
-			}
-			if s.Application != "" {
-				ui.Text(c, a.sessionApplicationLabel(s)).MaxWidth(80).SingleLine().FontSize(9).Padding(2, 5).Radius(8).Background(c.Theme().Accent.Alpha(.12)).TextColor(c.Theme().Accent)
-			}
-			if s.Running || s.Pending {
-				ui.Text(c, "●").TextColor(c.Theme().Accent)
-			} else if label := relativeSessionTime(s.UpdatedAt); label != "" {
-				ui.Text(c, label).FontSize(10).TextColor(c.Theme().TextMuted)
-			}
+			ui.Text(live(func() string { return s.Title })).Style(style.FontSize(13), style.MaxLines(1), style.Grow(1), style.MinWidth(0))
+			ui.Show(live(func() bool { return s.Pinned }), func() {
+
+				icon("pin")
+
+			})
+			ui.Show(live(func() bool { return s.Unread > 0 }), func() {
+
+				// TODO(mygo 1.0): .Background(style.Palette.Accent.Alpha(.15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(live(func() string { return fmt.Sprint(s.Unread) })).Label("未读结果").Style(style.FontSize(10), style.Padding(2, 5), style.Radius(8), style.Background(style.Palette.Accent.Alpha(.15)), style.TextColor(style.Palette.Accent))
+
+			})
+			ui.Show(live(func() bool { return s.Application != "" }), func() {
+
+				// TODO(mygo 1.0): .Background(style.Palette.Accent.Alpha(.12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(live(func() string { return a.sessionApplicationLabel(s) })).Style(style.MaxWidth(80), style.SingleLine(true), style.FontSize(9), style.Padding(2, 5), style.Radius(8), style.Background(style.Palette.Accent.Alpha(.12)), style.TextColor(style.Palette.Accent))
+
+			})
+			ui.Show(live(func() bool { return s.Running || s.Pending }), func() {
+
+				ui.Text("●").Style(style.TextColor(style.Palette.Accent))
+
+			}, func() {
+				if label := relativeSessionTime(s.UpdatedAt); label != "" {
+					ui.Text(label).Style(style.FontSize(10), style.TextColor(style.Palette.TextMuted))
+				}
+			})
 		})
-		trigger := iconButton(c, "menu", "会话操作："+s.Title).Size(24, 28).OnClick(func() { *open = !*open })
-		a.menuPanel(c, trigger, open, func() { a.sessionOptions(c, s, func() { *open = false }) })
+		trigger := iconButton("menu", live(func() string { return "会话操作：" + s.Title })).Style(style.Width(24), style.Height(28)).OnClick(tap(func() { open = !open }))
+		a.menuPanel(trigger, &open, func(panel ui.Element) { a.sessionOptions(s, func() { open = false }) })
 		item.ContextMenu(func(menu *ui.Menu) {
-			if menu.Item("重命名").Chosen() {
-				a.renameNativeSession(s)
-			}
+			menu.Item("重命名").OnClick(tap(func() { a.renameNativeSession(s) }))
 			label := "置顶"
 			if s.Pinned {
 				label = "取消置顶"
 			}
-			if menu.Item(label).Chosen() {
-				a.patchSessionPreference(s, map[string]any{"pinned": !s.Pinned}, nil)
-			}
+			menu.Item(label).OnClick(tap(func() { a.patchSessionPreference(s, map[string]any{"pinned": !s.Pinned}, nil) }))
 			if !s.Running && !s.Pending && !s.Sending {
-				if menu.Item("分叉会话").Chosen() {
-					a.forkNativeSession(s)
-				}
+				menu.Item("分叉会话").OnClick(tap(func() {
+					if !s.Running && !s.Pending && !s.Sending {
+						a.forkNativeSession(s)
+					}
+				}))
 			}
 		})
 	})

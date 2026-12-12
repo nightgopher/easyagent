@@ -57,7 +57,7 @@ func (a *preview) restoreFileTabs() {
 		a.openNativeFile(path)
 		if f := w.Files[key]; f != nil {
 			if p, ok := entry.Positions[path]; ok && p.Top >= 0 && !math.IsNaN(float64(p.Top)) && !math.IsInf(float64(p.Top), 0) {
-				f.Scroll.Y = p.Top
+				f.Scroll.ScrollTo(p.Top)
 				f.RestoredPreview = &p.Preview
 			}
 		}
@@ -82,7 +82,7 @@ func (a *preview) fileStateSnapshot() json.RawMessage {
 			entry.Updated = w.SavedFiles[scope].Updated
 		}
 		entry.Tabs = append(entry.Tabs, f.Path)
-		entry.Positions[f.Path] = filePosition{Top: f.Scroll.Y, Preview: f.Preview}
+		entry.Positions[f.Path] = filePosition{Top: f.Scroll.Y(), Preview: f.Preview}
 		entry.Active = f.Path
 		scopes[scope] = entry
 	}

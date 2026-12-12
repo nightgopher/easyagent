@@ -44,13 +44,26 @@ func fixtureMarketPreview(t *testing.T) *preview {
 	a.Settings.Tab = "skillMarket"
 	return a
 }
+func TestMarketDetailShowsInstallFailureAfterMount(t *testing.T) {
+	a := fixtureMarketPreview(t)
+	a.openMarketDetail(marketFixture())
+	tt := ui.NewTester(a.View, 1240, 1000)
+	tt.Frame()
+	a.marketState().Jobs["7"] = map[string]any{"state": "failed", "error": "测试安装失败"}
+	touch()
+	tt.Frame()
+	if !tt.HasText("测试安装失败") {
+		t.Fatal("install failure was not displayed in the open detail view")
+	}
+}
+
 func TestNativeMarketLayoutsAndDetail(t *testing.T) {
 	for _, width := range []int{1240, 900, 640} {
 		for _, theme := range []string{"dark", "light"} {
 			t.Run(fmt.Sprintf("%d-%s", width, theme), func(t *testing.T) {
 				a := fixtureMarketPreview(t)
 				a.Settings.Preferences.Theme = theme
-				tt := ui.NewTester(a.View, width, 1000)
+				tt := ui.NewTester(a.View, float32(width), 1000)
 				first, ok := tt.Find("技能卡片：document-design")
 				if !ok || first.X < 240 || first.X+first.W > float32(width) {
 					t.Fatalf("card overflows: %+v", first)
@@ -69,6 +82,7 @@ func TestNativeMarketLayoutsAndDetail(t *testing.T) {
 					saveSnapshot(t, tt, filepath.Join(dir, fmt.Sprintf("market-list-%d-%s.png", width, theme)))
 				}
 				a.openMarketDetail(marketFixture())
+				touch()
 				tt.Frame()
 				if !tt.HasText("使用示例") || !tt.HasText("产出效果") || !tt.HasText("2468 次安装") {
 					t.Fatal("detail lost showcase")
@@ -77,7 +91,7 @@ func TestNativeMarketLayoutsAndDetail(t *testing.T) {
 					saveSnapshot(t, tt, filepath.Join(dir, fmt.Sprintf("market-detail-%d-%s.png", width, theme)))
 				}
 				// Bring previews into view before activating the native lightbox.
-				tt.Scroll(float32(width-100), 700, 0, -380)
+				tt.Scroll(ui.Point{X: float32(width - 100), Y: 700}, 0, -380)
 				tt.Frame()
 				click(t, tt, "查看产出预览 1")
 				if !a.Live.Market.Lightbox {
@@ -228,6 +242,7 @@ func TestNativeMarketCardActionsAndPerSkillProgress(t *testing.T) {
 	})
 	a.Settings.SkillDetail = ""
 	a.Settings.SkillFilter = "已安装"
+	touch()
 	tt.Frame()
 	click(t, tt, "卸载")
 	if deletes.Load() != 0 || a.Live.Market.ConfirmName != "code-review" {

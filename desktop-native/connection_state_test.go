@@ -15,6 +15,7 @@ func TestDisconnectedSessionSaysSo(t *testing.T) {
 		t.Fatalf("status should follow the connection: %v", tt.Texts())
 	}
 	a.current().Messages = nil
+	touch()
 	tt.Frame()
 	if _, ok := tt.Find("未连接提示"); !ok {
 		t.Fatal("empty state does not explain the missing connection")
@@ -48,8 +49,15 @@ func TestComposerToolbarLabels(t *testing.T) {
 		t.Fatal("slash entry has no visible meaning")
 	}
 	a.current().Usage = map[string]any{"context_window": float64(200000), "estimated_tokens": float64(170000)}
+	touch()
 	tt.Frame()
 	if _, ok := tt.Find("上下文占用"); !ok || !tt.HasText("85%") {
 		t.Fatalf("usage not shown: %v", tt.Texts())
+	}
+	a.current().Usage["estimated_tokens"] = float64(100000)
+	touch()
+	tt.Frame()
+	if !tt.HasText("50%") {
+		t.Fatalf("usage did not update: %v", tt.Texts())
 	}
 }

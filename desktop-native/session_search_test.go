@@ -110,7 +110,9 @@ func TestSessionSearchRejectsLateQueryAndHostResponses(t *testing.T) {
 	waitNative(t, a, func() bool { return a.Live.SessionSearch.Loaded })
 	close(release)
 	for range 10 {
-		a.liveTick()
+		if a.liveTick() {
+			touch()
+		}
 		time.Sleep(time.Millisecond)
 	}
 	if a.Live.SessionSearch.Result.Hits[0].Title != "new" {
@@ -121,7 +123,9 @@ func TestSessionSearchRejectsLateQueryAndHostResponses(t *testing.T) {
 	a.Live.epoch++
 	a.resetSessionSearch()
 	a.Search = ""
-	a.liveTick()
+	if a.liveTick() {
+		touch()
+	}
 	if a.Live.SessionSearch.Result.Total != 0 {
 		t.Fatal("old host search survived switch")
 	}
@@ -222,7 +226,7 @@ func TestSessionSearchLayoutAndShortcut(t *testing.T) {
 				{SessionID: "cold", EntryID: "answer", Title: "修复远程主机连接与凭据保存", Role: "assistant", Snippet: "更新后连接失败，已修复迷你主机访问令牌的读取流程。", MatchStart: 12, MatchEnd: 16, Workspace: "/demo/easyagent", UpdatedAt: 1793300000000},
 				{SessionID: "archive", EntryID: "question", Title: "远程部署记录", Role: "user", Snippet: "怎么让迷你主机上的 EasyAgent 常驻运行？", MatchStart: 3, MatchEnd: 7, Workspace: "/demo/easyagent", Archived: true, UpdatedAt: 1793200000000},
 			}}}
-			tt := ui.NewTester(a.View, width, 820)
+			tt := ui.NewTester(a.View, float32(width), 820)
 			for _, label := range []string{"搜索会话", "搜索项目", "搜索归档范围", "搜索时间范围", "打开搜索结果：修复远程主机连接与凭据保存 / answer"} {
 				r, ok := tt.Find(label)
 				if !ok || r.X < 0 || r.X+r.W > 260 || r.W < 30 {

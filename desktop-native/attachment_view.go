@@ -6,29 +6,20 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *preview) imageThumbnail(c *ui.Context, key, name string, item messageImage, sid string) {
+func (a *preview) imageThumbnail(key, name string, item messageImage, sid string) {
 	l := a.Live
-	if image, known := l.Images[key]; known && image != nil {
-		ui.ButtonBase(c).Label("预览 " + name).MinWidth(0).OnClick(func() { l.ImagePreview = image; l.ImageTitle = name; l.ImageZoom = 1 }).Children(func() {
-			w, h := nativeImageSize(image)
-			scale := min(float32(1), min(360/float32(w), 240/float32(h)))
-			ui.Image(c, image).Size(float32(w)*scale, float32(h)*scale).Fit(ui.Contain)
-		})
-		return
-	}
 	operation := "image/" + key
-	if err := l.ResourceErrors[operation]; err != "" {
-		ui.Row(c).Gap(8).Children(func() {
-			a.note(c, "图片无法读取")
-			a.action(c, "重试图片").OnClick(func() { delete(l.ResourceErrors, operation); delete(l.Images, key) })
-		})
-		return
-	}
-	if !l.Loading[operation] {
+	ui.Watch(live(func() bool {
+		return l.Images[key] == nil && l.ResourceErrors[operation] == "" && !l.Loading[operation]
+	}), func(load, _ bool) {
+		if !load {
+			return
+		}
 		type loaded struct {
 			Bitmap ui.ImageSource
 			Error  error
@@ -64,8 +55,31 @@ func (a *preview) imageThumbnail(c *ui.Context, key, name string, item messageIm
 			}
 			l.Images[key] = result.Bitmap
 		})
-	}
-	a.note(c, "加载图片…")
+	})
+	ui.Show(live(func() bool { return l.Images[key] != nil }), func() {
+		ui.ButtonBase().Label("预览 " + name).Style(style.MinWidth(0)).OnClick(tap(func() {
+			l.ImagePreview = l.Images[key]
+			l.ImageTitle = name
+			l.ImageZoom = 1
+		})).Children(func() {
+			width := live(func() float32 {
+				w, h := nativeImageSize(l.Images[key])
+				return w * min(float32(1), min(360/max(w, 1), 240/max(h, 1)))
+			})
+			height := live(func() float32 {
+				w, h := nativeImageSize(l.Images[key])
+				return h * min(float32(1), min(360/max(w, 1), 240/max(h, 1)))
+			})
+			ui.Image(live(func() ui.ImageSource { return l.Images[key] })).Fit(ui.Contain).Style(style.Width(width), style.Height(height))
+		})
+	}, func() {
+		ui.Show(live(func() bool { return l.ResourceErrors[operation] != "" }), func() {
+			ui.Row().Style(style.Gap(8)).Children(func() {
+				a.note("图片无法读取")
+				a.action("重试图片").OnClick(tap(func() { delete(l.ResourceErrors, operation); delete(l.Images, key) }))
+			})
+		}, func() { a.note("加载图片…") })
+	})
 }
 func stringsCutDataURL(raw string) (string, string, bool) {
 	for i, r := range raw {
@@ -75,53 +89,54 @@ func stringsCutDataURL(raw string) (string, string, bool) {
 	}
 	return "", "", false
 }
-func (a *preview) attachmentChips(c *ui.Context, s *session) {
-	for index, att := range s.Attachments {
-		ui.Column(c.Key(fmt.Sprint(index))).Gap(4).Children(func() {
-			ui.Row(c).Gap(6).Children(func() {
-				icon(c, "file")
-				ui.Text(c, str(att["name"])).FontSize(11).Grow(1).MinWidth(0).SingleLine()
-				a.note(c, marketBytes(att["size"]))
-				iconButton(c, "x", "移除附件："+str(att["name"])).Disabled(s.Sending || a.Live.Loading["queue-add/"+s.RemoteID]).Size(22, 22).OnClick(func() { s.Attachments = append(s.Attachments[:index], s.Attachments[index+1:]...) })
+func (a *preview) attachmentChips(s *session) {
+	ui.For(indexedItems(live(func() []map[string]any { return s.Attachments })), func(entry indexed[map[string]any]) int { return entry.Index }, func(entry indexed[map[string]any]) {
+		index, att := entry.Index, entry.Item
+
+		ui.Column().Key(fmt.Sprint(index)).Style(style.Gap(4)).Children(func() {
+			ui.Row().Style(style.Gap(6)).Children(func() {
+				icon("file")
+				ui.Text(live(func() string { return str(att["name"]) })).Style(style.FontSize(11), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+				a.note(live(func() string { return marketBytes(att["size"]) }))
+				iconButton("x", live(func() string { return "移除附件：" + str(att["name"]) })).Disabled(live(func() bool { return s.Sending || a.Live.Loading["queue-add/"+s.RemoteID] })).Style(style.Width(22), style.Height(22)).OnClick(tap(func() { s.Attachments = append(s.Attachments[:index], s.Attachments[index+1:]...) }))
 			})
 			if mime := str(att["mime_type"]); len(mime) >= 6 && mime[:6] == "image/" {
-				id := str(att["id"])
-				key := a.Live.Config.ActiveHost + "/" + s.RemoteID + "/" + id
-				a.imageThumbnail(c, key, str(att["name"]), messageImage{AttachmentID: id, SessionID: s.RemoteID}, s.RemoteID)
+				id := derived(func() string { return str(att["id"]) })
+				key := derived(func() string { return a.Live.Config.ActiveHost + "/" + s.RemoteID + "/" + id.Peek() })
+				a.imageThumbnail(key.Peek(), str(att["name"]), messageImage{AttachmentID: id.Peek(), SessionID: s.RemoteID}, s.RemoteID)
 			}
 		})
-	}
+
+	})
 }
-func (a *preview) imageLightbox(c *ui.Context) {
+func (a *preview) imageLightbox() {
 	l := a.Live
-	open := l.ImagePreview != nil
-	ui.Modal(c, &open, func() {
-		if l.ImagePreview == nil {
-			return
-		}
-		image := l.ImagePreview
-		width, height := c.Size()
-		ui.Row(c).Gap(8).Children(func() {
-			ui.Text(c, l.ImageTitle).FontSize(14).Grow(1).MinWidth(0).SingleLine()
-			flatButton(c, "", "−").Label("缩小图片").OnClick(func() { l.ImageZoom = max(.25, l.ImageZoom-.25) })
-			flatButton(c, "", fmt.Sprintf("%.0f%%", l.ImageZoom*100)).OnClick(func() { l.ImageZoom = 1 })
-			flatButton(c, "", "+").Label("放大图片").OnClick(func() { l.ImageZoom = min(4, l.ImageZoom+.25) })
-			iconButton(c, "x", "关闭图片预览").OnClick(func() { l.ImagePreview = nil })
+	size := ui.Current().Size()
+	ui.DialogFor(modalFor(&l.ImagePreview, func() bool { return true }), func(image ui.ImageSource, panel ui.Element) {
+		panel.Style(style.MaxWidth(func() float32 { return max(280, size.Get().Width-40) }), style.MaxHeight(func() float32 { return max(200, size.Get().Height-40) }))
+		ui.Row().Style(style.Gap(8)).Children(func() {
+			ui.Text(live(func() string { return l.ImageTitle })).Style(style.FontSize(14), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+			flatButton("", "−").Label("缩小图片").OnClick(tap(func() { l.ImageZoom = max(.25, l.ImageZoom-.25) }))
+			flatButton("", live(func() string { return fmt.Sprintf("%.0f%%", l.ImageZoom*100) })).OnClick(tap(func() { l.ImageZoom = 1 }))
+			flatButton("", "+").Label("放大图片").OnClick(tap(func() { l.ImageZoom = min(4, l.ImageZoom+.25) }))
+			iconButton("x", "关闭图片预览").OnClick(tap(func() { l.ImagePreview = nil }))
 		})
-		ui.Scroll(c).Width(max(200, width-120)).Height(max(180, height-190)).Children(func() {
-			ui.ScrollHorizontal(c).Children(func() {
+		ui.ScrollView().Style(style.Width(func() float32 { return max(200, size.Get().Width-120) }), style.Height(func() float32 { return max(180, size.Get().Height-190) })).Children(func() {
+			ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX)).Children(func() {
 				w, h := nativeImageSize(image)
-				scale := min((width-160)/float32(w), (height-230)/float32(h)) * l.ImageZoom
-				ui.Image(c, image).Width(float32(w) * scale).Height(float32(h) * scale)
+				scale := live(func() float32 {
+					window := size.Get()
+					return min(max(1, window.Width-160)/max(1, w), max(1, window.Height-230)/max(1, h)) * l.ImageZoom
+				})
+				ui.Image(func() ui.ImageSource { return image }).Style(style.Width(func() float32 { return w * scale() }), style.Height(func() float32 { return h * scale() }))
 			})
 		})
 	})
-	if !open {
-		l.ImagePreview = nil
-	}
 }
-func (a *preview) pasteAttachments(services ui.Services, s *session) bool {
-	data := services.ReadClipboardData(transfer.FileList, transfer.URIList, transfer.PNG)
+
+// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
+func (a *preview) pasteAttachments(clipboard ui.Clipboard, s *session) bool {
+	data := clipboard.Data(transfer.FileList, transfer.URIList, transfer.PNG)
 	if paths, err := data.Files(); err == nil && len(paths) > 0 {
 		a.attachNativeFiles(s, paths)
 		return true

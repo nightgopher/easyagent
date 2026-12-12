@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -16,6 +17,7 @@ import (
 	"unicode"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -164,7 +166,7 @@ func marketHue(name string) int {
 	}
 	return h
 }
-func marketHSL(h int, s, l float64) ui.Color {
+func marketHSL(h int, s, l float64) style.Color {
 	c := (1 - math.Abs(2*l-1)) * s
 	x := c * (1 - math.Abs(math.Mod(float64(h)/60, 2)-1))
 	var r, g, b float64
@@ -183,7 +185,7 @@ func marketHSL(h int, s, l float64) ui.Color {
 		r, b = c, x
 	}
 	m := l - c/2
-	return ui.RGB(uint8((r+m)*255), uint8((g+m)*255), uint8((b+m)*255))
+	return style.RGB(uint8((r+m)*255), uint8((g+m)*255), uint8((b+m)*255))
 }
 
 // Public marketplace assets never receive the gateway's bearer token.
@@ -243,29 +245,38 @@ func (a *preview) marketImage(src string) *ui.Bitmap {
 	}()
 	return nil
 }
-func (a *preview) marketTile(c *ui.Context, skill map[string]any, large bool) {
+func (a *preview) marketTile(skill map[string]any, large bool) {
 	size, radius, font := float32(38), float32(9), float32(12.5)
 	if large {
 		size, radius, font = 52, 12, 17
 	}
-	name := marketName(skill)
-	ui.Box(c).Size(size, size).Radius(radius).Clip().Center().Children(func() {
-		if img := a.marketImage(str(skill["icon_url"])); img != nil {
-			ui.Image(c, img).Size(size, size).Fit(ui.Cover)
-			return
+	name := derived(func() string { return marketName(skill) })
+	src := live(func() string { return str(skill["icon_url"]) })
+	m := a.marketState()
+	ui.Watch(src, func(value, _ string) {
+		if value != "" {
+			a.marketImage(value)
 		}
-		h := marketHue(name)
-		ui.Box(c).Size(size, size).Gradient(marketHSL(h, .46, .52), marketHSL((h+42)%360, .52, .38), 135).Center().Children(func() {
-			ui.Text(c, marketInitials(name)).FontSize(font).FontWeight(700).TextColor(ui.RGB(255, 255, 255))
+	})
+	ui.Box().Style(style.Width(size), style.Height(size)).Style(style.Radius(radius), style.Overflow(style.Clip), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+		ui.Show(live(func() bool { return m.Images[src()] != nil }), func() {
+			ui.Image(live(func() ui.ImageSource {
+				if image := m.Images[src()]; image != nil {
+					return image
+				}
+				return nil
+			})).Fit(ui.Cover).Style(style.Width(size), style.Height(size))
+		}, func() {
+			h := marketHue(name.Peek())
+			ui.Box().Style(style.Width(size), style.Height(size)).Style(ui.GradientFill(ui.LinearGradient{From: marketHSL(h, .46, .52), To: marketHSL((h+42)%360, .52, .38), Angle: 135}), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				ui.Text(live(func() string { return marketInitials(name.Get()) })).Style(style.FontSize(font), style.FontWeight(700), style.TextColor(style.RGB(255, 255, 255)))
+			})
 		})
 	})
 }
-func marketButton(c *ui.Context, label string, selected bool) ui.Element {
-	e := flatButton(c, "", label).Padding(6, 12).FontSize(12.5).Radius(6).Border(1, c.Theme().Border).TextColor(c.Theme().Text).Selected(selected)
-	if selected {
-		e.Background(c.Theme().Accent).BorderColor(c.Theme().Accent).TextColor(c.Theme().AccentText)
-	}
-	return e
+func marketButton(label string, selected any) ui.Element {
+	on := live(func() bool { return flagOf(selected) })
+	return flatButton("", label).Style(style.Padding(6, 12), style.FontSize(12.5), style.Radius(6), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.TextColor(style.Palette.Text), style.When(on, style.Background(style.Palette.Accent), style.BorderColor(style.Palette.Accent), style.TextColor(style.Palette.AccentText))).Checked(on)
 }
 func (a *preview) marketInstalled(name string) bool {
 	for _, raw := range list(object(a.Live.Data["installed"])["installed"]) {
@@ -276,204 +287,243 @@ func (a *preview) marketInstalled(name string) bool {
 	return false
 }
 
-func (a *preview) liveMarketSettings(c *ui.Context) {
+func (a *preview) liveMarketSettings() {
+	c := ui.Current()
 	l, s, m := a.Live, &a.Settings, a.marketState()
-	if s.SkillDetail != "" {
-		a.marketDetail(c, object(l.Data["skill-detail"]))
-		return
-	}
-	ui.Row(c).Children(func() {
-		a.note(c, "技能安装到主机的个人技能目录；文件变更后新建会话加载。")
-		ui.Spacer(c)
-		a.action(c, "我的技能").OnClick(func() { s.CapabilityTab = "mine"; a.openSettings("capabilities") })
-	})
-	w, _ := c.Size()
-	available := min(float32(780), w-240-64)
-	ui.Row(c).Wrap().Gap(10).AlignItems(ui.Center).Children(func() {
-		ui.Row(c).Grow(1).MinWidth(220).Gap(10).AlignItems(ui.Center).Children(func() {
-			icon(c, "search")
-			ui.TextInput(c, &s.SkillQuery).Label("搜索技能").Placeholder("搜索技能名称或描述…").Grow(1).MinWidth(0).FontSize(13).Padding(8, 12).Background(c.Theme().Surface).Border(1, c.Theme().Border).OnSubmit(func() {
-				if s.SkillFilter == "已安装" {
-					s.SkillFilter = "推荐"
-				}
-				a.searchMarket()
-			})
+	ui.Show(live(func() bool { return s.SkillDetail == "" }), func() {
+		ui.Row().Children(func() {
+			a.note("技能安装到主机的个人技能目录；文件变更后新建会话加载。")
+			ui.Spacer()
+			a.action("我的技能").OnClick(tap(func() { s.CapabilityTab = "mine"; a.openSettings("capabilities") }))
 		})
-		ui.Row(c).Gap(4).Children(func() {
-			for _, filter := range []string{"推荐", "热门", "名称", "已安装"} {
-				selected := s.SkillFilter == filter || filter == "推荐" && s.SkillFilter == "精选"
-				marketButton(c, filter, selected).OnClick(func() {
-					s.SkillFilter = filter
-					m.ConfirmName = ""
-					if filter == "已安装" {
-						a.marketRead("installed", "/skills/market/installed", nil)
-					} else {
-						a.searchMarket()
+		size := c.Size()
+		columns := derived(func() int {
+			width := size.Get().Width
+			if width <= 640 {
+				return 1
+			}
+			available := min(float32(780), width-240-64)
+			return max(1, int((available+12)/272))
+		})
+		ui.Row().Style(style.Wrap(true), style.Gap(10), style.Align(style.Center)).Children(func() {
+			ui.Row().Style(style.Grow(1), style.MinWidth(220), style.Gap(10), style.Align(style.Center)).Children(func() {
+				icon("search")
+				textInput(&s.SkillQuery).Placeholder("搜索技能名称或描述…").OnSubmit(tap(func() {
+					if s.SkillFilter == "已安装" {
+						s.SkillFilter = "推荐"
 					}
-				})
-			}
-		})
-	})
-	if s.SkillFilter != "已安装" {
-		sections := list(object(l.Data["sections"])["sections"])
-		if len(sections) > 0 {
-			ui.Row(c).Wrap().Gap(4).Margin(0, 0, 4, 0).Children(func() {
-				marketButton(c, "全部", m.Section == "").OnClick(func() { m.Section = ""; a.searchMarket() })
-				for _, raw := range sections {
-					section := object(raw)
-					id := idString(section["id"])
-					marketButton(c, str(section["name"]), m.Section == id).OnClick(func() { m.Section = id; a.searchMarket() })
+					a.searchMarket()
+				})).Label("搜索技能").Style(style.Grow(1), style.MinWidth(0), style.FontSize(13), style.Padding(8, 12), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border))
+			})
+			ui.Row().Style(style.Gap(4)).Children(func() {
+				for _, filter := range []string{"推荐", "热门", "名称", "已安装"} {
+					marketButton(filter, live(func() bool { return s.SkillFilter == filter || filter == "推荐" && s.SkillFilter == "精选" })).OnClick(tap(func() {
+						s.SkillFilter, m.ConfirmName = filter, ""
+						if filter == "已安装" {
+							a.marketRead("installed", "/skills/market/installed", nil)
+						} else {
+							a.searchMarket()
+						}
+					}))
 				}
 			})
-		}
-	}
-	a.marketError(c)
-	items := list(object(l.Data["market"])["skills"])
-	loading := l.Loading["market"]
-	if s.SkillFilter == "已安装" {
-		items = list(object(l.Data["installed"])["installed"])
-		loading = l.Loading["installed"]
-	}
-	columns := max(1, int((available+12)/272))
-	if w <= 640 {
-		columns = 1
-	}
-	if len(items) == 0 && loading {
-		a.marketSkeleton(c, columns)
-		return
-	}
-	ui.Grid(c).Columns(columns).Gap(12).AlignItems(ui.Stretch).Children(func() {
-		for _, raw := range items {
-			a.marketCard(c, object(raw), s.SkillFilter == "已安装", loading)
-		}
-	})
-	if len(items) == 0 && !loading && m.Error == "" {
-		text := "没有匹配的技能，换个关键词试试。"
-		if s.SkillFilter == "已安装" {
-			text = "还没有已安装的技能，去市场逛逛吧。"
-		}
-		ui.Text(c, text).FillWidth().Padding(48, 0).TextAlign(ui.Center).TextColor(c.Theme().TextMuted).FontSize(13)
-	}
-	if s.SkillFilter != "已安装" && len(items) > 0 && float64(len(items)) < number(object(l.Data["market"])["total"]) {
-		ui.Row(c).Justify(ui.Center).Margin(8, 0, 0, 0).Children(func() {
-			label := "加载更多"
-			if loading {
-				label = "加载中…"
-			}
-			a.action(c, label).Padding(8, 24).Disabled(loading).OnClick(func() { a.searchMarketPage(max(1, m.Page) + 1) })
 		})
-	}
-}
-func (a *preview) marketError(c *ui.Context) {
-	m := a.marketState()
-	if m.Error == "" {
-		return
-	}
-	ui.Row(c).Gap(10).Padding(12).Background(c.Theme().Danger.Alpha(.1)).Radius(6).Children(func() {
-		icon(c, "alert")
-		ui.Text(c, m.Error).Grow(1).MinWidth(0).FontSize(12).TextColor(c.Theme().Danger).Role(ui.RoleStatus)
-		flatButton(c, "x", "关闭市场错误").OnClick(func() { m.Error = "" })
-	})
-}
-func (a *preview) marketSkeleton(c *ui.Context, columns int) {
-	ui.Grid(c).Columns(columns).Gap(12).Children(func() {
-		for i := 0; i < 8; i++ {
-			ui.Column(c.Key(i)).Padding(14).Gap(10).Border(1, c.Theme().Border).Background(c.Theme().Surface).Radius(8).Children(func() {
-				ui.Row(c).Gap(10).Children(func() {
-					ui.Box(c).Size(38, 38).Radius(9).Background(c.Theme().SurfaceHover)
-					ui.Column(c).Grow(1).Gap(6).Children(func() {
-						ui.Box(c).Height(12).FillWidth().Background(c.Theme().SurfaceHover).Radius(4)
-						ui.Box(c).Size(70, 11).Background(c.Theme().SurfaceHover).Radius(4)
+		ui.Show(live(func() bool { return s.SkillFilter != "已安装" }), func() {
+			sections := derived(func() []any { return list(object(l.Data["sections"])["sections"]) })
+			ui.Show(live(func() bool { return len(sections.Get()) > 0 }), func() {
+				ui.Row().Style(style.Wrap(true), style.Gap(4), style.Margin(0, 0, 4, 0)).Children(func() {
+					marketButton("全部", live(func() bool { return m.Section == "" })).OnClick(tap(func() { m.Section = ""; a.searchMarket() }))
+					ui.For(indexedItems(sections.Get), func(item indexed[any]) int { return item.Index }, func(item indexed[any]) {
+						section := object(item.Item)
+						id := idString(section["id"])
+						marketButton(str(section["name"]), live(func() bool { return m.Section == id })).OnClick(tap(func() { m.Section = id; a.searchMarket() }))
 					})
 				})
-				ui.Box(c).Height(38).FillWidth().Background(c.Theme().SurfaceHover).Radius(4)
-				ui.Box(c).Height(28).Width(72).AlignSelf(ui.End).Background(c.Theme().SurfaceHover).Radius(14)
+			})
+		})
+		a.marketError()
+		renderGrid := func(installed bool) {
+			items := derived(func() []any {
+				if installed {
+					return list(object(l.Data["installed"])["installed"])
+				}
+				return list(object(l.Data["market"])["skills"])
+			})
+			loading := live(func() bool {
+				if installed {
+					return l.Loading["installed"]
+				}
+				return l.Loading["market"]
+			})
+			ui.Show(live(func() bool { return len(items.Get()) == 0 && loading() }), func() {
+				remountOn(columns.Get, func() { a.marketSkeleton(columns.Peek()) })
+			}, func() {
+				ui.Box().Style(style.Dynamic(func() style.Attr { return style.Columns(style.Repeat(columns.Get(), style.Fr(1))) }), style.Gap(12), style.Align(style.Stretch)).Children(func() {
+					ui.For(indexedItems(items.Get), func(item indexed[any]) int { return item.Index }, func(item indexed[any]) { a.marketCard(object(item.Item), installed, loading) })
+				})
+				ui.Show(live(func() bool { return len(items.Get()) == 0 && !loading() && m.Error == "" }), func() {
+					text := "没有匹配的技能，换个关键词试试。"
+					if installed {
+						text = "还没有已安装的技能，去市场逛逛吧。"
+					}
+					ui.Text(text).Style(style.Width(style.Fill), style.Padding(48, 0), style.TextAlign(style.Center), style.TextColor(style.Palette.TextMuted), style.FontSize(13))
+				})
+				if !installed {
+					ui.Show(live(func() bool {
+						return len(items.Get()) > 0 && float64(len(items.Get())) < number(object(l.Data["market"])["total"])
+					}), func() {
+						ui.Row().Style(style.Justify(style.Center), style.Margin(8, 0, 0, 0)).Children(func() {
+							a.action(live(func() string {
+								if loading() {
+									return "加载中…"
+								}
+								return "加载更多"
+							})).Style(style.Padding(8, 24)).Disabled(loading).OnClick(tap(func() { a.searchMarketPage(max(1, m.Page) + 1) }))
+						})
+					})
+				}
+			})
+		}
+		ui.Show(live(func() bool { return s.SkillFilter == "已安装" }), func() { renderGrid(true) }, func() { renderGrid(false) })
+	}, func() {
+		remountOn(live(func() string {
+			encoded, _ := json.Marshal(l.Data["skill-detail"])
+			return s.SkillDetail + "\x00" + string(encoded)
+		}), func() {
+			a.marketDetail(object(l.Data["skill-detail"]))
+		})
+	})
+}
+func (a *preview) marketError() {
+	m := a.marketState()
+	ui.Show(live(func() bool { return !(m.Error == "") }), func() {
+		ui.Row().Style(style.Gap(10), style.Padding(12), style.Background(style.Palette.Danger.Alpha(.1)), style.Radius(6)).Children(func() {
+			icon("alert")
+			ui.Text(live(func() string { return m.Error })).Style(style.Grow(1), style.MinWidth(0), style.FontSize(12), style.TextColor(style.Palette.Danger)).Role(ui.RoleStatus)
+			flatButton("x", "关闭市场错误").OnClick(tap(func() { m.Error = "" }))
+		})
+	}, func() {
+
+		return
+
+	})
+}
+func (a *preview) marketSkeleton(columns int) {
+	ui.Box().Style(style.Columns(style.Repeat(columns, style.Fr(1))), style.Gap(12)).Children(func() {
+		for i := 0; i < 8; i++ {
+			ui.Column().Key(i).Style(style.Padding(14), style.Gap(10), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Background(style.Palette.Surface), style.Radius(8)).Children(func() {
+				ui.Row().Style(style.Gap(10)).Children(func() {
+					ui.Box().Style(style.Width(38), style.Height(38)).Style(style.Radius(9), style.Background(style.Palette.SurfaceHover))
+					ui.Column().Style(style.Grow(1), style.Gap(6)).Children(func() {
+						ui.Box().Style(style.Height(12), style.Width(style.Fill), style.Background(style.Palette.SurfaceHover), style.Radius(4))
+						ui.Box().Style(style.Width(70), style.Height(11)).Style(style.Background(style.Palette.SurfaceHover), style.Radius(4))
+					})
+				})
+				ui.Box().Style(style.Height(38), style.Width(style.Fill), style.Background(style.Palette.SurfaceHover), style.Radius(4))
+				ui.Box().Style(style.Height(28), style.Width(72), style.AlignSelf(style.End), style.Background(style.Palette.SurfaceHover), style.Radius(14))
 			})
 		}
 	})
 }
-func (a *preview) marketCard(c *ui.Context, skill map[string]any, installedView, refreshing bool) {
-	name := str(skill["name"])
-	var focus ui.Handle
-	card := ui.Column(c.Key(name)).Label("技能卡片："+name).MinWidth(0).Padding(14).Gap(8).Background(c.Theme().Surface).Border(1, c.Theme().Border).Radius(8)
+func (a *preview) marketCard(skill map[string]any, installedView bool, refreshing any) {
+	c := ui.Current()
+	name := derived(func() string { return str(skill["name"]) })
+	card := ui.Column().Key(name.Peek()).Label("技能卡片："+name.Peek()).Style(style.MinWidth(0), style.Padding(14), style.Gap(8), style.Background(live(func() style.Color {
+		if boolean(skill["featured"]) {
+			theme := c.Theme()
+			return theme.Accent.Mix(theme.Surface, .95)
+		}
+		return style.Palette.Surface
+	})), style.BorderWidth(1), style.BorderColor(live(func() style.Color {
+		if boolean(skill["featured"]) {
+			return style.Palette.Accent.Alpha(.45)
+		}
+		return style.Palette.Border
+	})), style.Radius(8), style.Hover(style.BorderColor(style.Palette.Accent.Alpha(.55))), style.FocusVisible(style.BorderColor(style.Palette.Accent.Alpha(.55))))
 	if !installedView {
-		card.Role(ui.RoleGroup).Bind(&focus).Focusable().OnClick(func() {
-			if !refreshing {
+		card.Role(ui.RoleGroup).Focusable().OnClick(tap(func() {
+			if !flagOf(refreshing) {
 				a.openMarketDetail(skill)
 			}
-		}).HandleInput(func(ev ui.InputEvent) bool {
-			if ev.Kind == ui.InputKeyDown && (ev.Key == ui.KeyEnter || ev.Key == ui.KeySpace) && focus.Focused(c) {
-				if !refreshing {
+		})).OnKey(func(event ui.KeyEvent) bool {
+			if card.Focused() && !event.Repeat && (event.Key == ui.KeyEnter || event.Key == ui.KeySpace) {
+				if !flagOf(refreshing) {
 					a.openMarketDetail(skill)
+					touch()
 				}
 				return true
 			}
 			return false
 		})
 	}
-	if boolean(skill["featured"]) {
-		card.Background(c.Theme().Accent.Mix(c.Theme().Surface, .95)).BorderColor(c.Theme().Accent.Alpha(.45))
-	}
-	if card.Hovered() || card.FocusVisible() {
-		card.BorderColor(c.Theme().Accent.Alpha(.55))
-	}
+
 	card.Children(func() {
-		if boolean(skill["featured"]) {
-			ui.Text(c, "★ 精选").Absolute().Top(8).Right(8).Padding(2, 8).Radius(20).Background(c.Theme().Accent.Alpha(.12)).TextColor(c.Theme().Accent).FontSize(10.5)
-		}
-		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-			a.marketTile(c, skill, false)
-			ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-				ui.Text(c, marketName(skill)).FontSize(13.5).FontWeight(600).SingleLine().Tooltip(marketName(skill))
+		ui.Show(live(func() bool { return boolean(skill["featured"]) }), func() {
+
+			// TODO(mygo 1.0): .Background(style.Palette.Accent.Alpha(.12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text("★ 精选").Style(style.Position(style.Absolute), style.ZIndex(1), style.Top(8), style.Right(8), style.Padding(2, 8), style.Radius(20), style.Background(style.Palette.Accent.Alpha(.12)), style.TextColor(style.Palette.Accent), style.FontSize(10.5))
+
+		})
+		ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
+			a.marketTile(skill, false)
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
+				ui.Text(live(func() string { return marketName(skill) })).Style(style.FontSize(13.5), style.FontWeight(600), style.SingleLine(true)).Tooltip(live(func() string { return marketName(skill) }))
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if v := str(skill["version"]); v != "" {
-					ui.Text(c, "v"+v).FontSize(11).TextColor(c.Theme().TextMuted)
+					ui.Text("v"+v).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 				}
 			})
 
 		})
 		if !installedView {
-			ui.Text(c, str(skill["description"])).FontSize(12).LineHeight(1.55).TextColor(c.Theme().TextMuted).MaxLines(2).Tooltip(str(skill["description"]))
-			a.marketTags(c, skill, 3)
+			ui.Text(live(func() string { return str(skill["description"]) })).Style(style.FontSize(12), style.LineHeight(1.55), style.TextColor(style.Palette.TextMuted), style.MaxLines(2)).Tooltip(live(func() string { return str(skill["description"]) }))
+			a.marketTags(skill, 3)
 		}
-		job := a.marketState().Jobs[idString(skill["id"])]
-		if str(job["state"]) == "failed" {
-			ui.Text(c, str(job["error"])).FontSize(12).TextColor(c.Theme().Danger)
-		}
-		if str(job["state"]) == "succeeded" && !installedView {
-			ui.Text(c, "已安装，新会话即可使用。").FontSize(12).TextColor(c.Theme().Accent)
-		}
-		ui.Spacer(c)
-		ui.Row(c).Wrap().Gap(8).MinHeight(30).AlignItems(ui.Center).Children(func() {
+		job := live(func() map[string]any { return a.marketState().Jobs[idString(skill["id"])] })
+		ui.Show(live(func() bool { return str(job()["state"]) == "failed" }), func() {
+			ui.Text(live(func() string { return str(job()["error"]) })).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
+		})
+		ui.Show(live(func() bool { return str(job()["state"]) == "succeeded" && !installedView }), func() {
+
+			ui.Text("已安装，新会话即可使用。").Style(style.FontSize(12), style.TextColor(style.Palette.Accent))
+
+		})
+		ui.Spacer()
+		ui.Row().Style(style.Wrap(true), style.Gap(8), style.MinHeight(30), style.Align(style.Center)).Children(func() {
 			if installedView {
-				a.marketBadge(c)
+				a.marketBadge()
 			} else {
-				ui.Row(c).Gap(10).TextColor(c.Theme().TextMuted).FontSize(11.5).Children(func() {
-					ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-						icon(c, "download")
-						ui.Text(c, fmt.Sprintf("%.0f", number(skill["install_count"]))).Label(fmt.Sprintf("%.0f 次安装", number(skill["install_count"])))
+				ui.Row().Style(style.Gap(10), style.TextColor(style.Palette.TextMuted), style.FontSize(11.5)).Children(func() {
+					ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+						icon("download")
+						ui.Text(live(func() string { return fmt.Sprintf("%.0f", number(skill["install_count"])) })).Label(live(func() string { return fmt.Sprintf("%.0f 次安装", number(skill["install_count"])) }))
 					})
+					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if size := marketBytes(skill["size_bytes"]); size != "" {
-						ui.Text(c, size).SingleLine()
+						ui.Text(size).Style(style.SingleLine(true))
 					}
 				})
 			}
-			ui.Spacer(c)
-			a.marketActions(c, skill, installedView, refreshing)
+			ui.Spacer()
+			a.marketActions(skill, installedView, refreshing)
 		})
 	})
 }
-func (a *preview) marketBadge(c *ui.Context) {
-	ui.Row(c).Gap(5).FontSize(12.5).TextColor(c.Theme().Accent).AlignItems(ui.Center).Children(func() { icon(c, "check"); ui.Text(c, "已安装") })
+func (a *preview) marketBadge() {
+	ui.Row().Style(style.Gap(5), style.FontSize(12.5), style.TextColor(style.Palette.Accent), style.Align(style.Center)).Children(func() { icon("check"); ui.Text("已安装") })
 }
-func (a *preview) marketTags(c *ui.Context, skill map[string]any, limit int) {
-	tags := list(skill["tags"])
-	if len(tags) == 0 {
+func (a *preview) marketTags(skill map[string]any, limit int) {
+	tags := derived(func() []any { return list(skill["tags"]) })
+	if len(tags.Peek()) == 0 {
 		return
 	}
-	ui.Row(c).Wrap().Gap(4).Children(func() {
-		for _, tag := range tags[:min(limit, len(tags))] {
-			ui.Text(c, "#"+str(tag)).FontSize(10.5).Padding(1, 7).Radius(20).Background(c.Theme().SurfaceHover).TextColor(c.Theme().TextMuted)
-		}
+	ui.Row().Style(style.Wrap(true), style.Gap(4)).Children(func() {
+		ui.For(indexedItems(func() []any { return tags.Peek()[:min(limit, len(tags.Peek()))] }), func(entry indexed[any]) int { return entry.Index }, func(entry indexed[any]) {
+			_, tag := entry.Index, entry.Item
+
+			ui.Text(live(func() string { return "#" + str(tag) })).Style(style.FontSize(10.5), style.Padding(1, 7), style.Radius(20), style.Background(style.Palette.SurfaceHover), style.TextColor(style.Palette.TextMuted))
+
+		})
 	})
 }
 
@@ -498,172 +548,231 @@ func (a *preview) openMarketDetail(skill map[string]any) {
 		a.Live.Data["skill-detail"] = merged
 	})
 }
-func (a *preview) marketActions(c *ui.Context, skill map[string]any, installedView, disabled bool) {
+func (a *preview) marketActions(skill map[string]any, installedView bool, disabled any) {
 	m := a.marketState()
 	id, name := idString(skill["id"]), str(skill["name"])
-	job := m.Jobs[id]
-	if str(job["state"]) == "running" {
-		a.marketProgress(c, id, job)
-		return
-	}
-	if m.ConfirmName == name {
-		ui.Row(c).Gap(6).Children(func() {
-			marketButton(c, "确认卸载", false).TextColor(c.Theme().Danger).Disabled(a.Live.Loading["uninstall/"+name]).OnClick(func() { a.uninstallMarketSkill(name, id) })
-			marketButton(c, "取消", false).OnClick(func() { m.ConfirmName = "" })
+	job := derived(func() map[string]any { return m.Jobs[id] })
+	ui.Show(live(func() bool { return !(str(job.Get()["state"]) == "running") }), func() {
+		ui.Show(live(func() bool { return !(m.ConfirmName == name) }), func() {
+			ui.Show(live(func() bool { return !(a.marketInstalled(name) || str(job.Get()["state"]) == "succeeded") }), func() {
+				flatButton("download", "安装").Style(style.Padding(6, 14), style.Radius(30), style.FontSize(12.5), style.FontWeight(600), style.Background(style.Palette.Accent), style.TextColor(style.Palette.AccentText)).Disabled(live(func() bool { return flagOf(disabled) })).OnClick(tap(func() { a.installSkill(skill) }))
+			}, func() {
+
+				if !installedView {
+					a.marketBadge()
+				}
+				label := derived(func() string {
+					label := "卸载：" + name
+					if installedView {
+						label = "卸载"
+					}
+					return label
+				})
+				if installedView {
+					a.danger("卸载").Label("卸载：" + name).Style(style.FontSize(12.5)).Disabled(live(func() bool { return flagOf(disabled) })).OnClick(tap(func() { m.ConfirmName = name }))
+				} else {
+					iconButton("delete", label.Get).Style(style.TextColor(style.Palette.TextMuted)).Disabled(live(func() bool { return flagOf(disabled) })).OnClick(tap(func() { m.ConfirmName = name }))
+				}
+				return
+
+			})
+		}, func() {
+
+			ui.Row().Style(style.Gap(6)).Children(func() {
+				marketButton("确认卸载", false).Style(style.TextColor(style.Palette.Danger)).Disabled(a.Live.Loading["uninstall/"+name]).OnClick(tap(func() { a.uninstallMarketSkill(name, id) }))
+				marketButton("取消", false).OnClick(tap(func() { m.ConfirmName = "" }))
+			})
+			return
+
 		})
+	}, func() {
+
+		a.marketProgress(id, job.Get)
 		return
-	}
-	if a.marketInstalled(name) || str(job["state"]) == "succeeded" {
-		if !installedView {
-			a.marketBadge(c)
-		}
-		label := "卸载：" + name
-		if installedView {
-			label = "卸载"
-		}
-		if installedView {
-			a.danger(c, "卸载").Label("卸载：" + name).FontSize(12.5).Disabled(disabled).OnClick(func() { m.ConfirmName = name })
-		} else {
-			iconButton(c, "delete", label).TextColor(c.Theme().TextMuted).Disabled(disabled).OnClick(func() { m.ConfirmName = name })
-		}
-		return
-	}
-	flatButton(c, "download", "安装").Padding(6, 14).Radius(30).FontSize(12.5).FontWeight(600).Background(c.Theme().Accent).TextColor(c.Theme().AccentText).Disabled(disabled).OnClick(func() { a.installSkill(skill) })
+
+	})
 }
-func (a *preview) marketProgress(c *ui.Context, id string, job map[string]any) {
-	phase := map[string]string{"resolving": "获取信息", "downloading": "下载中", "verifying": "校验中", "extracting": "解压安装", "done": "完成"}[str(job["phase"])]
-	if phase == "" {
-		phase = "安装中…"
-	}
-	pct := .4
-	if total := number(job["bytes_total"]); total > 0 {
-		pct = min(1, number(job["bytes_done"])/total)
-		phase += fmt.Sprintf(" %.0f%%", pct*100)
-	}
-	ui.Column(c).MinWidth(100).MaxWidth(220).Grow(1).Gap(4).Children(func() {
-		ui.Progress(c, pct).FillWidth().Height(6)
-		ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
-			ui.Text(c, phase).FontSize(11).TextColor(c.Theme().TextMuted)
-			ui.Spacer(c)
-			iconButton(c, "x", "取消安装："+id).Size(20, 20).Disabled(str(job["job_id"]) == "").OnClick(func() { a.cancelMarketInstall(id, str(job["job_id"])) })
+func (a *preview) marketProgress(id string, job func() map[string]any) {
+	percent := live(func() float64 {
+		current := job()
+		if total := number(current["bytes_total"]); total > 0 {
+			return min(1, number(current["bytes_done"])/total)
+		}
+		return .4
+	})
+	phase := live(func() string {
+		current := job()
+		label := map[string]string{"resolving": "获取信息", "downloading": "下载中", "verifying": "校验中", "extracting": "解压安装", "done": "完成"}[str(current["phase"])]
+		if label == "" {
+			label = "安装中…"
+		}
+		if number(current["bytes_total"]) > 0 {
+			label += fmt.Sprintf(" %.0f%%", percent()*100)
+		}
+		return label
+	})
+	ui.Column().Style(style.MinWidth(100), style.MaxWidth(220), style.Grow(1), style.Gap(4)).Children(func() {
+		ui.ProgressBar(percent).Style(style.Width(style.Fill), style.Height(6))
+		ui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
+			ui.Text(phase).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+			ui.Spacer()
+			iconButton("x", "取消安装："+id).Style(style.Width(20), style.Height(20)).Disabled(live(func() bool { return str(job()["job_id"]) == "" })).OnClick(tap(func() { a.cancelMarketInstall(id, str(job()["job_id"])) }))
 		})
 	})
 }
-func (a *preview) marketDetail(c *ui.Context, skill map[string]any) {
+func (a *preview) marketDetail(skill map[string]any) {
+	c := ui.Current()
 	m := a.marketState()
-	flatButton(c, "arrow-left", "返回").AlignSelf(ui.Start).Padding(6, 0).OnClick(func() { a.Settings.SkillDetail = ""; m.ConfirmName = "" })
-	a.marketError(c)
-	ui.Row(c).Wrap().Gap(14).AlignItems(ui.Center).Children(func() {
-		a.marketTile(c, skill, true)
-		ui.Row(c).Wrap().Gap(10).Grow(1).MinWidth(100).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, marketName(skill)).FontSize(20).FontWeight(700)
+	flatButton("arrow-left", "返回").Style(style.AlignSelf(style.Start), style.Padding(6, 0)).OnClick(tap(func() { a.Settings.SkillDetail = ""; m.ConfirmName = "" }))
+	a.marketError()
+	ui.Row().Style(style.Wrap(true), style.Gap(14), style.Align(style.Center)).Children(func() {
+		a.marketTile(skill, true)
+		ui.Row().Style(style.Wrap(true), style.Gap(10), style.Grow(1), style.MinWidth(100), style.Align(style.Center)).Children(func() {
+			ui.Text(live(func() string { return marketName(skill) })).Style(style.FontSize(20), style.FontWeight(700))
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if v := str(skill["version"]); v != "" {
-				ui.Text(c, "v"+v).FontSize(13).TextColor(c.Theme().TextMuted)
+				ui.Text("v"+v).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
 			}
-			if boolean(skill["featured"]) {
-				ui.Text(c, "★ 精选").FontSize(11).TextColor(c.Theme().Accent)
-			}
+			ui.Show(live(func() bool { return boolean(skill["featured"]) }), func() {
+
+				ui.Text("★ 精选").Style(style.FontSize(11), style.TextColor(style.Palette.Accent))
+
+			})
 		})
-		if (a.marketInstalled(str(skill["name"])) || str(m.Jobs[idString(skill["id"])]["state"]) == "succeeded") && m.ConfirmName != str(skill["name"]) {
-			a.marketBadge(c)
-		} else {
-			a.marketActions(c, skill, false, false)
-		}
+		ui.Show(live(func() bool {
+			return (a.marketInstalled(str(skill["name"])) || str(m.Jobs[idString(skill["id"])]["state"]) == "succeeded") && m.ConfirmName != str(skill["name"])
+		}), func() {
+
+			a.marketBadge()
+
+		}, func() {
+
+			a.marketActions(skill, false, false)
+
+		})
 	})
-	if a.Live.Loading["skill-detail"] {
-		ui.Text(c, "正在加载详情…").FontSize(12).TextColor(c.Theme().TextMuted)
-	}
-	if job := m.Jobs[idString(skill["id"])]; str(job["state"]) == "failed" {
-		ui.Text(c, str(job["error"])).TextColor(c.Theme().Danger).FontSize(12)
-	}
-	ui.Text(c, str(skill["description"])).Selectable().FontSize(14).LineHeight(1.75)
-	a.marketTags(c, skill, len(list(skill["tags"])))
-	ui.Row(c).Wrap().Gap(16).TextColor(c.Theme().TextMuted).FontSize(12.5).Children(func() {
-		ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() { icon(c, "download"); ui.Text(c, fmt.Sprintf("%.0f 次安装", number(skill["install_count"]))) })
+	ui.Show(live(func() bool { return a.Live.Loading["skill-detail"] }), func() {
+
+		ui.Text("正在加载详情…").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+
+	})
+	ui.Show(live(func() bool { return str(m.Jobs[idString(skill["id"])]["state"]) == "failed" }), func() {
+		ui.Text(live(func() string { return str(m.Jobs[idString(skill["id"])]["error"]) })).Style(style.TextColor(style.Palette.Danger), style.FontSize(12))
+	})
+	ui.Text(live(func() string { return str(skill["description"]) })).Selectable().Style(style.FontSize(14), style.LineHeight(1.75))
+	a.marketTags(skill, len(list(skill["tags"])))
+	ui.Row().Style(style.Wrap(true), style.Gap(16), style.TextColor(style.Palette.TextMuted), style.FontSize(12.5)).Children(func() {
+		ui.Row().Style(style.Gap(5), style.Align(style.Center)).Children(func() {
+			icon("download")
+			ui.Text(live(func() string { return fmt.Sprintf("%.0f 次安装", number(skill["install_count"])) }))
+		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if size := marketBytes(skill["size_bytes"]); size != "" {
-			ui.Text(c, size).SingleLine()
+			ui.Text(size).Style(style.SingleLine(true))
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if section := str(skill["section_name"]); section != "" {
-			ui.Text(c, section)
+			ui.Text(section)
 		}
-		if a.marketInstalled(str(skill["name"])) && m.ConfirmName != str(skill["name"]) {
-			ui.Spacer(c)
-			flatButton(c, "delete", "卸载").FontSize(12.5).TextColor(c.Theme().TextMuted).OnClick(func() { m.ConfirmName = str(skill["name"]) })
-		}
+		ui.Show(live(func() bool { return a.marketInstalled(str(skill["name"])) && m.ConfirmName != str(skill["name"]) }), func() {
+
+			ui.Spacer()
+			flatButton("delete", "卸载").Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted)).OnClick(tap(func() { m.ConfirmName = str(skill["name"]) }))
+
+		})
 	})
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if example := strings.TrimSpace(str(skill["usage_example"])); example != "" {
-		a.marketDetailSection(c, "copy", "使用示例", "复制这段提示词，直接开始使用这个技能", func() {
+		a.marketDetailSection("copy", "使用示例", "复制这段提示词，直接开始使用这个技能", func() {
 			label := "复制提示词"
 			if time.Now().Before(m.CopiedUntil) {
 				label = "已复制"
 			}
-			flatButton(c, "copy", label).Padding(6, 12).FontSize(12.5).OnClick(func() { c.WriteClipboard(example); m.CopiedUntil = time.Now().Add(1600 * time.Millisecond) })
+			flatButton("copy", label).Style(style.Padding(6, 12), style.FontSize(12.5)).OnClick(tap(func() { c.WriteClipboard(example); m.CopiedUntil = time.Now().Add(1600 * time.Millisecond) }))
 		}, func() {
-			ui.Text(c, example).Selectable().FontSize(13).LineHeight(1.65).FillWidth().Padding(12, 14).Background(searchSurface(c)).Border(1, c.Theme().Border).Radius(6)
+			ui.Text(example).Selectable().Style(style.FontSize(13), style.LineHeight(1.65), style.Width(style.Fill), style.Padding(12, 14), style.Background(searchSurface()), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(6))
 		})
 	}
-	previews := list(skill["preview_images"])
-	if len(previews) > 0 {
-		a.marketDetailSection(c, "image", "产出效果", "查看这个技能的实际产出效果", func() {
-			ui.Text(c, fmt.Sprintf("%d 张预览图", len(previews))).FontSize(11).Padding(2, 10).Radius(20).Background(c.Theme().SurfaceHover).TextColor(c.Theme().TextMuted)
+	previews := derived(func() []any { return list(skill["preview_images"]) })
+	ui.Show(live(func() bool { return len(previews.Get()) > 0 }), func() {
+		a.marketDetailSection("image", "产出效果", "查看这个技能的实际产出效果", func() {
+			ui.Text(live(func() string { return fmt.Sprintf("%d 张预览图", len(previews.Get())) })).Style(style.FontSize(11), style.Padding(2, 10), style.Radius(20), style.Background(style.Palette.SurfaceHover), style.TextColor(style.Palette.TextMuted))
 		}, func() {
-			ui.Grid(c).Columns(min(3, len(previews))).Gap(10).Children(func() {
-				for i, raw := range previews {
-					src := str(raw)
-					img := a.marketImage(src)
-					h := float32(190)
-					if len(previews) == 1 {
-						h = 280
-					}
-					ui.ButtonBase(c.Key(src)).Label(fmt.Sprintf("查看产出预览 %d", i+1)).Padding(0).MinWidth(0).Height(h).Radius(6).Clip().Background(searchSurface(c)).OnClick(func() { m.PreviewIndex = i; m.Lightbox = true }).Children(func() {
-						if img != nil {
-							fit := ui.Cover
-							if len(previews) == 1 {
-								fit = ui.Contain
-							}
-							ui.Image(c, img).FillWidth().Height(h).Fit(fit)
-						} else {
-							label := "图片加载中…"
-							if m.ImageErrors[src] != "" {
-								label = m.ImageErrors[src]
-							}
-							ui.Text(c, label).FontSize(12).TextColor(c.Theme().TextMuted)
+			ui.Box().Style(style.Dynamic(func() style.Attr {
+				return style.Columns(style.Repeat(max(1, min(3, len(previews.Get()))), style.Fr(1)))
+			}), style.Gap(10)).Children(func() {
+				ui.For(indexedItems(previews.Get), func(item indexed[any]) int { return item.Index }, func(item indexed[any]) {
+					i, src := item.Index, str(item.Item)
+					ui.Watch(func() string { return src }, func(value, _ string) {
+						if value != "" {
+							a.marketImage(value)
 						}
 					})
-				}
+					height := live(func() float32 {
+						if len(previews.Get()) == 1 {
+							return 280
+						}
+						return 190
+					})
+					ui.ButtonBase().Key(src).Label(fmt.Sprintf("查看产出预览 %d", i+1)).Style(style.Padding(0), style.MinWidth(0), style.Height(height), style.Radius(6), style.Overflow(style.Clip), style.Background(searchSurface())).OnClick(tap(func() { m.PreviewIndex = i; m.Lightbox = true })).Children(func() {
+						ui.Show(live(func() bool { return m.Images[src] != nil }), func() {
+							image := live(func() ui.ImageSource {
+								if bitmap := m.Images[src]; bitmap != nil {
+									return bitmap
+								}
+								return nil
+							})
+							ui.Show(live(func() bool { return len(previews.Get()) == 1 }), func() {
+								ui.Image(image).Fit(ui.Contain).Style(style.Width(style.Fill), style.Height(height))
+							}, func() {
+								ui.Image(image).Fit(ui.Cover).Style(style.Width(style.Fill), style.Height(height))
+							})
+						}, func() {
+							ui.Text(live(func() string {
+								if m.ImageErrors[src] != "" {
+									return m.ImageErrors[src]
+								}
+								return "图片加载中…"
+							})).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+						})
+					})
+				})
 			})
 		})
-	}
+	})
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if files := list(skill["example_files"]); len(files) > 0 {
-		a.marketDetailSection(c, "file", "示例文件", "这个技能附带的示例产物", nil, func() {
-			ui.Column(c).Gap(8).Children(func() {
+		a.marketDetailSection("file", "示例文件", "这个技能附带的示例产物", nil, func() {
+			ui.Column().Style(style.Gap(8)).Children(func() {
 				for _, raw := range files {
-					f := object(raw)
-					ui.ButtonBase(c).Label("下载示例："+str(f["name"])).Gap(10).Padding(10, 12).Border(1, c.Theme().Border).Radius(6).OnClick(func() {
-						if u, err := url.Parse(str(f["url"])); err == nil && (u.Scheme == "https" || u.Scheme == "http") {
+					f := derived(func() map[string]any { return object(raw) })
+					ui.ButtonBase().Label(live(func() string { return "下载示例：" + str(f.Peek()["name"]) })).Style(style.Gap(10), style.Padding(10, 12), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(6)).OnClick(tap(func() {
+						if u, err := url.Parse(str(f.Get()["url"])); err == nil && (u.Scheme == "https" || u.Scheme == "http") {
 							go mygo.Shell.OpenExternal(u.String())
 						}
-					}).Children(func() {
-						icon(c, "file")
-						ui.Text(c, str(f["name"])).FontSize(13).SingleLine().Grow(1).MinWidth(0)
-						ui.Text(c, marketBytes(f["size"])).FontSize(12).TextColor(c.Theme().TextMuted)
-						ui.Row(c).Gap(4).FontSize(12.5).TextColor(c.Theme().Accent).Children(func() { icon(c, "download"); ui.Text(c, "下载") })
+					})).Children(func() {
+						icon("file")
+						ui.Text(live(func() string { return str(f.Peek()["name"]) })).Style(style.FontSize(13), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+						ui.Text(live(func() string { return marketBytes(f.Peek()["size"]) })).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+						ui.Row().Style(style.Gap(4), style.FontSize(12.5), style.TextColor(style.Palette.Accent)).Children(func() { icon("download"); ui.Text("下载") })
 					})
 				}
 			})
 		})
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if body := strings.TrimSpace(str(skill["rich_description"])); body != "" {
-		ui.Text(c, body).Selectable().FontSize(13).LineHeight(1.75).TextColor(c.Theme().TextMuted).Padding(4, 0)
+		ui.Text(body).Selectable().Style(style.FontSize(13), style.LineHeight(1.75), style.TextColor(style.Palette.TextMuted), style.Padding(4, 0))
 	}
 }
-func (a *preview) marketDetailSection(c *ui.Context, glyph, title, subtitle string, action, body func()) {
-	ui.Column(c).Gap(12).Padding(14).Border(1, c.Theme().Border).Radius(8).Background(c.Theme().Surface).Children(func() {
-		ui.Row(c).Gap(10).AlignItems(ui.Start).Children(func() {
-			ui.Box(c).Size(30, 30).Radius(7).Background(c.Theme().Accent.Alpha(.12)).TextColor(c.Theme().Accent).Center().Children(func() { icon(c, glyph) })
-			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, title).FontSize(14).FontWeight(600)
-				ui.Text(c, subtitle).FontSize(12).TextColor(c.Theme().TextMuted)
+func (a *preview) marketDetailSection(glyph, title, subtitle string, action, body func()) {
+	ui.Column().Style(style.Gap(12), style.Padding(14), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(8), style.Background(style.Palette.Surface)).Children(func() {
+		ui.Row().Style(style.Gap(10), style.Align(style.Start)).Children(func() {
+			// TODO(mygo 1.0): .Background(style.Palette.Accent.Alpha(.12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().Style(style.Width(30), style.Height(30)).Style(style.Radius(7), style.Background(style.Palette.Accent.Alpha(.12)), style.TextColor(style.Palette.Accent), style.Align(style.Center), style.Justify(style.Center)).Children(func() { icon(glyph) })
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+				ui.Text(title).Style(style.FontSize(14), style.FontWeight(600))
+				ui.Text(subtitle).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 			})
 			if action != nil {
 				action()
@@ -672,43 +781,76 @@ func (a *preview) marketDetailSection(c *ui.Context, glyph, title, subtitle stri
 		body()
 	})
 }
-func (a *preview) marketLightbox(c *ui.Context) {
+func (a *preview) marketLightbox() {
+	c := ui.Current()
 	m := a.marketState()
-	if !a.Settings.Open || a.Settings.SkillDetail == "" {
-		m.Lightbox = false
-	}
-	ui.Modal(c, &m.Lightbox, func() {
-		previews := list(object(a.Live.Data["skill-detail"])["preview_images"])
-		if len(previews) == 0 {
-			return
+	ui.Watch(live(func() bool { return !a.Settings.Open || a.Settings.SkillDetail == "" }), func(close, _ bool) {
+		if close && m.Lightbox {
+			m.Lightbox = false
+			touch()
 		}
-		m.PreviewIndex = (m.PreviewIndex + len(previews)) % len(previews)
-		w, h := c.Size()
-		panel := ui.Column(c).Width(min(1000, w-80)).Gap(12)
-		if panel.OverlayShortcut(0, ui.KeyLeft) {
-			m.PreviewIndex = (m.PreviewIndex - 1 + len(previews)) % len(previews)
+	})
+	ui.Dialog(mirror(&m.Lightbox), func(panel ui.Element) {
+		size := c.Size()
+		panel.Style(style.Width(func() float32 { return min(1000, max(0, size.Get().Width-80)) }), style.Gap(12))
+		previews := derived(func() []any { return list(object(a.Live.Data["skill-detail"])["preview_images"]) })
+		index := live(func() int {
+			n := len(previews.Get())
+			if n == 0 {
+				return 0
+			}
+			return (m.PreviewIndex%n + n) % n
+		})
+		step := func(delta int) {
+			n := len(previews.Get())
+			if n > 0 {
+				m.PreviewIndex = (index() + delta + n) % n
+			}
 		}
-		if panel.OverlayShortcut(0, ui.KeyRight) {
-			m.PreviewIndex = (m.PreviewIndex + 1) % len(previews)
-		}
-		panel.Children(func() {
-			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, fmt.Sprintf("产出预览 %d / %d", m.PreviewIndex+1, len(previews))).FontSize(13)
-				ui.Spacer(c)
-				flatButton(c, "x", "关闭预览").OnClick(func() { m.Lightbox = false })
+		panel.OverlayShortcut(0, ui.KeyLeft, tap(func() { step(-1) }))
+		panel.OverlayShortcut(0, ui.KeyRight, tap(func() { step(1) }))
+		ui.Show(live(func() bool { return len(previews.Get()) > 0 }), func() {
+			ui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
+				ui.Text(live(func() string { return fmt.Sprintf("产出预览 %d / %d", index()+1, len(previews.Get())) })).Style(style.FontSize(13))
+				ui.Spacer()
+				flatButton("x", "关闭预览").OnClick(tap(func() { m.Lightbox = false }))
 			})
-			src := str(previews[m.PreviewIndex])
-			if img := a.marketImage(src); img != nil {
-				ui.Image(c, img).FillWidth().Height(max(100, h-220)).Fit(ui.Contain)
-			} else {
-				ui.Text(c, "图片加载中…").Padding(48)
-			}
-			if len(previews) > 1 {
-				ui.Row(c).Justify(ui.Center).Gap(12).Children(func() {
-					flatButton(c, "arrow-left", "上一张").OnClick(func() { m.PreviewIndex = (m.PreviewIndex - 1 + len(previews)) % len(previews) })
-					flatButton(c, "chevron-right", "下一张").OnClick(func() { m.PreviewIndex = (m.PreviewIndex + 1) % len(previews) })
+			src := live(func() string {
+				items := previews.Get()
+				if len(items) == 0 {
+					return ""
+				}
+				return str(items[index()])
+			})
+			ui.Watch(src, func(value, _ string) {
+				if value != "" {
+					a.marketImage(value)
+				}
+			})
+			ui.Show(live(func() bool { return m.Images[src()] != nil }), func() {
+				ui.Image(live(func() ui.ImageSource {
+					if image := m.Images[src()]; image != nil {
+						return image
+					}
+					return nil
+				})).Fit(ui.Contain).Style(style.Width(style.Fill), style.Height(func() float32 { return max(100, size.Get().Height-220) }))
+			}, func() {
+				ui.Text(live(func() string {
+					if m.ImageErrors[src()] != "" {
+						return m.ImageErrors[src()]
+					}
+					return "图片加载中…"
+				})).Style(style.Padding(48))
+			})
+			ui.Show(live(func() bool { return len(previews.Get()) > 1 }), func() {
+				ui.Row().Style(style.Justify(style.Center), style.Gap(12)).Children(func() {
+					flatButton("arrow-left", "上一张").OnClick(tap(func() { step(-1) }))
+					flatButton("chevron-right", "下一张").OnClick(tap(func() { step(1) }))
 				})
-			}
+			})
+		}, func() {
+			a.note("暂无产出预览。")
+			flatButton("x", "关闭预览").OnClick(tap(func() { m.Lightbox = false }))
 		})
 	})
 }

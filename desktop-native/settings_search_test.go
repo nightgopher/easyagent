@@ -71,6 +71,7 @@ func TestSettingsRestoreIndividualDefaults(t *testing.T) {
 	}
 	s.Preferences.Language = "English"
 	a.openSettings("general")
+	touch()
 	tt.Frame()
 	click(t, tt, "恢复默认语言")
 	if s.Preferences.Language != "中文" || s.Preferences.WorkbenchWidth != 500 {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -43,7 +44,7 @@ func TestNativePDFPagesAndOrientation(t *testing.T) {
 	if page.Count != 2 || page.Image == nil {
 		t.Fatal("missing PDF pages", page.Count)
 	}
-	tt := ui.NewTester(func(c *ui.Context) { ui.Image(c, page.Image).Size(200, 200) }, 200, 200)
+	tt := ui.NewTester(func() { ui.Image(page.Image).Style(style.Width(200), style.Height(200)) }, 200, 200)
 	img := tt.Image()
 	r, _, b, _ := img.At(100, 25).RGBA()
 	if r < b {

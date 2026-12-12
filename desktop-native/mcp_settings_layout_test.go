@@ -28,7 +28,7 @@ func TestMCPSettingsProgressiveDisclosure(t *testing.T) {
 					map[string]any{"name": "filesystem", "scope": "user", "transport": "stdio", "state": "connected", "enabled": true, "trusted": true, "tool_count": 300, "tools": tools},
 					map[string]any{"name": "browser", "scope": "project", "transport": "http", "state": "error", "enabled": true, "error": "服务暂时无法连接", "tool_count": 0},
 				}}
-				tt := ui.NewTester(a.View, width, 820)
+				tt := ui.NewTester(a.View, float32(width), 820)
 				if tt.HasText("read_file_000") || tt.HasText("保存配置") || tt.HasText("修改配置") {
 					t.Fatal("details or form shown before requested")
 				}
@@ -66,6 +66,7 @@ func TestMCPSettingsProgressiveDisclosure(t *testing.T) {
 					t.Fatal("missing search empty state")
 				}
 				a.Settings.Workspace = "/another-project"
+				touch()
 				tt.Frame()
 				if tt.HasText("read_file_299") || tt.HasText("修改配置") {
 					t.Fatal("server disclosure leaked across workspaces")

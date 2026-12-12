@@ -15,7 +15,10 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	_ "golang.org/x/image/bmp"
+	_ "golang.org/x/image/webp"
 )
 
 //go:embed wallpapers/mist.webp
@@ -296,9 +299,14 @@ func wallpaperOpacity(p wallpaperPreferences) float32 {
 	return float32(normalizeWallpaper(p).Strength) * .0028
 }
 
-func (a *preview) wallpaperLayer(c *ui.Context) {
-	if bitmap := a.wallpaperImage(); bitmap != nil {
-		p := a.Settings.Preferences.Background
-		ui.Image(c, bitmap).Absolute().Fill().Fit(ui.Cover).Blur(float32(p.Blur)).Opacity(wallpaperOpacity(p)).PassThrough()
-	}
+func (a *preview) wallpaperLayer() {
+	ui.Show(live(func() bool { return a.wallpaperImage() != nil }), func() {
+		image := live(func() ui.ImageSource {
+			if bitmap := a.wallpaperImage(); bitmap != nil {
+				return bitmap
+			}
+			return nil
+		})
+		ui.Image(image).Fit(ui.Cover).Style(style.Position(style.Absolute), style.Width(style.Fill), style.Height(style.Fill), style.Opacity(live(func() float32 { return wallpaperOpacity(a.Settings.Preferences.Background) }))).Blur(live(func() float64 { return a.Settings.Preferences.Background.Blur })).PassThrough(true)
+	})
 }

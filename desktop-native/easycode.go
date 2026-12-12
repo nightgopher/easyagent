@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -43,48 +44,71 @@ type nativeEasyCodeState struct {
 var openEasyCodeBrowser = func(raw string) error { return mygo.Shell.OpenExternal(raw) }
 var invokeEasyCodeHelper = runEasyCodeHelper
 
-func (a *preview) easyCodeSettings(c *ui.Context) {
+func (a *preview) easyCodeSettings() {
 	l, s := a.Live, &a.Settings
-	ui.Column(c).Gap(10).Margin(12, 0, 0, 0).Children(func() {
-		if l.EasyCode.LoggedIn {
-			a.note(c, a.tr("已登录：")+l.EasyCode.Name)
-		} else {
-			a.note(c, "尚未登录 EasyCode。")
-		}
-		ui.Row(c).Gap(10).Wrap().Children(func() {
-			if l.Loading["easycode-login"] {
-				if l.EasyCode.URL != "" {
-					raw := l.EasyCode.URL
-					a.action(c, "打开登录页面").OnClick(func() { go openEasyCodeBrowser(raw) })
-				}
-				a.action(c, "取消登录").OnClick(a.cancelEasyCodeLogin)
-			} else {
-				if !l.EasyCode.LoggedIn {
-					a.primary(c, "飞书登录").Disabled(l.configBusy()).OnClick(a.startEasyCodeLogin)
-					if l.EasyCode.NeedsRepair || l.Config.Model.Mode == "easycode" {
-						a.action(c, "清除 EasyCode 登录信息").Disabled(l.configBusy()).OnClick(a.logoutEasyCode)
-					}
-				} else {
-					a.action(c, "退出 EasyCode").Disabled(l.configBusy()).OnClick(a.logoutEasyCode)
-				}
-			}
+	ui.Column().Style(style.Gap(10), style.Margin(12, 0, 0, 0)).Children(func() {
+		ui.Show(live(func() bool { return l.EasyCode.LoggedIn }), func() {
+
+			a.note(live(func() string { return a.tr("已登录：") + l.EasyCode.Name }))
+
+		}, func() {
+
+			a.note("尚未登录 EasyCode。")
+
 		})
-		if l.EasyCode.LoggedIn {
-			choices := make([]string, 0, len(l.EasyCode.Models))
-			for _, m := range l.EasyCode.Models {
-				choices = append(choices, m.ID)
-			}
-			if len(choices) > 0 {
-				if s.Model == "" {
-					s.Model = preferredEasyCodeModel(l.EasyCode.Models)
+		ui.Row().Style(style.Gap(10), style.Wrap(true)).Children(func() {
+			ui.Show(live(func() bool { return l.Loading["easycode-login"] }), func() {
+
+				ui.Show(live(func() bool { return l.EasyCode.URL != "" }), func() {
+
+					raw := derived(func() string { return l.EasyCode.URL })
+					a.action("打开登录页面").OnClick(tap(func() { go openEasyCodeBrowser(raw.Get()) }))
+
+				})
+				a.action("取消登录").OnClick(tap(a.cancelEasyCodeLogin))
+
+			}, func() {
+
+				ui.Show(live(func() bool { return !l.EasyCode.LoggedIn }), func() {
+
+					a.primary("飞书登录").Disabled(live(func() bool { return l.configBusy() })).OnClick(tap(a.startEasyCodeLogin))
+					ui.Show(live(func() bool { return l.EasyCode.NeedsRepair || l.Config.Model.Mode == "easycode" }), func() {
+
+						a.action("清除 EasyCode 登录信息").Disabled(live(func() bool { return l.configBusy() })).OnClick(tap(a.logoutEasyCode))
+
+					})
+
+				}, func() {
+
+					a.action("退出 EasyCode").Disabled(live(func() bool { return l.configBusy() })).OnClick(tap(a.logoutEasyCode))
+
+				})
+
+			})
+		})
+		ui.Show(live(func() bool { return l.EasyCode.LoggedIn }), func() {
+
+			choices := derived(func() []string {
+				choices := make([]string, 0, len(l.EasyCode.Models))
+				for _, m := range l.EasyCode.Models {
+					choices = append(choices, m.ID)
 				}
-				a.selectControl(c.Key("easycode-model"), "EasyCode 默认模型", &s.Model, choices).Width(300).MaxWidth(420).Disabled(l.configBusy() || l.Loading["easycode-models"])
+				return choices
+			})
+			if len(choices.Peek()) > 0 {
+				ui.Show(live(func() bool { return s.Model == "" }), func() {
+
+					s.Model = preferredEasyCodeModel(l.EasyCode.Models)
+
+				})
+				a.selectControl("EasyCode 默认模型", &s.Model, choices.Peek()).Style(style.Width(300), style.MaxWidth(420)).Disabled(live(func() bool { return l.configBusy() || l.Loading["easycode-models"] }))
 			} else {
-				a.note(c, "请刷新账号可用的模型目录。")
+				a.note("请刷新账号可用的模型目录。")
 			}
-		}
-		a.accountSharingChoices(c, "easycode")
-		a.note(c, "登录凭据仅保存在这台设备的用户私有目录；退出不会影响 EasyCode 其他客户端。")
+
+		})
+		a.accountSharingChoices("easycode")
+		a.note("登录凭据仅保存在这台设备的用户私有目录；退出不会影响 EasyCode 其他客户端。")
 	})
 }
 

@@ -364,6 +364,7 @@ func TestDirectAccessSettingsCard(t *testing.T) {
 	}
 	a.Live.Config.DirectAccess = &directAccessConfig{Enabled: true, Address: "192.0.2.10", Port: 41008}
 	a.Live.Direct.Token = "direct-secret-7f3a"
+	touch()
 	tt.Frame()
 	if !tt.HasText("http://192.0.2.10:41008") || !tt.HasText("关闭直连") || !tt.HasText("重新生成令牌") || tt.HasText("开启直连") {
 		t.Fatal("enabled direct access card missing")

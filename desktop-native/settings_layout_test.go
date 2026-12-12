@@ -16,7 +16,7 @@ func TestGeneralSettingsControlsStayInsidePaddedGroup(t *testing.T) {
 				a := alignmentPreview(t)
 				a.Settings.Open, a.Settings.Tab = true, "general"
 				a.Settings.Preferences.Language = language
-				tt := ui.NewTester(a.View, width, 820)
+				tt := ui.NewTester(a.View, float32(width), 820)
 				group, ok := tt.Find("常规设置")
 				if !ok || group.X+group.W > float32(width) {
 					t.Fatalf("settings group exceeds the window: %+v", group)

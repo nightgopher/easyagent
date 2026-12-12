@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -90,10 +91,12 @@ func expertIcon(name string) string {
 }
 
 // expertIconTile renders the card's leading icon inside a rounded tile.
-func (a *preview) expertIconTile(c *ui.Context, iconID string) {
-	ui.Column(c.Key("icon-"+iconID)).Size(36, 36).Center().Radius(8).Background(c.Theme().Accent.Alpha(.12)).Children(func() {
+func (a *preview) expertIconTile(iconID string) {
+	// TODO(mygo 1.0): .Background(style.Palette.Accent.Alpha(.12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Key("icon-"+iconID).Style(style.Width(36), style.Height(36)).Style(style.Align(style.Center), style.Justify(style.Center), style.Radius(8), style.Background(style.Palette.Accent.Alpha(.12))).Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if svg := icons[expertIcon(iconID)]; svg != nil {
-			ui.Icon(c, svg).FontSize(19).TextColor(c.Theme().Accent)
+			ui.Icon(svg).Style(style.FontSize(19), style.TextColor(style.Palette.Accent))
 		}
 	})
 }
@@ -123,138 +126,161 @@ func expertMatchesQuery(t nativeExpertTemplate, q string) bool {
 	return strings.Contains(haystack, q)
 }
 
-func (a *preview) expertMarketView(c *ui.Context) {
+func (a *preview) expertMarketView() {
 	s := &a.Settings.Business
 	l := a.Live
-	ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.TextInput(c, &s.ExpertQuery).Label("搜索专家市场").Placeholder("搜索名称、描述或标签…").Grow(1).Basis(200).MinWidth(0).OnSubmit(func() {})
+	ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+		textInput(&s.ExpertQuery).Placeholder("搜索名称、描述或标签…").OnSubmit(tap(func() {})).Label("搜索专家市场").Style(style.Grow(1), style.Basis(200), style.MinWidth(0))
 	})
-	ui.Row(c).Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
-		categories := append([]businessChoice{{"", "全部"}}, expertCategories...)
-		for _, choice := range categories {
-			cat := choice
-			selected := s.ExpertCategory == cat.ID
-			btn := flatButton(c.Key("cat-"+cat.ID), "", a.tr(cat.Label)).Label("按分类筛选："+cat.Label).Padding(5, 10)
-			if selected {
-				btn.Background(c.Theme().Accent.Alpha(.12)).TextColor(c.Theme().Accent)
-			}
-			btn.OnClick(func() { s.ExpertCategory = cat.ID })
-		}
+	ui.Row().Style(style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
+		categories := derived(func() []businessChoice { return append([]businessChoice{{"", "全部"}}, expertCategories...) })
+		ui.For(indexedItems(func() []businessChoice { return categories.Peek() }), func(entry indexed[businessChoice]) int { return entry.Index }, func(entry indexed[businessChoice]) {
+			_, choice := entry.Index, entry.Item
+
+			cat := derived(func() businessChoice { return choice })
+			selected := derived(func() bool { return s.ExpertCategory == cat.Peek().ID })
+			btn := flatButton("", live(func() string { return a.tr(cat.Get().Label) })).Label(live(func() string { return "按分类筛选：" + cat.Get().Label })).Style(style.Padding(5, 10)).Style(style.When(live(func() bool { return (selected.Get()) }), style.Background(style.Palette.Accent.Alpha(.12)), style.TextColor(style.Palette.Accent)))
+
+			btn.OnClick(tap(func() { s.ExpertCategory = cat.Get().ID }))
+
+		})
 	})
 
-	if s.ExpertHint != "" {
-		a.note(c, s.ExpertHint)
-	}
+	ui.Show(live(func() bool { return s.ExpertHint != "" }), func() {
+
+		a.note(live(func() string { return s.ExpertHint }))
+
+	})
 
 	templates := a.expertTemplates()
-	installed := a.expertInstalled()
+	installed := derived(a.expertInstalled)
 	byID := map[string]nativeExpertTemplate{}
 	for _, t := range templates {
 		byID[t.ID] = t
 	}
-	query := strings.ToLower(strings.TrimSpace(s.ExpertQuery))
-	count := 0
+	matches := func(t nativeExpertTemplate) bool {
+		return t.Kind != "team" && (s.ExpertCategory == "" || t.Category == s.ExpertCategory) &&
+			expertMatchesQuery(t, strings.ToLower(strings.TrimSpace(s.ExpertQuery)))
+	}
 	for _, t := range templates {
-		if t.Kind == "team" {
-			continue
-		}
-		if s.ExpertCategory != "" && t.Category != s.ExpertCategory {
-			continue
-		}
-		if !expertMatchesQuery(t, query) {
-			continue
-		}
-		count++
-		if s.ExpertDetail == t.ID {
-			a.expertMarketDetail(c, t, byID, installed[t.ID])
-			continue
-		}
-		ui.Column(c.Key(t.ID)).Label("专家模板："+t.Name.Zh).Padding(14, 16).Gap(8).Margin(4, 0).Radius(10).Background(c.Theme().Surface.Alpha(.88)).Border(1, c.Theme().Border).Children(func() {
-			ui.Row(c).Wrap().Gap(10).AlignItems(ui.Center).Children(func() {
-				a.expertIconTile(c, t.Icon)
-				ui.Text(c, t.Name.Zh).FontSize(14).FontWeight(600).Grow(1).MinWidth(0)
-				a.businessBadge(c, a.expertCategoryLabel(t.Category))
-				if installed[t.ID] {
-					a.accentBadge(c, "已安装")
-				}
-				a.action(c, "详情").Label("查看模板：" + t.Name.Zh).OnClick(func() { s.ExpertDetail = t.ID })
-				if installed[t.ID] {
-					a.action(c, "去查看").Label("查看已安装模板：" + t.Name.Zh).OnClick(func() {
-						s.ExpertDetail = ""
-						s.ExpertTab = "agents"
-						a.refreshBusiness()
-					})
-				} else {
-					a.primary(c, "安装").Label("安装模板：" + t.Name.Zh).Disabled(!l.Connected || l.Loading["expert-install-"+t.ID]).OnClick(func() { a.installExpertTemplate(t) })
-				}
-			})
-			ui.Text(c, t.Description.Zh).FontSize(12).TextColor(c.Theme().TextMuted).MaxLines(2).LineHeight(1.6)
-			if len(t.Tags) > 0 {
-				ui.Row(c).Wrap().Gap(6).Children(func() {
-					for _, tag := range t.Tags {
-						a.businessBadge(c, tag.Zh)
-					}
+		ui.Show(live(func() bool { return matches(t) }), func() {
+			ui.Show(live(func() bool { return s.ExpertDetail == t.ID }), func() {
+				ui.Show(live(func() bool { return installed.Get()[t.ID] }), func() {
+					a.expertMarketDetail(t, byID, true)
+				}, func() {
+					a.expertMarketDetail(t, byID, false)
 				})
-			}
+			}, func() {
+				// TODO(mygo 1.0): .Background(style.Palette.Surface.Alpha(.88)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Column().Key(t.ID).Label(live(func() string { return "专家模板：" + t.Name.Zh })).Style(style.Padding(14, 16), style.Gap(8), style.Margin(4, 0), style.Radius(10), style.Background(style.Palette.Surface.Alpha(.88)), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Children(func() {
+					ui.Row().Style(style.Wrap(true), style.Gap(10), style.Align(style.Center)).Children(func() {
+						a.expertIconTile(t.Icon)
+						ui.Text(live(func() string { return t.Name.Zh })).Style(style.FontSize(14), style.FontWeight(600), style.Grow(1), style.MinWidth(0))
+						a.businessBadge(a.expertCategoryLabel(t.Category))
+						ui.Show(live(func() bool { return installed.Get()[t.ID] }), func() {
+
+							a.accentBadge("已安装")
+
+						})
+						a.action("详情").Label(live(func() string { return "查看模板：" + t.Name.Zh })).OnClick(tap(func() { s.ExpertDetail = t.ID }))
+						ui.Show(live(func() bool { return installed.Get()[t.ID] }), func() {
+
+							a.action("去查看").Label(live(func() string { return "查看已安装模板：" + t.Name.Zh })).OnClick(tap(func() {
+								s.ExpertDetail = ""
+								s.ExpertTab = "agents"
+								a.refreshBusiness()
+							}))
+
+						}, func() {
+
+							a.primary("安装").Label(live(func() string { return "安装模板：" + t.Name.Zh })).Disabled(live(func() bool { return !l.Connected || l.Loading["expert-install-"+t.ID] })).OnClick(tap(func() { a.installExpertTemplate(t) }))
+
+						})
+					})
+					ui.Text(live(func() string { return t.Description.Zh })).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.MaxLines(2), style.LineHeight(1.6))
+					ui.Show(live(func() bool { return len(t.Tags) > 0 }), func() {
+
+						ui.Row().Style(style.Wrap(true), style.Gap(6)).Children(func() {
+							ui.For(indexedItems(live(func() []nativeExpertText { return t.Tags })), func(slot indexed[nativeExpertText]) int { return slot.Index }, func(slot indexed[nativeExpertText]) {
+								_, tag := slot.Index, slot.Item
+
+								a.businessBadge(tag.Zh)
+
+							})
+						})
+
+					})
+				})
+			})
 		})
 	}
-	if count == 0 {
-		a.note(c, "没有匹配的模板，请调整筛选或搜索词。")
-	}
+	ui.Show(live(func() bool {
+		for _, t := range templates {
+			if matches(t) {
+				return false
+			}
+		}
+		return true
+	}), func() {
+		a.note("没有匹配的模板，请调整筛选或搜索词。")
+	})
 }
 
 // expertMarketDetail expands one template: role prompt preview, team roster,
 // and the install action.
-func (a *preview) expertMarketDetail(c *ui.Context, t nativeExpertTemplate, byID map[string]nativeExpertTemplate, installed bool) {
+func (a *preview) expertMarketDetail(t nativeExpertTemplate, byID map[string]nativeExpertTemplate, installed bool) {
 	s := &a.Settings.Business
 	l := a.Live
-	ui.Column(c.Key("detail-" + t.ID)).Padding(14).Gap(8).Radius(8).Background(c.Theme().Surface).Children(func() {
-		ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-			a.expertIconTile(c, t.Icon)
-			ui.Text(c, t.Name.Zh).FontSize(15).FontWeight(600).Grow(1).MinWidth(0)
+	ui.Column().Key("detail-"+t.ID).Style(style.Padding(14), style.Gap(8), style.Radius(8), style.Background(style.Palette.Surface)).Children(func() {
+		ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+			a.expertIconTile(t.Icon)
+			ui.Text(live(func() string { return t.Name.Zh })).Style(style.FontSize(15), style.FontWeight(600), style.Grow(1), style.MinWidth(0))
 			if t.Kind == "team" {
-				a.businessBadge(c, "专家团")
+				a.businessBadge("专家团")
 			} else {
-				a.businessBadge(c, "专家")
+				a.businessBadge("专家")
 			}
 			if installed {
-				a.accentBadge(c, "已安装")
+				a.accentBadge("已安装")
 			}
-			a.action(c, "返回列表").AlignSelf(ui.Center).OnClick(func() { s.ExpertDetail = "" })
+			a.action("返回列表").Style(style.AlignSelf(style.Center)).OnClick(tap(func() { s.ExpertDetail = "" }))
 			if installed {
-				a.action(c, "去我的 Agent").OnClick(func() {
+				a.action("去我的 Agent").OnClick(tap(func() {
 					s.ExpertDetail = ""
 					s.ExpertTab = "agents"
 					a.refreshBusiness()
-				})
-				a.action(c, "再装一份").Label("再次安装模板：" + t.Name.Zh).Disabled(!l.Connected || l.Loading["expert-install-"+t.ID]).OnClick(func() { a.installExpertTemplate(t) })
+				}))
+				a.action("再装一份").Label(live(func() string { return "再次安装模板：" + t.Name.Zh })).Disabled(live(func() bool { return !l.Connected || l.Loading["expert-install-"+t.ID] })).OnClick(tap(func() { a.installExpertTemplate(t) }))
 			} else {
-				a.primary(c, "安装").Label("安装模板：" + t.Name.Zh).Disabled(!l.Connected || l.Loading["expert-install-"+t.ID]).OnClick(func() { a.installExpertTemplate(t) })
+				a.primary("安装").Label(live(func() string { return "安装模板：" + t.Name.Zh })).Disabled(live(func() bool { return !l.Connected || l.Loading["expert-install-"+t.ID] })).OnClick(tap(func() { a.installExpertTemplate(t) }))
 			}
 		})
 		if installed {
-			a.note(c, "此前已从市场安装过该模板；再次安装会创建新的 Agent，不会覆盖已有的。")
+			a.note("此前已从市场安装过该模板；再次安装会创建新的 Agent，不会覆盖已有的。")
 		}
-		ui.Text(c, t.Description.Zh).FontSize(12).TextColor(c.Theme().TextMuted).LineHeight(1.6)
+		ui.Text(live(func() string { return t.Description.Zh })).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.6))
 		if t.Kind == "team" {
-			roster := []string{}
-			if lead, ok := byID[t.Leader]; ok {
-				roster = append(roster, lead.Name.Zh+"（负责人）")
-			}
-			for _, id := range t.Members {
-				if member, ok := byID[id]; ok {
-					roster = append(roster, member.Name.Zh)
+			roster := derived(func() []string {
+				roster := []string{}
+				if lead, ok := byID[t.Leader]; ok {
+					roster = append(roster, lead.Name.Zh+"（负责人）")
 				}
-			}
-			a.note(c, "团队分工："+t.Roles.Zh)
-			a.note(c, "安装时会一起创建成员："+strings.Join(roster, "、"))
+				for _, id := range t.Members {
+					if member, ok := byID[id]; ok {
+						roster = append(roster, member.Name.Zh)
+					}
+				}
+				return roster
+			})
+			a.note(live(func() string { return "团队分工：" + t.Roles.Zh }))
+			a.note("安装时会一起创建成员：" + strings.Join(roster.Peek(), "、"))
 		}
 		if len(t.Skills) > 0 {
-			a.note(c, "绑定技能："+strings.Join(t.Skills, "、"))
+			a.note("绑定技能：" + strings.Join(t.Skills, "、"))
 		}
-		a.heading(c, "角色说明预览")
-		ui.Scroll(c).MaxHeight(300).Children(func() {
-			ui.Text(c, t.Instructions.Zh).FontSize(12).LineHeight(1.7).Selectable()
+		a.heading("角色说明预览")
+		ui.ScrollView().Style(style.MaxHeight(300)).Children(func() {
+			ui.Text(live(func() string { return t.Instructions.Zh })).Style(style.FontSize(12), style.LineHeight(1.7)).Selectable()
 		})
 	})
 }

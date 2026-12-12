@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -21,7 +22,7 @@ func TestNativeDiagramRendering(t *testing.T) {
 			if w <= 0 || h <= 0 {
 				t.Fatal("empty diagram")
 			}
-			tt := ui.NewTester(func(c *ui.Context) { ui.Image(c, img).Size(float32(w), float32(h)) }, w, h)
+			tt := ui.NewTester(func() { ui.Image(img).Style(style.Width(float32(w)), style.Height(float32(h))) }, float32(w), float32(h))
 			if dir := os.Getenv("EASYAGENT_PREVIEW_SNAPSHOTS"); dir != "" {
 				saveSnapshot(t, tt, filepath.Join(dir, fmt.Sprintf("diagram-%d-%v.png", index, dark)))
 			}

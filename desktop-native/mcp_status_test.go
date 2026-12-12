@@ -61,7 +61,9 @@ func TestMCPSettingsObserveBackgroundConnectionWithoutReconnect(t *testing.T) {
 	click(t, tt, "服务详情：cc4-cloud")
 	deadline := time.Now().Add(4 * time.Second)
 	for mcpState(a) != "connected" && time.Now().Before(deadline) {
-		a.liveTick()
+		if a.liveTick() {
+			touch()
+		}
 		time.Sleep(5 * time.Millisecond)
 	}
 	if mcpState(a) != "connected" {
@@ -113,14 +115,18 @@ func TestMCPStatusPollingStopsWhenInactive(t *testing.T) {
 				t.Fatal("background status read disabled the server controls")
 			}
 			change.apply(a)
-			a.liveTick()
+			if a.liveTick() {
+				touch()
+			}
 			select {
 			case <-canceled:
 			case <-time.After(time.Second):
 				t.Fatal("hidden/inactive MCP page kept its request alive")
 			}
 			for i := 0; i < 50; i++ {
-				a.liveTick()
+				if a.liveTick() {
+					touch()
+				}
 			}
 			if reads.Load() != 1 || a.Live.Error != "" || a.Live.ResourceErrors["mcp"] != "" {
 				t.Fatal("inactive page polled again or surfaced an intentional cancellation")
@@ -159,7 +165,9 @@ func TestMCPStatusIgnoresReadsOlderThanEditsOrWorkspaceChanges(t *testing.T) {
 				a.Settings.Workspace = "/new-project"
 			}
 			a.applyMCPStatus(a.Settings.Workspace, mcpStatusFixture(a.Settings.Workspace, "connected"))
-			a.liveTick()
+			if a.liveTick() {
+				touch()
+			}
 			if mcpState(a) != "connected" || str(object(a.Live.Data["mcp"])["workspace"]) != a.Settings.Workspace {
 				t.Fatal("old read overwrote a newer operation/project snapshot")
 			}

@@ -22,7 +22,7 @@ func BenchmarkWindowResize(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				tt.SetSize(900+i%200, 720)
+				tt.Resize(float32(900+i%200), float32(720))
 			}
 		})
 	}

@@ -53,13 +53,15 @@ func TestKnowledgeVirtualizedEntriesAndTags(t *testing.T) {
 			if len(tt.Texts()) > 500 {
 				t.Fatalf("built offscreen items: %d texts", len(tt.Texts()))
 			}
-			label := "知识条目：知识条目 3406"
-			if view == "" {
-				a.Live.Workbench.KBList.ScrollTo(3406, ui.End)
-			} else {
-				a.Live.Workbench.KBTags.ScrollTo(len(a.Live.Workbench.KBCloud.rows)-1, ui.End)
-				label = "标签：知识标签 6303"
+			label, listLabel := "知识条目：知识条目 3406", "知识条目列表"
+			if view == "tags" {
+				label, listLabel = "标签：知识标签 6303", "知识标签列表"
 			}
+			viewport, ok := tt.Find(listLabel)
+			if !ok {
+				t.Fatalf("missing virtual list %q", listLabel)
+			}
+			tt.Scroll(ui.Point{X: viewport.X + viewport.W/2, Y: viewport.Y + viewport.H/2}, 0, 10000000)
 			tt.Frame()
 			if _, ok := tt.Find(label); !ok {
 				t.Fatalf("last item unreachable: %s", label)
@@ -74,7 +76,9 @@ func TestKnowledgeVirtualizedEntriesAndTags(t *testing.T) {
 func TestKnowledgeSearchDeadlineTicksWithoutInput(t *testing.T) {
 	a := knowledgeFixture(t, "")
 	a.Live.Workbench.KBSearchAt = time.Now().Add(-time.Second)
-	a.liveTick()
+	if a.liveTick() {
+		touch()
+	}
 	if !a.Live.Workbench.KBSearchAt.IsZero() {
 		t.Fatal("debounce waited for another input frame")
 	}
@@ -124,6 +128,7 @@ func TestKnowledgeTagCloudParityAndCache(t *testing.T) {
 		t.Fatal("tag drilldown changed browse filters")
 	}
 	a.Live.Data["kb-tag-entries"] = map[string]any{"entries": []any{map[string]any{"title": "目标文章", "rel_path": "target.md"}}}
+	touch()
 	tt.Frame()
 	click(t, tt, "知识条目：目标文章")
 	if w.KBPath != "target.md" {
@@ -151,13 +156,16 @@ func BenchmarkKnowledgeTagCloudFrame(b *testing.B) {
 func TestKnowledgeTagCloudReflowsWithoutRemeasure(t *testing.T) {
 	a := knowledgeFixture(t, "tags")
 	var width float32 = 600
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.Live.Workbench.KBCloud.layout(c, list(object(a.Live.Data["kb-tags"])["tags"]), width)
+	tt := ui.NewTester(func() {
+		ui.Watch(live(func() float32 { return width }), func(value, _ float32) {
+			a.Live.Workbench.KBCloud.layout(list(object(a.Live.Data["kb-tags"])["tags"]), value)
+		})
 	}, 700, 600)
 	cloud := &a.Live.Workbench.KBCloud
 	first := &cloud.tags[0]
 	wideRows := len(cloud.rows)
 	width = 220
+	touch()
 	tt.Frame()
 	if first != &cloud.tags[0] || len(cloud.rows) <= wideRows {
 		t.Fatal("resize failed to reuse metrics and reflow")

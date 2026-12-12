@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -98,25 +99,38 @@ func (a *preview) chooseSharedAccount(provider, source string) {
 		})
 	}()
 }
-func (a *preview) accountSharingChoices(c *ui.Context, provider string) {
+func (a *preview) accountSharingChoices(provider string) {
 	l := a.Live
 	v, ok := l.Data["account-status/"+provider].(accountSharingStatus)
-	if !ok {
-		if !l.Loading["account-status/"+provider] {
-			a.refreshAccountSharing(provider)
-		}
-		return
-	}
-	if v.Conflict || (v.Selected == "shared" && !v.Shared && v.Desktop) || (v.Selected == "desktop" && !v.Desktop && v.Shared) {
-		if v.Conflict {
-			a.note(c, "检测到桌面和命令行分别登录了账号，请选择本机桌面端使用的账号；两份登录都会保留。")
-		} else {
-			a.note(c, "当前选择的账号已退出，可以选择另一端仍然登录的账号。")
-		}
-		ui.Row(c).Gap(8).Wrap().Children(func() {
-			selectedButton(c, a.action(c, "使用命令行账号"), v.Selected == "shared").Disabled(l.configBusy() || !v.Shared).OnClick(func() { a.chooseSharedAccount(provider, "shared") })
-			selectedButton(c, a.action(c, "使用桌面原账号"), v.Selected == "desktop").Disabled(l.configBusy() || !v.Desktop).OnClick(func() { a.chooseSharedAccount(provider, "desktop") })
+	ui.Show(live(func() bool { return !(!ok) }), func() {
+		ui.Show(live(func() bool {
+			return v.Conflict || (v.Selected == "shared" && !v.Shared && v.Desktop) || (v.Selected == "desktop" && !v.Desktop && v.Shared)
+		}), func() {
+
+			ui.Show(live(func() bool { return v.Conflict }), func() {
+
+				a.note("检测到桌面和命令行分别登录了账号，请选择本机桌面端使用的账号；两份登录都会保留。")
+
+			}, func() {
+
+				a.note("当前选择的账号已退出，可以选择另一端仍然登录的账号。")
+
+			})
+			ui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
+				selectedButton(a.action("使用命令行账号"), v.Selected == "shared").Disabled(live(func() bool { return l.configBusy() || !v.Shared })).OnClick(tap(func() { a.chooseSharedAccount(provider, "shared") }))
+				selectedButton(a.action("使用桌面原账号"), v.Selected == "desktop").Disabled(live(func() bool { return l.configBusy() || !v.Desktop })).OnClick(tap(func() { a.chooseSharedAccount(provider, "desktop") }))
+			})
+
 		})
-	}
-	a.note(c, "账号可由本机桌面端和命令行复用；退出共享账号会同时影响使用该账号的另一端。")
+		a.note("账号可由本机桌面端和命令行复用；退出共享账号会同时影响使用该账号的另一端。")
+	}, func() {
+
+		ui.Show(live(func() bool { return !l.Loading["account-status/"+provider] }), func() {
+
+			a.refreshAccountSharing(provider)
+
+		})
+		return
+
+	})
 }

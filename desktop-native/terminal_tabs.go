@@ -16,7 +16,7 @@ type terminalView interface {
 	done() <-chan struct{}
 	send([]byte)
 	close()
-	render(c *ui.Context) ui.Element
+	render() ui.Element
 }
 
 // terminalTab is one shell on the active host. Tabs outlive session switches;

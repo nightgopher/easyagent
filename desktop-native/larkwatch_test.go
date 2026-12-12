@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -111,7 +112,7 @@ func TestLarkWatchObservationLocalUIAndRemoteIsolation(t *testing.T) {
 	a.Live.Core.watchStderr = newRingBuffer(8192)
 	_, _ = fmt.Fprintln(a.Live.Core.watchStderr, observationLog)
 	_, _ = fmt.Fprintln(a.Live.Core.watchStderr, "SECRET_MESSAGE_TOKEN")
-	tt := ui.NewTester(func(c *ui.Context) { ui.Scroll(c).Grow(1).Children(func() { a.liveFeishuSettings(c) }) }, 900, 1500)
+	tt := ui.NewTester(func() { ui.ScrollView().Style(s.Grow(1)).Children(func() { a.liveFeishuSettings() }) }, 900, 1500)
 	if !tt.HasText("判断观察记录（本机）") || !tt.HasText("2026-11-29T12:34:56+08:00 · 类型 question · 需主人 0.350 · 阈值 0.500 · 低于阈值 true · 置信度 0.900 · 消息数 2") {
 		t.Fatal("local observation record not displayed")
 	}
@@ -120,8 +121,9 @@ func TestLarkWatchObservationLocalUIAndRemoteIsolation(t *testing.T) {
 	}
 	a.Settings.Hosts = append(a.Settings.Hosts[:1], demoHost{ID: "remote", Name: "remote"})
 	a.Settings.Host = 1
+	touch()
 	tt.Frame()
-	if tt.HasText("判断观察记录（本机）") || !tt.HasText("判断观察记录仅可在托管看门狗的本机桌面查看，手机及远程主机不可在此查看。") {
+	if tt.HasText("判断观察记录（本机）") || tt.HasText("2026-11-29T12:34:56+08:00 · 类型 question · 需主人 0.350 · 阈值 0.500 · 低于阈值 true · 置信度 0.900 · 消息数 2") || !tt.HasText("判断观察记录仅可在托管看门狗的本机桌面查看，手机及远程主机不可在此查看。") {
 		t.Fatal("remote host must not show local observations")
 	}
 }

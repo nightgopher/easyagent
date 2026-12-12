@@ -4,7 +4,6 @@ import (
 	"github.com/egoist/mygo"
 	_ "github.com/egoist/mygo/locales/zh-Hans"
 	"github.com/egoist/mygo/plugins/updater"
-	nativeupdater "github.com/egoist/mygo/plugins/updater/native"
 	"github.com/egoist/mygo/ui"
 	"log"
 	"os"
@@ -14,7 +13,7 @@ import (
 func main() {
 	// The update window draws its icon as is, so on macOS it gets the artwork
 	// already in the macOS icon shape instead of the shared square icon.
-	mygo.Use(nativeupdater.New(updater.Options{Icon: updaterIcon()}))
+	mygo.Use(updater.New(updater.Options{Icon: updaterIcon()}))
 	app := mygo.App
 	app.SetLanguages("zh-Hans", "en")
 	app.SetName("EasyAgent")
@@ -37,13 +36,13 @@ func main() {
 		state.Window = win
 		state.UpdaterReady = true
 		state.applyUpdateProxy()
-		offUpdates := updater.OnChange(win.Invalidate)
+		offUpdates := updater.OnChange(tap(win.Invalidate))
 		offQuit := app.OnBeforeQuit(func(e *mygo.QuitEvent) {
 			if reason := state.quitBlockReason(); reason != "" {
 				e.PreventDefault()
 				state.Live.Error = reason
 				win.Show()
-				win.Invalidate()
+				touch()
 			}
 		})
 		state.syncNativeLocale()
@@ -60,9 +59,11 @@ func main() {
 					// Wait for the UI thread: at most one tick can be queued even
 					// while a document is expensive to lay out. Idle ticks do not
 					// invalidate the text/layout tree.
+					// Background work lands here, on the UI thread; touch has the
+					// bindings that read app state run again before the next frame.
 					mygo.RunOnMain(func() {
 						if !win.IsDestroyed() && state.tick() {
-							win.Invalidate()
+							touch()
 						}
 					})
 				}

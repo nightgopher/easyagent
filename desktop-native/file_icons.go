@@ -1,6 +1,7 @@
 package main
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"strings"
 )
@@ -87,23 +88,25 @@ var nativeFileBadges = map[string]string{
 	"makefile":      "🔨",
 }
 
-func fileBadge(c *ui.Context, name string) {
-	base := strings.ToLower(portableBase(name))
-	ext := base
-	if at := strings.LastIndex(base, "."); at >= 0 {
-		ext = base[at+1:]
-	}
-	if symbol := nativeFileBadges[ext]; symbol != "" {
-		ui.Text(c, symbol).FontSize(13).Width(16)
+func fileBadge(name string) {
+	base := derived(func() string { return strings.ToLower(portableBase(name)) })
+	ext := derived(func() string {
+		ext := base.Peek()
+		if at := strings.LastIndex(base.Peek(), "."); at >= 0 {
+			ext = base.Peek()[at+1:]
+		}
+		return ext
+	})
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	if symbol := nativeFileBadges[ext.Peek()]; symbol != "" {
+		ui.Text(symbol).Style(s.FontSize(13), s.Width(16))
 	} else {
-		icon(c, "file")
+		icon("file")
 	}
 }
-func fileButton(c *ui.Context, label string) ui.Element {
-	e := ui.ButtonBase(c).Label(label).Gap(6).Padding(5, 7).Radius(6).TextColor(c.Theme().TextMuted).FontSize(12)
-	if e.Hovered() {
-		e.Background(c.Theme().SurfaceHover).TextColor(c.Theme().Text)
-	}
-	e.Children(func() { fileBadge(c, label); ui.Text(c, label).SingleLine().MinWidth(0) })
+func fileButton(label string) ui.Element {
+	e := ui.ButtonBase().Label(label).Style(s.Gap(6), s.Padding(5, 7), s.Radius(6), s.TextColor(s.Palette.TextMuted), s.FontSize(12)).Style(s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
+
+	e.Children(func() { fileBadge(label); ui.Text(label).Style(s.SingleLine(true), s.MinWidth(0)) })
 	return e
 }

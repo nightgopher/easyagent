@@ -3,81 +3,104 @@ package main
 import (
 	"net/url"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // Business conversations show their own resources; the legacy global profile
 // and agent-lessons browser remain available to the original applications.
-func (a *preview) businessMemoryWorkbench(c *ui.Context) {
-	id := a.current().AgentID
-	ui.Scroll(c).Grow(1).MinHeight(0).Padding(14).Gap(10).Children(func() {
-		a.heading(c, a.businessAgentName(id)+" · 独立记忆")
-		a.action(c, "管理此 Agent 的记忆").AlignSelf(ui.Start).OnClick(func() {
+func (a *preview) businessMemoryWorkbench() {
+	id := derived(func() string { return a.current().AgentID })
+	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Padding(14), s.Gap(10)).Children(func() {
+		a.heading(a.businessAgentName(id.Peek()) + " · 独立记忆")
+		a.action("管理此 Agent 的记忆").Style(s.AlignSelf(s.Start)).OnClick(tap(func() {
 			a.openSettings("memory-knowledge")
 			a.Settings.Business.Tab = "memories"
-			a.selectMemoryAgent(id)
-		})
-		if a.resourceFeedback(c, "business-context-memory", a.refreshWorkbench) {
-			return
-		}
-		items := businessDecode[[]nativeAgentMemory](object(a.Live.Data["business-context-memory"])["memories"])
-		if len(items) == 0 {
-			a.note(c, "尚无记忆。可以明确告诉 Agent 需要记住的事实，或打开管理页手动添加。")
-		} else {
-			for _, m := range items {
-				ui.Column(c.Key(m.ID)).Padding(10, 0).Gap(6).BorderWidth(0, 0, 1, 0).BorderColor(c.Theme().Border).Children(func() {
-					ui.Text(c, m.Key).FontSize(13).FontWeight(600)
-					ui.Text(c, m.Content).FontSize(12).MaxLines(4)
-					if m.Expired {
-						a.note(c, "已过期，不用于后续检索")
-					}
-					if m.Scope == "workspace" {
-						a.note(c, "工作区："+m.Workspace)
-					}
+			a.selectMemoryAgent(id.Get())
+		}))
+		a.renderResourceFeedback("business-context-memory", a.refreshWorkbench)
+		ui.Show(live(func() bool { return !(a.resourceFeedback("business-context-memory", a.refreshWorkbench)) }), func() {
+			items := businessDecode[[]nativeAgentMemory](object(a.Live.Data["business-context-memory"])["memories"])
+			ui.Show(live(func() bool { return len(items) == 0 }), func() {
+
+				a.note("尚无记忆。可以明确告诉 Agent 需要记住的事实，或打开管理页手动添加。")
+
+			}, func() {
+
+				ui.For(indexedItems(live(func() []nativeAgentMemory { return items })), func(entry indexed[nativeAgentMemory]) int { return entry.Index }, func(entry indexed[nativeAgentMemory]) {
+					_, m := entry.Index, entry.Item
+
+					ui.Column().Key(m.ID).Style(s.Padding(10, 0), s.Gap(6), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+						ui.Text(live(func() string { return m.Key })).Style(s.FontSize(13), s.FontWeight(600))
+						ui.Text(live(func() string { return m.Content })).Style(s.FontSize(12), s.MaxLines(4))
+						ui.Show(live(func() bool { return m.Expired }), func() {
+
+							a.note("已过期，不用于后续检索")
+
+						})
+						ui.Show(live(func() bool { return m.Scope == "workspace" }), func() {
+
+							a.note(live(func() string { return "工作区：" + m.Workspace }))
+
+						})
+					})
+
 				})
-			}
-		}
+
+			})
+		}, func() {
+
+			return
+
+		})
 	})
 }
-func (a *preview) businessKnowledgeWorkbench(c *ui.Context) {
+func (a *preview) businessKnowledgeWorkbench() {
 	l, w := a.Live, &a.Live.Workbench
-	id := a.current().AgentID
-	ui.Column(c).Padding(12).Gap(8).Children(func() {
-		a.note(c, "仅检索此 Agent 已绑定的知识来源。")
-		ui.Row(c).Gap(6).Children(func() {
-			ui.TextInput(c, &w.KBQuery).Label("检索 Agent 知识").Placeholder("搜索知识内容…").Grow(1).MinWidth(0).OnSubmit(a.refreshWorkbench)
-			a.action(c, "搜索").OnClick(a.refreshWorkbench)
+	id := derived(func() string { return a.current().AgentID })
+	ui.Column().Style(s.Padding(12), s.Gap(8)).Children(func() {
+		a.note("仅检索此 Agent 已绑定的知识来源。")
+		ui.Row().Style(s.Gap(6)).Children(func() {
+			textInput(&w.KBQuery).Placeholder("搜索知识内容…").OnSubmit(tap(a.refreshWorkbench)).Label("检索 Agent 知识").Style(s.Grow(1), s.MinWidth(0))
+			a.action("搜索").OnClick(tap(a.refreshWorkbench))
 		})
-		a.action(c, "管理知识来源与绑定").AlignSelf(ui.Start).OnClick(func() { a.openSettings("agents") })
+		a.action("管理知识来源与绑定").Style(s.AlignSelf(s.Start)).OnClick(tap(func() { a.openSettings("agents") }))
 	})
-	if a.resourceFeedback(c, "business-context-knowledge", a.refreshWorkbench) {
-		return
-	}
-	ui.Scroll(c).Grow(1).MinHeight(0).Padding(14).Gap(12).Children(func() {
-		entries := list(object(l.Data["business-context-knowledge"])["entries"])
-		if len(entries) == 0 {
-			a.note(c, "没有匹配知识。请检查角色绑定或更换关键词。")
-		}
-		for _, raw := range entries {
-			h := object(raw)
-			source, path := str(h["source_id"]), str(h["path"])
-			ui.Column(c.Key(source+path)).Padding(10, 0).Gap(5).BorderWidth(0, 0, 1, 0).BorderColor(c.Theme().Border).Children(func() {
-				ui.Text(c, str(h["title"])).FontSize(13).FontWeight(600)
-				ui.Text(c, str(h["snippet"])).FontSize(12).MaxLines(4)
-				a.note(c, str(h["source_name"])+" · "+path)
-				a.action(c, "阅读原文").AlignSelf(ui.Start).OnClick(func() {
-					a.operation("business-read", "GET", "/agents/"+url.PathEscape(id)+"/knowledge/"+url.PathEscape(source)+"/document"+query(map[string]string{"path": path}), nil, func(v any) {
-						if a.current().AgentID == id {
-							l.Data["business-context-document"] = v
-						}
-					})
-				})
+	a.renderResourceFeedback("business-context-knowledge", a.refreshWorkbench)
+	ui.Show(live(func() bool { return !(a.resourceFeedback("business-context-knowledge", a.refreshWorkbench)) }), func() {
+		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Padding(14), s.Gap(12)).Children(func() {
+			entries := derived(func() []any { return list(object(l.Data["business-context-knowledge"])["entries"]) })
+			ui.Show(live(func() bool { return len(entries.Get()) == 0 }), func() {
+				a.note("没有匹配知识。请检查角色绑定或更换关键词。")
 			})
-		}
-		if value := l.Data["business-context-document"]; value != nil {
-			ui.Divider(c)
-			a.action(c, "关闭原文").AlignSelf(ui.Start).OnClick(func() { delete(l.Data, "business-context-document") })
-			renderMarkdown(c, str(object(value)["content"]))
-		}
+			ui.For(indexedItems(entries.Get), func(entry indexed[any]) int { return entry.Index }, func(entry indexed[any]) {
+				_, raw := entry.Index, entry.Item
+
+				h := derived(func() map[string]any { return object(raw) })
+				source, path := str(h.Peek()["source_id"]), str(h.Peek()["path"])
+				ui.Column().Key(source+path).Style(s.Padding(10, 0), s.Gap(5), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+					ui.Text(live(func() string { return str(h.Peek()["title"]) })).Style(s.FontSize(13), s.FontWeight(600))
+					ui.Text(live(func() string { return str(h.Peek()["snippet"]) })).Style(s.FontSize(12), s.MaxLines(4))
+					a.note(str(h.Peek()["source_name"]) + " · " + path)
+					a.action("阅读原文").Style(s.AlignSelf(s.Start)).OnClick(tap(func() {
+						a.operation("business-read", "GET", "/agents/"+url.PathEscape(id.Get())+"/knowledge/"+url.PathEscape(source)+"/document"+query(map[string]string{"path": path}), nil, func(v any) {
+							if a.current().AgentID == id.Get() {
+								l.Data["business-context-document"] = v
+							}
+						})
+					}))
+				})
+
+			})
+			ui.Show(live(func() bool { return l.Data["business-context-document"] != nil }), func() {
+				ui.Divider()
+				a.action("关闭原文").Style(s.AlignSelf(s.Start)).OnClick(tap(func() { delete(l.Data, "business-context-document") }))
+				renderMarkdown(live(func() string { return str(object(l.Data["business-context-document"])["content"]) }))
+			})
+		})
+	}, func() {
+
+		return
+
 	})
 }

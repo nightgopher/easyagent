@@ -414,7 +414,9 @@ func TestHostWebSocketUnauthorizedStopsAndOffersRepair(t *testing.T) {
 	a.connectLive()
 	waitNative(t, a, func() bool { return strings.Contains(a.Live.Error, "401") })
 	for end := time.Now().Add(1200 * time.Millisecond); time.Now().Before(end); {
-		a.liveTick()
+		if a.liveTick() {
+			touch()
+		}
 		time.Sleep(5 * time.Millisecond)
 	}
 	if attempts.Load() != 1 {

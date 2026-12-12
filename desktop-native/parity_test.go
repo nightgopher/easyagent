@@ -18,7 +18,7 @@ func filePreviewFixture(t *testing.T) *preview {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/workspace/read-file":
-			json.NewEncoder(w).Encode(map[string]any{"content": "# Saved document\n\nOriginal text\n"})
+			json.NewEncoder(w).Encode(map[string]any{"content": "# Saved document\n\nOriginal text\n" + strings.Repeat("\nA longer paragraph for scrolling.\n", 80)})
 		case "/workspace/list-dir":
 			fmt.Fprint(w, `[{"name":"docs","path":"/demo/easyagent/docs","isDir":true},{"name":"README.md","path":"/demo/easyagent/README.md","isDir":false}]`)
 		default:
@@ -51,7 +51,11 @@ func TestNativeFilesEditCancelCloseAndRestore(t *testing.T) {
 	if f.Editing || f.Code.Buffer.String() != f.Original || f.Code.Buffer.Modified() {
 		t.Fatal("cancel did not restore original")
 	}
-	f.Scroll.Y = 123
+	f.Scroll.ScrollTo(123)
+	tt.Frame()
+	if f.Scroll.Y() == 0 {
+		t.Fatal("file preview did not scroll")
+	}
 	data := a.fileStateSnapshot()
 	version := a.Live.Store.reserve("workspace-files.json")
 	if err := a.Live.Store.save("workspace-files.json", version, data); err != nil {
@@ -125,12 +129,20 @@ func TestNativeStreamingMarkdown(t *testing.T) {
 	var doc markdownDocument
 	source := ""
 	stream := true
-	tt := ui.NewTester(func(c *ui.Context) { doc.render(c, source, stream) }, 760, 650)
+	tt := ui.NewTester(func() {
+		ui.Show(live(func() bool { return stream }), func() {
+			doc.render(live(func() string { return source }), true)
+		}, func() {
+			doc.render(live(func() string { return source }), false)
+		})
+	}, 760, 650)
 	for _, part := range []string{"## 回", "复\n\n**强调", "内容**\n\n```go\nfunc ready() bool { return true }", "\n```\n\n- [x] 已验证\n\n| 模型 | 状态 |\n|---|---|\n| native | ok |"} {
 		source += part
+		touch()
 		tt.Frame()
 	}
 	stream = false
+	touch()
 	tt.Frame()
 	if !tt.HasText("强调内容") || !tt.HasText("已验证") || !tt.HasText("native") {
 		t.Fatal("streaming Markdown not completed")
@@ -153,7 +165,7 @@ func TestNativeNewParityPanelLayouts(t *testing.T) {
 			a.Live.Data["context"] = map[string]any{"system": "System prompt", "messages": []any{map[string]any{"role": "user", "message": map[string]any{"content": "hello"}}}, "tools": []any{map[string]any{"name": "read_file"}}}
 			a.Live.Data["profile"] = map[string]any{"total_facts": float64(1), "summary": "**偏好**：中文", "categories": []any{map[string]any{"name": "preferences", "label": "偏好", "facts": []any{map[string]any{"key": "language", "value": "中文", "source": "user", "updated": "2026-10-15"}}}}}
 			a.current().Plan = []nativePlanEntry{{Content: "验证布局", Status: "in_progress"}}
-			tt := ui.NewTester(a.View, width, 820)
+			tt := ui.NewTester(a.View, float32(width), 820)
 			saveSnapshot(t, tt, filepath.Join(dir, fmt.Sprintf("parity-%s-%d.png", tab, width)))
 		}
 	}
@@ -236,6 +248,7 @@ func TestSettingsShortcutCaptureAndFooterSync(t *testing.T) {
 	if a.shortcutLabel("新会话") != "⌘ 1" {
 		t.Fatalf("expected new session shortcut to be ⌘ 1, got %q", a.shortcutLabel("新会话"))
 	}
+	touch()
 	tt.Frame()
 	if !tt.HasText("⌘ 1 新会话") {
 		t.Fatal("footer should reflect updated shortcut ⌘ 1 新会话")
@@ -252,6 +265,7 @@ func TestSettingsShortcutCaptureAndFooterSync(t *testing.T) {
 	if a.shortcutLabel("新会话") != "⌘ N" {
 		t.Fatalf("expected new session shortcut to reset to ⌘ N, got %q", a.shortcutLabel("新会话"))
 	}
+	touch()
 	tt.Frame()
 	if !tt.HasText("⌘ N 新会话") {
 		t.Fatal("footer should reflect reset shortcut ⌘ N 新会话")

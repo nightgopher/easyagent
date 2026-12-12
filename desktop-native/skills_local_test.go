@@ -62,7 +62,7 @@ func TestMySkillsListsEverySkillAndOnlyOffersUninstallForMarketInstalls(t *testi
 	for _, width := range []int{1240, 640} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			a := fixtureLocalSkillsPreview(t)
-			tt := ui.NewTester(a.View, width, 1400)
+			tt := ui.NewTester(a.View, float32(width), 1400)
 			if !hasExactText(tt, "市场安装") {
 				t.Fatal("the market-installed skill must carry the 市场安装 badge")
 			}
@@ -79,7 +79,7 @@ func TestMySkillsListsEverySkillAndOnlyOffersUninstallForMarketInstalls(t *testi
 			}
 			if dir := os.Getenv("EASYAGENT_PREVIEW_SNAPSHOTS"); dir != "" {
 				saveSnapshot(t, tt, filepath.Join(dir, fmt.Sprintf("my-skills-%d.png", width)))
-				preview := ui.NewTester(a.View, width, 960)
+				preview := ui.NewTester(a.View, float32(width), 960)
 				saveSnapshot(t, preview, filepath.Join(dir, fmt.Sprintf("my-skills-preview-%d.png", width)))
 			}
 			for _, rowName := range []string{"技能：from-market", "技能：hand-written", "技能：other-tool"} {
@@ -112,11 +112,13 @@ func TestMySkillsGroupsCopiesAndKeepsTheirDetails(t *testing.T) {
 		t.Fatal("a shadowed copy must not offer a misleading toggle")
 	}
 	a.Settings.LocalSkillQuery = "旧版本"
+	touch()
 	tt.Frame()
 	if !tt.HasText("hand-written") || tt.HasText("from-market") {
 		t.Fatal("search must include descriptions from grouped copies")
 	}
 	a.Settings.LocalSkillQuery = "Claude Code"
+	touch()
 	tt.Frame()
 	if !tt.HasText("other-tool") || tt.HasText("from-market") {
 		t.Fatal("search must match the source")
@@ -134,7 +136,7 @@ func TestMySkillsCompactRows(t *testing.T) {
 				object(skills[0])["description"] = "Create and edit DingTalk AI Cards.\nUse for images, structural protocol errors, and named component contracts."
 				object(skills[1])["enabled"] = false
 				object(skills[4])["name"] = "a-very-long-skill-name-that-must-not-push-controls-outside-the-window"
-				tt := ui.NewTester(a.View, width, 820)
+				tt := ui.NewTester(a.View, float32(width), 820)
 				for _, i := range []int{0, 1, 3, 4} {
 					skill := object(skills[i])
 					row, ok := tt.Find("技能：" + str(skill["name"]))
@@ -169,6 +171,7 @@ func TestMySkillsNeverOffersUninstallForSkillsTheMarketDidNotInstall(t *testing.
 		t.Fatalf("hand-written and other tools' skills must not be removable here: %v", tt.Texts())
 	}
 	object(skills[0])["managed"] = true
+	touch()
 	tt.Frame()
 	click(t, tt, "技能详情："+str(object(skills[0])["path"]))
 	if !tt.HasText("卸载") || !hasExactText(tt, "市场安装") {
@@ -197,9 +200,23 @@ func TestMySkillsSearchFiltersByNameAndDescription(t *testing.T) {
 		t.Fatalf("search by description did not filter: %v", tt.Texts())
 	}
 	a.Settings.LocalSkillQuery = "没有这个技能"
+	touch()
 	tt.Frame()
 	if !tt.HasText("没有匹配的技能。") {
 		t.Fatal("an empty search result must be explained")
+	}
+}
+
+func TestMySkillsRefreshReplacesRowsAndCounts(t *testing.T) {
+	a := fixtureLocalSkillsPreview(t)
+	tt := ui.NewTester(a.View, 1240, 1000)
+	replacement := localSkill("fresh", "刷新后的技能", "/home/q/.agents/skills", "agents", false)
+	replacement["enabled"] = false
+	a.Live.Data[localSkillsKey] = map[string]any{"skills": []any{replacement}}
+	touch()
+	tt.Frame()
+	if !tt.HasText("fresh") || !tt.HasText("刷新后的技能") || !tt.HasText("1 个技能 · 0 个已开启") || tt.HasText("from-market") {
+		t.Fatalf("the refreshed host list is stale: %v", tt.Texts())
 	}
 }
 
@@ -295,6 +312,7 @@ func TestMySkillsOpenFolderShowsTheSkillsFolderLocally(t *testing.T) {
 
 	a.Live.Config.Hosts = []hostConfig{{ID: "mini", Name: "迷你主机", URL: "http://192.0.2.10:8080"}}
 	a.Live.Config.ActiveHost = "mini"
+	touch()
 	tt.Frame()
 	if tt.HasText("打开文件夹") {
 		t.Fatal("a remote host's folders are not on this machine, so the action must not be offered")
@@ -331,6 +349,7 @@ func TestMySkillsSaysWhenMarketRecordsCouldNotBeRead(t *testing.T) {
 		t.Fatal("no warning expected when the records were read")
 	}
 	object(a.Live.Data[localSkillsKey])["installed_error"] = "permission denied"
+	touch()
 	tt.Frame()
 	if !tt.HasText("无法读取市场安装记录，下面的技能无法区分是否由市场安装，也暂时不能在这里卸载：permission denied") {
 		t.Fatalf("a failed read of the install records must be visible: %v", tt.Texts())

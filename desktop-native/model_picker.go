@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -118,25 +119,22 @@ func (a *preview) modelChoices(query string) []nativeModelChoice {
 	}
 	return out
 }
-func (a *preview) liveModelPicker(c *ui.Context, anchor ui.Element) {
+func (a *preview) liveModelPicker(anchor ui.Element) {
 	l, s := a.Live, a.current()
-	popup := a.menuPanel(c, anchor, &a.ModelMenu, func() {
-		ui.Row(c).AlignItems(ui.Center).Children(func() {
-			menuCaption(c, "选择模型 · ↑↓ 切换 · Enter 确认")
-			ui.Spacer(c)
-			// Refreshing is a small hint beside the caption, not a list row.
-			if l.Loading["model-list"] {
-				ui.Text(c, "刷新中…").Label("正在刷新模型目录").FontSize(10).TextColor(c.Theme().TextMuted).Padding(0, 8)
-			}
+	a.menuPanel(anchor, &a.ModelMenu, func(panel ui.Element) {
+		panel.Style(style.Width(328))
+		ui.Row().Style(style.Align(style.Center)).Children(func() {
+			menuCaption("选择模型 · ↑↓ 切换 · Enter 确认")
+			ui.Spacer()
+			ui.Show(live(func() bool { return l.Loading["model-list"] }), func() {
+				ui.Text("刷新中…").Label("正在刷新模型目录").Style(style.FontSize(10), style.TextColor(style.Palette.TextMuted), style.Padding(0, 8))
+			})
 		})
-		input := ui.TextInput(c, &a.ModelSearch).Label("搜索模型").Placeholder("搜索模型…").AutoFocus().Padding(7).Background(c.Theme().Surface).Border(1, c.Theme().Border)
-		if input.Changed() {
-			l.ModelIndex = 0
-			l.ModelJump = true
-		}
-		composing := input.Composing()
-		input.OnTextKey(func(k ui.TextKey) bool {
-			if composing || a.current() != s {
+		input := textInput(&a.ModelSearch).Placeholder("搜索模型…")
+		input.Label("搜索模型").AutoFocus().Style(style.Padding(7), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border))
+		input.OnChange(tap(func() { l.ModelIndex = 0; l.ModelJump = true }))
+		input.OnTextKey(tapB1(func(k ui.TextKey) bool {
+			if input.Composing() || a.current() != s {
 				return false
 			}
 			a.ModelSearch = k.Text()
@@ -157,66 +155,57 @@ func (a *preview) liveModelPicker(c *ui.Context, anchor ui.Element) {
 				}
 			}
 			return false
+		}))
+		ui.Show(live(func() bool { return l.ResourceErrors["model-list"] != "" }), func() {
+			a.note(live(func() string { return l.ResourceErrors["model-list"] }))
+			a.action("重试模型目录").OnClick(tap(a.refreshModels))
 		})
-		if err := l.ResourceErrors["model-list"]; err != "" {
-			a.note(c, err)
-			a.action(c, "重试模型目录").OnClick(a.refreshModels)
-		}
-		choices := a.modelChoices(a.ModelSearch)
-		if len(choices) == 0 && !l.Loading["model-list"] {
-			a.note(c, "没有匹配的模型")
-		}
-		if l.ModelJump {
-			l.ModelList.ScrollIntoView(l.ModelIndex)
-			l.ModelJump = false
-		}
-		ui.List(c, &l.ModelList, len(choices)).Label("模型列表").MaxHeight(260).Shrink(0).
-			ItemKey(func(i int) any { return choices[i].ID }).Rows(func(row ui.ListRow) {
-			c, i := row.Context, row.Index
-			choice := choices[i]
-			button := ui.ButtonBase(c.Key(choice.ID)).TextColor(c.Theme().Text).FillWidth().MinWidth(0).Padding(8, 10).Gap(8).Radius(5).Selected(s.Model == choice.ID).Label("选择模型：" + choice.ID).Disabled(l.Loading["model/"+s.RemoteID]).OnClick(func() { a.switchLiveModel(choice.ID) })
-			if s.Model == choice.ID {
-				button.Background(c.Theme().Accent.Alpha(.12)).TextColor(c.Theme().Accent)
-			}
-			if i == l.ModelIndex {
-				button.Background(c.Theme().Text.Alpha(.08))
-			}
-			button.Children(func() {
-				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-					ui.Text(c, choice.Name).FontSize(12).SingleLine().MinWidth(0)
+		choices := derived(func() []nativeModelChoice { return a.modelChoices(a.ModelSearch) })
+		ui.Show(live(func() bool { return len(choices.Get()) == 0 && !l.Loading["model-list"] }), func() { a.note("没有匹配的模型") })
+		list := ui.List(choices, func(choice nativeModelChoice) string { return choice.ID }, func(choice nativeModelChoice, row ui.ListRow) {
+			selected := live(func() bool { return s.Model == choice.ID })
+			ui.ButtonBase().Key(choice.ID).Style(
+				style.TextColor(style.Palette.Text), style.Width(style.Fill), style.MinWidth(0), style.Padding(8, 10), style.Gap(8), style.Radius(5),
+				style.When(selected, style.Background(style.Palette.Accent.Alpha(.12)), style.TextColor(style.Palette.Accent)),
+				style.When(live(func() bool { return row.Index() == l.ModelIndex }), style.Background(style.Palette.Text.Alpha(.08))),
+			).Checked(selected).Label("选择模型：" + choice.ID).Disabled(live(func() bool { return l.Loading["model/"+s.RemoteID] })).OnClick(tap(func() { a.switchLiveModel(choice.ID) })).Children(func() {
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+					ui.Text(choice.Name).Style(style.FontSize(12), style.SingleLine(true), style.MinWidth(0))
 					if detail := choice.detail(); detail != "" {
-						ui.Text(c, detail).FontSize(10).TextColor(c.Theme().TextMuted).SingleLine().MinWidth(0)
+						ui.Text(detail).Style(style.FontSize(10), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.MinWidth(0))
 					}
 				})
-				if s.Model == choice.ID {
-					icon(c, "check")
-				}
+				ui.Show(selected, func() { icon("check") })
 			})
+		}).Label("模型列表").Style(style.MaxHeight(260), style.NoShrink(true))
+		type jumpState struct {
+			jump         bool
+			index, count int
+		}
+		ui.Watch(live(func() jumpState { return jumpState{l.ModelJump, l.ModelIndex, len(choices.Get())} }), func(state, _ jumpState) {
+			if state.count == 0 {
+				return
+			}
+			index := max(0, min(state.index, state.count-1))
+			if state.jump || index != state.index {
+				list.ScrollTo(index, 0)
+				l.ModelIndex = index
+				l.ModelJump = false
+				touch()
+			}
 		})
-		// 思考强度：会话级分段选择，点击即时生效；默认沿用全局配置。
-		ui.Row(c).Gap(4).Margin(6, 0, 0, 0).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "思考强度").FontSize(10).TextColor(c.Theme().TextMuted)
-			ui.Spacer(c)
+		ui.Row().Style(style.Gap(4), style.Margin(6, 0, 0, 0), style.Align(style.Center)).Children(func() {
+			ui.Text("思考强度").Style(style.FontSize(10), style.TextColor(style.Palette.TextMuted))
+			ui.Spacer()
 			for _, tl := range thinkingLevels {
-				level, busy := tl.Level, l.Loading["thinking/"+s.RemoteID]
-				button := ui.ButtonBase(c.Key("thinking-" + tl.Label)).Label("思考强度：" + tl.Label).Padding(5, 8).Radius(5).FontSize(11).TextColor(c.Theme().TextMuted).Disabled(busy).OnClick(func() { a.setSessionThinking(level) })
-				if s.ThinkingLevel == level {
-					button.Background(c.Theme().Accent.Alpha(.12)).TextColor(c.Theme().Accent)
-				}
-				button.Children(func() {
-					ui.Text(c, tl.Label).SingleLine()
+				level := tl.Level
+				ui.ButtonBase().Key("thinking-"+tl.Label).Label("思考强度："+tl.Label).Style(style.Padding(5, 8), style.Radius(5), style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.When(live(func() bool { return s.ThinkingLevel == level }), style.Background(style.Palette.Accent.Alpha(.12)), style.TextColor(style.Palette.Accent))).Disabled(live(func() bool { return l.Loading["thinking/"+s.RemoteID] })).OnClick(tap(func() { a.setSessionThinking(level) })).Children(func() {
+					ui.Text(tl.Label).Style(style.SingleLine(true))
 				})
 			}
 		})
-		if str(object(l.Data["models"])["source"]) == "configured" {
-			a.note(c, "仅显示已配置模型，连接尚未验证")
-		}
-		if notice := str(object(l.Data["models"])["notice"]); notice != "" {
-			a.note(c, notice)
-		}
-		a.action(c, "模型连接设置").AlignSelf(ui.Start).OnClick(func() { a.ModelMenu = false; a.openSettings("models") })
-	})
-	if popup.Valid() {
-		popup.AttachTo(anchor, ui.AnchorTopLeft, ui.AnchorBottomLeft).Width(328).Margin(0, 0, 8, 0)
-	}
+		ui.Show(live(func() bool { return str(object(l.Data["models"])["source"]) == "configured" }), func() { a.note("仅显示已配置模型，连接尚未验证") })
+		a.note(live(func() string { return str(object(l.Data["models"])["notice"]) }))
+		a.action("模型连接设置").Style(style.AlignSelf(style.Start)).OnClick(tap(func() { a.ModelMenu = false; a.openSettings("models") }))
+	}, ui.Placement{Side: ui.SideTop, Align: style.Start, Offset: 8})
 }

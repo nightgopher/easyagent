@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -44,58 +45,84 @@ func (a *preview) runningBackgroundTasks(s *session) int {
 
 // backgroundWorkbench lists the session's background tasks with their status,
 // lets the user read recent output and stop a running task (#244).
-func (a *preview) backgroundWorkbench(c *ui.Context) {
+func (a *preview) backgroundWorkbench() {
+	c := ui.Current()
 	l := a.Live
 	w := &l.Workbench
 	s := a.current()
-	tasks := a.backgroundTasks(s)
-	running := a.runningBackgroundTasks(s)
-	if running > 0 && !l.Loading[backgroundKey(s)] && time.Since(w.BackgroundFetched) >= backgroundRefresh {
-		a.loadBackgroundTasks(s)
-	}
-	if running > 0 {
-		c.After(backgroundRefresh)
-	}
-	ui.Scroll(c).Grow(1).MinHeight(0).Padding(12).Children(func() {
-		ui.Column(c).Gap(10).Children(func() {
-			if err := l.ResourceErrors[backgroundKey(s)]; err != "" {
-				a.note(c, err)
-			}
-			if len(tasks) == 0 {
-				a.note(c, "本会话没有后台任务。bash 以 run_in_background 启动的命令会出现在这里。")
-				return
-			}
-			for _, task := range tasks {
-				id := str(task["id"])
-				ui.Column(c.Key(id)).Gap(6).Padding(10).Radius(6).Border(1, c.Theme().Border).Children(func() {
-					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-						dot := c.Theme().TextMuted
+	tasks := derived(func() []map[string]any { return a.backgroundTasks(s) })
+	running := derived(func() int { return a.runningBackgroundTasks(s) })
+	ui.Watch(live(func() bool {
+		return running.Get() > 0 && s.RemoteID != "" && l.Client != nil && !l.Loading[backgroundKey(s)] && time.Since(w.BackgroundFetched) >= backgroundRefresh
+	}), func(refresh, _ bool) {
+		if refresh {
+			a.loadBackgroundTasks(s)
+			touch()
+		}
+	})
+	ui.Show(live(func() bool { return running.Get() > 0 }), func() {
+		var cancel func()
+		active := true
+		var schedule func()
+		schedule = func() {
+			cancel = c.After(backgroundRefresh, func() {
+				if !active {
+					return
+				}
+				touch()
+				if active {
+					schedule()
+				}
+			})
+		}
+		schedule()
+		ui.OnCleanup(func() { active = false; cancel() })
+	})
+	ui.ScrollView().Style(style.Grow(1), style.MinHeight(0), style.Padding(12)).Children(func() {
+		ui.Column().Style(style.Gap(10)).Children(func() {
+			a.note(live(func() string { return l.ResourceErrors[backgroundKey(s)] }))
+			ui.Show(live(func() bool { return len(tasks.Get()) == 0 }), func() {
+				a.note("本会话没有后台任务。bash 以 run_in_background 启动的命令会出现在这里。")
+			})
+			ui.For(indexedItems(tasks.Get), func(entry indexed[map[string]any]) int { return entry.Index }, func(entry indexed[map[string]any]) {
+				_, task := entry.Index, entry.Item
+
+				id := derived(func() string { return str(task["id"]) })
+				ui.Column().Key(id.Peek()).Style(style.Gap(6), style.Padding(10), style.Radius(6), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Children(func() {
+					ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+						dot := style.Palette.TextMuted
 						if task["running"] == true {
-							dot = c.Theme().Accent
+							dot = style.Palette.Accent
 						}
-						ui.Text(c, "●").FontSize(9).TextColor(dot)
-						ui.Text(c, id).Font("monospace").FontSize(12).FontWeight(500)
-						ui.Text(c, str(task["status"])+backgroundElapsed(task)).FontSize(11).TextColor(c.Theme().TextMuted).Grow(1).MinWidth(0).SingleLine()
-						a.action(c, "输出").Label("查看输出：" + id).OnClick(func() {
-							w.BackgroundTask = id
+						ui.Text("●").Style(style.FontSize(9), style.TextColor(dot))
+						ui.Text(id.Get).Style(style.Font("monospace"), style.FontSize(12), style.FontWeight(500))
+						ui.Text(str(task["status"])+backgroundElapsed(task)).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+						a.action("输出").Label("查看输出：" + id.Peek()).OnClick(tap(func() {
+							w.BackgroundTask = id.Get()
 							a.loadBackgroundTasks(s)
-						})
+						}))
 						if task["running"] == true {
-							a.action(c, "停止").Label("停止后台任务：" + id).Disabled(l.Loading["background-stop/"+id]).OnClick(func() {
-								a.operation("background-stop/"+id, "POST", sessionPath(s.RemoteID)+"/background-tasks/"+id+"/stop", map[string]any{}, func(any) { a.loadBackgroundTasks(s) })
-							})
+							a.action("停止").Label("停止后台任务：" + id.Peek()).Disabled(live(func() bool { return l.Loading["background-stop/"+id.Get()] })).OnClick(tap(func() {
+								a.operation("background-stop/"+id.Get(), "POST", sessionPath(s.RemoteID)+"/background-tasks/"+id.Get()+"/stop", map[string]any{}, func(any) { a.loadBackgroundTasks(s) })
+							}))
 						}
 					})
-					ui.Text(c, str(task["command"])).Font("monospace").FontSize(11).TextColor(c.Theme().TextMuted).MaxLines(2).Selectable()
-					if w.BackgroundTask == id {
-						output := str(object(l.Data[backgroundKey(s)+"/output"])["output"])
-						if output == "" {
-							output = "（暂无输出）"
-						}
-						nativePre(c, ansiSequence.ReplaceAllString(output, ""))
-					}
+					ui.Text(str(task["command"])).Style(style.Font("monospace"), style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.MaxLines(2)).Selectable()
+					ui.Show(live(func() bool { return w.BackgroundTask == id.Get() }), func() {
+
+						output := derived(func() string {
+							output := str(object(l.Data[backgroundKey(s)+"/output"])["output"])
+							if output == "" {
+								output = "（暂无输出）"
+							}
+							return output
+						})
+						nativePre(live(func() string { return ansiSequence.ReplaceAllString(output.Get(), "") }))
+
+					})
 				})
-			}
+
+			})
 		})
 	})
 }

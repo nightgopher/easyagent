@@ -1,47 +1,59 @@
 package main
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"strings"
 )
 
 // The phone uses one full-width destination at a time, instead of desktop panes.
-func (a *preview) phoneChrome(c *ui.Context) {
-	ui.Row(c).Height(52).Padding(0, 12).Gap(8).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(c.Theme().Border).Children(func() {
-		if a.Settings.Open {
-			iconButton(c, "arrow-left", "返回对话").OnClick(a.closeSettings)
-			ui.Text(c, "设置").FontSize(17).FontWeight(600)
-		} else {
-			iconButton(c, "panel", "会话列表").OnClick(func() { a.Sidebar = !a.Sidebar; a.Workbench = false })
+func (a *preview) phoneChrome() {
+	ui.Row().Style(style.Height(52), style.Padding(0, 12), style.Gap(8), style.Align(style.Center), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+		ui.Show(live(func() bool { return a.Settings.Open }), func() {
+
+			iconButton("arrow-left", "返回对话").OnClick(tap(a.closeSettings))
+			ui.Text("设置").Style(style.FontSize(17), style.FontWeight(600))
+
+		}, func() {
+
+			iconButton("panel", "会话列表").OnClick(tap(func() { a.Sidebar = !a.Sidebar; a.Workbench = false }))
 			label := "EasyAgent"
 			if a.Sidebar {
 				label = "对话"
 			}
-			ui.Text(c, label).FontSize(17).FontWeight(600)
-		}
-		ui.Spacer(c)
-		if a.Live != nil {
-			a.phoneStewardButton(c)
-		}
-		if !a.Settings.Open {
-			ui.Text(c, a.connectionLabel()).FontSize(11).TextColor(c.Theme().TextMuted)
-			if !a.Sidebar {
-				a.autoSpeechButton(c)
-			}
-			iconButton(c, "settings", "设置").OnClick(func() {
+			ui.Text(label).Style(style.FontSize(17), style.FontWeight(600))
+
+		})
+		ui.Spacer()
+		ui.Show(live(func() bool { return a.Live != nil }), func() {
+
+			a.phoneStewardButton()
+
+		})
+		ui.Show(live(func() bool { return !a.Settings.Open }), func() {
+
+			ui.Text(live(func() string { return a.connectionLabel() })).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+			ui.Show(live(func() bool { return !a.Sidebar }), func() {
+
+				a.autoSpeechButton()
+
+			})
+			iconButton("settings", "设置").OnClick(tap(func() {
 				a.openSettings("connections")
 				if a.Settings.Open {
 					a.MobileSettingsMenu = true
 				}
-			})
-		}
+			}))
+
+		})
 	})
 }
 
 // phoneStewardButton is present on each phone destination; it stays usable
 // offline so that a tap can explain why the conversation cannot open.
-func (a *preview) phoneStewardButton(c *ui.Context) {
-	iconButton(c, "user", "打开管家").Radius(22).Background(c.Theme().Accent.Alpha(.14)).TextColor(c.Theme().Accent).Disabled(a.Live.Loading["steward"]).OnClick(a.openPhoneSteward)
+func (a *preview) phoneStewardButton() {
+	// TODO(mygo 1.0): .Background(style.Palette.Accent.Alpha(.14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	iconButton("user", "打开管家").Style(style.Radius(22), style.Background(style.Palette.Accent.Alpha(.14)), style.TextColor(style.Palette.Accent)).Disabled(live(func() bool { return a.Live.Loading["steward"] })).OnClick(tap(a.openPhoneSteward))
 }
 
 func (a *preview) openPhoneSteward() {
@@ -92,143 +104,164 @@ func phoneSettingsPages() []settingsPage {
 	return pages
 }
 
-func (a *preview) phoneSettingsMenu(c *ui.Context) {
+func (a *preview) phoneSettingsMenu() {
 	s := &a.Settings
-	ui.Scroll(c).Grow(1).MinHeight(0).Padding(16).Children(func() {
-		ui.Column(c).FillWidth().MaxWidth(560).MinWidth(0).Margin(0, ui.Auto).Gap(8).Children(func() {
-			ui.Text(c, "手机设置").FontSize(22).FontWeight(600)
-			a.note(c, "连接电脑，调整手机外观，查看运行情况。")
-			for _, page := range phoneSettingsPages() {
-				p := page
-				ui.ButtonBase(c.Key(p.ID)).Label(a.tr(p.Label)).FillWidth().MinHeight(52).Padding(10, 12).Gap(10).Justify(ui.Start).Radius(8).Selected(p.ID == s.Tab).OnClick(func() { a.openSettings(p.ID) }).Children(func() {
-					icon(c, p.Icon)
-					a.text(c, p.Label)
-					ui.Spacer(c)
-					icon(c, "chevron-right")
+	ui.ScrollView().Style(style.Grow(1), style.MinHeight(0), style.Padding(16)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.MaxWidth(560), style.MinWidth(0), style.Margin(0, style.AutoMargin), style.Gap(8)).Children(func() {
+			ui.Text("手机设置").Style(style.FontSize(22), style.FontWeight(600))
+			a.note("连接电脑，调整手机外观，查看运行情况。")
+			ui.For(indexedItems(live(func() []settingsPage { return phoneSettingsPages() })), func(entry indexed[settingsPage]) int { return entry.Index }, func(entry indexed[settingsPage]) {
+				_, page := entry.Index, entry.Item
+
+				p := derived(func() settingsPage { return page })
+				ui.ButtonBase().Key(p.Peek().ID).Label(live(func() string { return a.tr(p.Get().Label) })).Style(style.Width(style.Fill), style.MinHeight(52), style.Padding(10, 12), style.Gap(10), style.Justify(style.Start), style.Radius(8)).Selected(live(func() bool { return p.Get().ID == s.Tab })).OnClick(tap(func() { a.openSettings(p.Get().ID) })).Children(func() {
+					icon(p.Peek().Icon)
+					a.text(live(func() string { return p.Get().Label }))
+					ui.Spacer()
+					icon("chevron-right")
 				})
-			}
+
+			})
 		})
 	})
 }
 
-// phoneSessions is the phone's home screen; opening a conversation replaces it.
-func (a *preview) phoneSessions(c *ui.Context) {
-	width, height := c.Size()
-	if width > height {
-		a.phoneLandscapeSessions(c)
-		return
-	}
+func (a *preview) phoneSearchInput(attrs ...style.Attr) {
 	l := a.Live
-	ui.Column(c).Grow(1).MinWidth(0).Padding(16).Gap(12).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			host := flatButton(c, "laptop", a.Settings.host().Name).Label("切换运行主机").Grow(1).MinWidth(0).Justify(ui.Start).OnClick(func() { a.toggleMenu(&a.HostMenu) })
-			a.menuPanel(c, host, &a.HostMenu, func() {
-				menuCaption(c, "运行主机")
+	search := textInputBase(&a.Search).Placeholder("搜索会话内容…")
+	search.Label("搜索会话").Style(attrs...)
+	search.OnChange(tap(func() {
+		if !search.Composing() {
+			a.queueSessionSearch()
+		}
+	}))
+	ui.Watch(search.Composing, func(composing, previous bool) {
+		l.SessionSearch.Composing = composing
+		if previous && !composing {
+			a.queueSessionSearch()
+		}
+		if previous != composing {
+			touch()
+		}
+	})
+	search.OnSubmit(tap(func() {
+		a.queueSessionSearch()
+		a.searchSessionPage(0)
+	}))
+}
+
+func (a *preview) phoneSessionRows() {
+	items := derived(func() []*session {
+		var result []*session
+		for _, session := range a.Sessions {
+			if session.Archived == a.Archived {
+				result = append(result, session)
+			}
+		}
+		return result
+	})
+	ui.For(items, func(session *session) int { return session.ID }, func(session *session) { a.sessionRow(session) })
+	ui.Show(live(func() bool { return len(items.Get()) == 0 }), func() { a.note("还没有会话") })
+}
+
+// phoneSessions is the phone's home screen; opening a conversation replaces it.
+func (a *preview) phoneSessions() {
+	size := ui.Current().Size()
+	ui.Show(func() bool { return size.Get().Width > size.Get().Height }, a.phoneLandscapeSessions, a.phonePortraitSessions)
+}
+
+func (a *preview) phonePortraitSessions() {
+	l := a.Live
+	ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Padding(16), style.Gap(12)).Children(func() {
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			host := flatButton("laptop", live(func() string { return a.Settings.host().Name })).Label("切换运行主机").Style(style.Grow(1), style.MinWidth(0), style.Justify(style.Start)).OnClick(tap(func() { a.toggleMenu(&a.HostMenu) }))
+			a.menuPanel(host, &a.HostMenu, func(panel ui.Element) {
+				menuCaption("运行主机")
 				for i, h := range l.Config.Hosts {
 					index := i
-					menuOption(c.Key(h.ID), "laptop", h.Name, h.ID == l.Config.ActiveHost).OnClick(func() { a.HostMenu = false; a.selectLiveHost(index) })
+					menuOption("laptop", live(func() string { return h.Name }), live(func() bool { return h.ID == l.Config.ActiveHost })).OnClick(tap(func() { a.HostMenu = false; a.selectLiveHost(index) }))
 				}
-				menuOption(c, "settings", "管理运行主机", false).OnClick(func() { a.HostMenu = false; a.openSettings("connections") })
+				menuOption("settings", "管理运行主机", false).OnClick(tap(func() { a.HostMenu = false; a.openSettings("connections") }))
 			})
-			iconButton(c, "refresh", "刷新会话").Disabled(!l.Connected).OnClick(func() { a.refreshLiveSessions("") })
+			iconButton("refresh", "刷新会话").Disabled(live(func() bool { return !l.Connected })).OnClick(tap(func() { a.refreshLiveSessions("") }))
 		})
-		ui.Row(c).Gap(8).Children(func() {
-			flatButton(c, "user", "管家").Grow(1).Height(44).Disabled(!l.Connected || l.Loading["steward"]).OnClick(a.openSteward)
-			flatButton(c, "activity", "任务跟进").Grow(1).Height(44).OnClick(func() { a.openWork(); a.Sidebar = false })
+		ui.Row().Style(style.Gap(8)).Children(func() {
+			flatButton("user", "管家").Style(style.Grow(1), style.Height(44)).Disabled(live(func() bool { return !l.Connected || l.Loading["steward"] })).OnClick(tap(a.openSteward))
+			flatButton("activity", "任务跟进").Style(style.Grow(1), style.Height(44)).OnClick(tap(func() { a.openWork(); a.Sidebar = false }))
 		})
-		search := ui.TextInputBase(c, &a.Search).Label("搜索会话").Placeholder("搜索会话内容…").FillWidth().Height(44).Padding(8, 12).Background(searchSurface(c)).Border(1, c.Theme().Border)
-		l.SessionSearch.Composing = search.Composing()
-		if search.Changed() && !search.Composing() {
-			a.queueSessionSearch()
-		}
-		if search.Submitted() {
-			a.queueSessionSearch()
-			a.searchSessionPage(0)
-		}
-		if strings.TrimSpace(a.Search) != "" {
-			a.sessionSearchControls(c)
-		} else {
-			ui.Row(c).Gap(10).Children(func() {
-				flatButton(c, "", "最近").Selected(!a.Archived).OnClick(func() { a.Archived = false })
-				flatButton(c, "", "已归档").Selected(a.Archived).OnClick(func() { a.Archived = true })
+		a.phoneSearchInput(style.Width(style.Fill), style.Height(44), style.Padding(8, 12), style.Background(searchSurface()), style.BorderWidth(1), style.BorderColor(style.Palette.Border))
+		ui.Show(live(func() bool { return strings.TrimSpace(a.Search) != "" }), func() {
+
+			a.sessionSearchControls()
+
+		}, func() {
+
+			ui.Row().Style(style.Gap(10)).Children(func() {
+				flatButton("", "最近").Selected(live(func() bool { return !a.Archived })).OnClick(tap(func() { a.Archived = false }))
+				flatButton("", "已归档").Selected(live(func() bool { return a.Archived })).OnClick(tap(func() { a.Archived = true }))
 			})
-		}
-		ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
-			if strings.TrimSpace(a.Search) != "" {
-				a.sessionSearchResults(c)
+
+		})
+		ui.ScrollView().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+			ui.Show(live(func() bool { return !(strings.TrimSpace(a.Search) != "") }), func() {
+				a.phoneSessionRows()
+			}, func() {
+
+				a.sessionSearchResults()
 				return
-			}
-			count := 0
-			for _, s := range a.Sessions {
-				if s.Archived == a.Archived {
-					count++
-					a.sessionRow(c, s)
-				}
-			}
-			if count == 0 {
-				a.note(c, "还没有会话")
-			}
+
+			})
 		})
-		flatButton(c, "plus", "新建会话").FillWidth().Height(48).Background(c.Theme().Accent).TextColor(c.Theme().AccentText).Disabled(!l.Connected || l.Loading["create-session"]).OnClick(a.newSession)
+		flatButton("plus", "新建会话").Style(style.Width(style.Fill), style.Height(48), style.Background(style.Palette.Accent), style.TextColor(style.Palette.AccentText)).Disabled(live(func() bool { return !l.Connected || l.Loading["create-session"] })).OnClick(tap(a.newSession))
 	})
 }
 
 // In landscape the navigation stays beside the session list, leaving the
 // vertical space for conversations rather than a full-width bottom button.
-func (a *preview) phoneLandscapeSessions(c *ui.Context) {
+func (a *preview) phoneLandscapeSessions() {
 	l := a.Live
-	ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-		ui.Column(c).Width(190).Padding(12).Gap(8).Background(c.Theme().Surface).BorderWidth(0, 1, 0, 0).BorderColor(c.Theme().Border).Children(func() {
-			flatButton(c, "plus", "新建会话").FillWidth().Height(48).Justify(ui.Start).Background(c.Theme().Accent).TextColor(c.Theme().AccentText).Disabled(!l.Connected || l.Loading["create-session"]).OnClick(a.newSession)
-			flatButton(c, "user", "管家").FillWidth().Height(44).Justify(ui.Start).Disabled(!l.Connected || l.Loading["steward"]).OnClick(a.openSteward)
-			flatButton(c, "activity", "任务跟进").FillWidth().Height(44).Justify(ui.Start).OnClick(func() { a.openWork(); a.Sidebar = false })
-			ui.Spacer(c)
-			host := flatButton(c, "laptop", a.Settings.host().Name).Label("切换运行主机").FillWidth().Height(44).MinWidth(0).Clip().Justify(ui.Start).OnClick(func() { a.toggleMenu(&a.HostMenu) })
-			a.menuPanel(c, host, &a.HostMenu, func() {
-				menuCaption(c, "运行主机")
+	ui.Row().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
+		ui.Column().Style(style.Width(190), style.Padding(12), style.Gap(8), style.Background(style.Palette.Surface), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 1, 0, 0)).Children(func() {
+			flatButton("plus", "新建会话").Style(style.Width(style.Fill), style.Height(48), style.Justify(style.Start), style.Background(style.Palette.Accent), style.TextColor(style.Palette.AccentText)).Disabled(live(func() bool { return !l.Connected || l.Loading["create-session"] })).OnClick(tap(a.newSession))
+			flatButton("user", "管家").Style(style.Width(style.Fill), style.Height(44), style.Justify(style.Start)).Disabled(live(func() bool { return !l.Connected || l.Loading["steward"] })).OnClick(tap(a.openSteward))
+			flatButton("activity", "任务跟进").Style(style.Width(style.Fill), style.Height(44), style.Justify(style.Start)).OnClick(tap(func() { a.openWork(); a.Sidebar = false }))
+			ui.Spacer()
+			host := flatButton("laptop", live(func() string { return a.Settings.host().Name })).Label("切换运行主机").Style(style.Width(style.Fill), style.Height(44), style.MinWidth(0), style.Overflow(style.Clip), style.Justify(style.Start)).OnClick(tap(func() { a.toggleMenu(&a.HostMenu) }))
+			a.menuPanel(host, &a.HostMenu, func(panel ui.Element) {
+				menuCaption("运行主机")
 				for i, h := range l.Config.Hosts {
 					index := i
-					menuOption(c.Key(h.ID), "laptop", h.Name, h.ID == l.Config.ActiveHost).OnClick(func() { a.HostMenu = false; a.selectLiveHost(index) })
+					menuOption("laptop", live(func() string { return h.Name }), live(func() bool { return h.ID == l.Config.ActiveHost })).OnClick(tap(func() { a.HostMenu = false; a.selectLiveHost(index) }))
 				}
-				menuOption(c, "settings", "管理运行主机", false).OnClick(func() { a.HostMenu = false; a.openSettings("connections") })
+				menuOption("settings", "管理运行主机", false).OnClick(tap(func() { a.HostMenu = false; a.openSettings("connections") }))
 			})
 		})
-		ui.Column(c).Grow(1).MinWidth(0).Padding(12, 16).Gap(8).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				search := ui.TextInputBase(c, &a.Search).Label("搜索会话").Placeholder("搜索会话内容…").Grow(1).MinWidth(0).Height(44).Padding(8, 12).Background(searchSurface(c)).Border(1, c.Theme().Border)
-				l.SessionSearch.Composing = search.Composing()
-				if search.Changed() && !search.Composing() {
-					a.queueSessionSearch()
-				}
-				if search.Submitted() {
-					a.queueSessionSearch()
-					a.searchSessionPage(0)
-				}
-				iconButton(c, "refresh", "刷新会话").Disabled(!l.Connected).OnClick(func() { a.refreshLiveSessions("") })
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Padding(12, 16), style.Gap(8)).Children(func() {
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				a.phoneSearchInput(style.Grow(1), style.MinWidth(0), style.Height(44), style.Padding(8, 12), style.Background(searchSurface()), style.BorderWidth(1), style.BorderColor(style.Palette.Border))
+				iconButton("refresh", "刷新会话").Disabled(live(func() bool { return !l.Connected })).OnClick(tap(func() { a.refreshLiveSessions("") }))
 			})
-			if strings.TrimSpace(a.Search) != "" {
-				a.sessionSearchControls(c)
-			} else {
-				ui.Row(c).Gap(10).Children(func() {
-					flatButton(c, "", "最近").Height(44).Selected(!a.Archived).OnClick(func() { a.Archived = false })
-					flatButton(c, "", "已归档").Height(44).Selected(a.Archived).OnClick(func() { a.Archived = true })
+			ui.Show(live(func() bool { return strings.TrimSpace(a.Search) != "" }), func() {
+
+				a.sessionSearchControls()
+
+			}, func() {
+
+				ui.Row().Style(style.Gap(10)).Children(func() {
+					flatButton("", "最近").Style(style.Height(44)).Selected(live(func() bool { return !a.Archived })).OnClick(tap(func() { a.Archived = false }))
+					flatButton("", "已归档").Style(style.Height(44)).Selected(live(func() bool { return a.Archived })).OnClick(tap(func() { a.Archived = true }))
 				})
-			}
-			ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
-				if strings.TrimSpace(a.Search) != "" {
-					a.sessionSearchResults(c)
+
+			})
+			ui.ScrollView().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+				ui.Show(live(func() bool { return !(strings.TrimSpace(a.Search) != "") }), func() {
+					a.phoneSessionRows()
+				}, func() {
+
+					a.sessionSearchResults()
 					return
-				}
-				count := 0
-				for _, s := range a.Sessions {
-					if s.Archived == a.Archived {
-						count++
-						a.sessionRow(c, s)
-					}
-				}
-				if count == 0 {
-					a.note(c, "还没有会话")
-				}
+
+				})
 			})
 		})
 	})

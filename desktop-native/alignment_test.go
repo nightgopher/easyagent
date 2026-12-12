@@ -31,7 +31,7 @@ func TestNativeAlignedReadingColumnAndSettingsAccess(t *testing.T) {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			a := alignmentPreview(t)
 			a.Workbench = size.workbench
-			tt := ui.NewTester(a.View, size.w, size.h)
+			tt := ui.NewTester(a.View, float32(size.w), float32(size.h))
 			author, ok := tt.Find("回复作者")
 			if !ok {
 				t.Fatal("missing reply author")
@@ -67,17 +67,17 @@ func TestNativeProjectCollapseAndSuggestionsPreserveDraft(t *testing.T) {
 	a.current().Messages = nil
 	a.current().Draft = "保留我的草稿"
 	a.Live.Connected = true // suggestions are offered once a host is connected
+	touch()
 	tt.Frame()
 	for _, label := range []string{"梳理一个想法", "一起看看代码", "排查一个问题"} {
 		count := 0
-		for _, text := range tt.Texts() {
-			if text == label {
+		for _, item := range tt.AccessAll() {
+			if item.Role == ui.RoleButton && item.Name == label {
 				count++
 			}
 		}
-		// Tester.Texts includes the button accessibility label and its one text child.
-		if count != 2 {
-			t.Fatalf("duplicated suggestion %q: %d", label, count)
+		if count != 1 {
+			t.Fatalf("suggestion %q has %d accessible buttons, want 1", label, count)
 		}
 	}
 	click(t, tt, "一起看看代码")
@@ -89,7 +89,7 @@ func TestNativeLiveCommandPanelTracksComposer(t *testing.T) {
 	for _, width := range []int{1240, 900} {
 		a := alignmentPreview(t)
 		a.Workbench = true
-		tt := ui.NewTester(a.View, width, 820)
+		tt := ui.NewTester(a.View, float32(width), 820)
 		click(t, tt, "消息输入")
 		tt.Type("/")
 		tt.Frame()
@@ -120,6 +120,7 @@ func TestNativeWorkbenchRailKeepsTerminalIndependent(t *testing.T) {
 	w.Terminals = []*terminalTab{{ID: 1, Host: "local", Session: "layout", Workspace: "/demo/easyagent", Starting: true}}
 	w.ActiveTerminal, w.TerminalOpen = 1, true
 	a.Workbench = false
+	touch()
 	tt.Frame()
 	if !tt.HasText("easyagent · 1") {
 		t.Fatal("terminal still depends on right workbench")

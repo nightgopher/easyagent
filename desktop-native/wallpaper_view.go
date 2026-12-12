@@ -3,68 +3,99 @@ package main
 import (
 	"fmt"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *preview) wallpaperSettings(c *ui.Context) {
+func (a *preview) wallpaperSettings() {
 	w := &a.Wallpaper
-	p := a.Settings.Preferences.Background
-	a.heading(c, "背景壁纸")
-	a.note(c, "为工作区添加一张安静的背景。配色主题与壁纸可以独立选择。")
-	ui.Row(c).Label("壁纸选项").Gap(10).Wrap().AlignItems(ui.Stretch).Children(func() {
-		for _, preset := range wallpaperPresets {
-			a.wallpaperChoice(c, preset.ID, preset.Label, preset.Image, false)
-		}
-		a.wallpaperChoice(c, "custom", "本地图片", w.Custom, w.Custom == nil)
+	p := derived(func() wallpaperPreferences { return a.Settings.Preferences.Background })
+	a.heading("背景壁纸")
+	a.note("为工作区添加一张安静的背景。配色主题与壁纸可以独立选择。")
+	ui.Row().Label("壁纸选项").Style(s.Gap(10), s.Wrap(true), s.Align(s.Stretch)).Children(func() {
+		ui.For(indexedItems(live(func() []struct {
+			ID    string
+			Label string
+			Image *ui.Bitmap
+		} {
+			return wallpaperPresets
+		})), func(entry indexed[struct {
+			ID    string
+			Label string
+			Image *ui.Bitmap
+		}]) int {
+			return entry.Index
+		}, func(entry indexed[struct {
+			ID    string
+			Label string
+			Image *ui.Bitmap
+		}]) {
+			_, preset := entry.Index, entry.Item
+			a.wallpaperChoice(preset.ID, preset.Label, preset.Image, false)
+		})
+		remountOn(live(func() *ui.Bitmap { return w.Custom }), func() {
+			a.wallpaperChoice("custom", "本地图片", w.Custom, w.Custom == nil)
+		})
 	})
-	ui.Row(c).Gap(10).Wrap().AlignItems(ui.Center).Children(func() {
-		label := "选择图片"
-		if p.CustomFile != "" {
-			label = "更换图片"
-		}
-		a.action(c, label).Disabled(w.pending != nil).OnClick(a.pickWallpaper)
-		if w.pending != nil {
-			a.text(c, "正在读取图片…").FontSize(12).TextColor(c.Theme().TextMuted).Role(ui.RoleStatus)
-		} else if p.CustomFile != "" {
-			ui.Text(c, p.CustomName).Grow(1).MinWidth(0).SingleLine().FontSize(12).TextColor(c.Theme().TextMuted).Tooltip(p.CustomName)
-			a.action(c, "移除图片").OnClick(func() {
-				next := a.Settings.Preferences.Background
-				next.CustomFile, next.CustomName = "", ""
-				if next.Source == "custom" {
-					next.Source = ""
-				}
-				if a.setWallpaperPreferences(next) {
-					w.generation++
-					w.Error = ""
-				}
+	ui.Row().Style(s.Gap(10), s.Wrap(true), s.Align(s.Center)).Children(func() {
+		label := live(func() string {
+			if p.Get().CustomFile != "" {
+				return "更换图片"
+			}
+			return "选择图片"
+		})
+		a.action(label).Disabled(live(func() bool { return w.pending != nil })).OnClick(tap(a.pickWallpaper))
+		ui.Show(live(func() bool { return w.pending != nil }), func() {
+
+			a.text("正在读取图片…").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted)).Role(ui.RoleStatus)
+
+		}, func() {
+			ui.Show(live(func() bool { return p.Get().CustomFile != "" }), func() {
+				ui.Text(live(func() string { return p.Get().CustomName })).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(12), s.TextColor(s.Palette.TextMuted)).Tooltip(live(func() string { return p.Get().CustomName }))
+				a.action("移除图片").OnClick(tap(func() {
+					next := a.Settings.Preferences.Background
+					next.CustomFile, next.CustomName = "", ""
+					if next.Source == "custom" {
+						next.Source = ""
+					}
+					if a.setWallpaperPreferences(next) {
+						w.generation++
+						w.Error = ""
+					}
+				}))
 			})
-		}
+		})
 	})
-	a.note(c, "支持 PNG、JPEG、WebP，最大 20 MB / 2400 万像素。图片会复制到本机应用目录，移动原图不影响背景。")
-	if w.Error != "" {
-		a.text(c, w.Error).Label("壁纸错误").Role(ui.RoleStatus).FontSize(12).TextColor(c.Theme().Danger)
-	}
-	if a.wallpaperImage() == nil {
+	a.note("支持 PNG、JPEG、WebP，最大 20 MB / 2400 万像素。图片会复制到本机应用目录，移动原图不影响背景。")
+	ui.Show(live(func() bool { return w.Error != "" }), func() {
+
+		a.text(live(func() string { return w.Error })).Label("壁纸错误").Role(ui.RoleStatus).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
+
+	})
+	ui.Show(live(func() bool { return !(a.wallpaperImage() == nil) }), func() {
+		ui.Row().Style(s.Gap(24), s.Wrap(true)).Children(func() {
+			a.wallpaperSlider("背景强度", func() float64 { return p.Get().Strength }, 100, func(value float64) {
+				next := a.Settings.Preferences.Background
+				next.Strength = value
+				a.setWallpaperPreferences(next)
+			})
+			a.wallpaperSlider("背景模糊", func() float64 { return p.Get().Blur }, 16, func(value float64) {
+				next := a.Settings.Preferences.Background
+				next.Blur = value
+				a.setWallpaperPreferences(next)
+			})
+		})
+		a.note("强度越高，背景越明显。界面始终保留阅读遮罩，模糊只作用于图片。")
+	}, func() {
+
 		return
-	}
-	ui.Row(c).Gap(24).Wrap().Children(func() {
-		a.wallpaperSlider(c, "背景强度", p.Strength, 100, func(value float64) {
-			next := a.Settings.Preferences.Background
-			next.Strength = value
-			a.setWallpaperPreferences(next)
-		})
-		a.wallpaperSlider(c, "背景模糊", p.Blur, 16, func(value float64) {
-			next := a.Settings.Preferences.Background
-			next.Blur = value
-			a.setWallpaperPreferences(next)
-		})
+
 	})
-	a.note(c, "强度越高，背景越明显。界面始终保留阅读遮罩，模糊只作用于图片。")
 }
 
-func (a *preview) wallpaperChoice(c *ui.Context, id, label string, bitmap *ui.Bitmap, choose bool) {
-	selected := a.Settings.Preferences.Background.Source == id
-	e := ui.ButtonBase(c.Key("wallpaper/"+id)).Label(a.tr(label)).Basis(130).Grow(1).MinWidth(0).Column().AlignItems(ui.Stretch).Gap(8).Padding(6).Radius(8).Background(c.Theme().Surface).Border(1, c.Theme().Border).Selected(selected).Disabled(a.Wallpaper.pending != nil).OnClick(func() {
+func (a *preview) wallpaperChoice(id, label string, bitmap *ui.Bitmap, choose bool) {
+	selected := derived(func() bool { return a.Settings.Preferences.Background.Source == id })
+	e := ui.ButtonBase().Key("wallpaper/"+id).Label(live(func() string { return a.tr(label) })).Style(s.Basis(130), s.Grow(1), s.MinWidth(0), s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(8), s.Padding(6), s.Radius(8), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Checked(selected.Get).Disabled(live(func() bool { return a.Wallpaper.pending != nil })).OnClick(tap(func() {
 		if choose {
 			a.pickWallpaper()
 			return
@@ -72,39 +103,39 @@ func (a *preview) wallpaperChoice(c *ui.Context, id, label string, bitmap *ui.Bi
 		next := a.Settings.Preferences.Background
 		next.Source = id
 		a.setWallpaperPreferences(next)
-	})
-	if selected {
-		e.BorderColor(c.Theme().Accent).Background(c.Theme().Surface)
-	} else if e.Hovered() {
-		e.BorderColor(c.Theme().TextMuted)
-	}
+	}))
+	e.Style(s.When(selected, s.BorderColor(s.Palette.Accent)), s.When(live(func() bool { return !selected.Get() }), s.Hover(s.BorderColor(s.Palette.TextMuted))))
 	e.Children(func() {
-		ui.Box(c).FillWidth().Height(76).Radius(4).Clip().Background(c.Theme().Background).PassThrough().Children(func() {
+		ui.Box().Style(s.Width(s.Fill), s.Height(76), s.Radius(4), s.Overflow(s.Clip), s.Background(s.Palette.Background)).PassThrough(true).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if bitmap != nil {
-				ui.Image(c, bitmap).Absolute().Fill().Fit(ui.Cover).PassThrough()
+				ui.Image(bitmap).Fit(ui.Cover).Style(s.Position(s.Absolute), s.Width(s.Fill), s.Height(s.Fill)).PassThrough(true)
 			} else if id == "custom" {
-				ui.Row(c).Fill().Center().Children(func() { icon(c, "plus") })
+				ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() { icon("plus") })
 			}
 		})
-		ui.Row(c).Padding(0, 4, 2, 4).Gap(4).Children(func() {
-			a.text(c, label).FontSize(12).TextColor(c.Theme().Text).SingleLine().MinWidth(0)
-			ui.Spacer(c)
-			if selected {
-				ui.Icon(c, icons["circle-check"]).FontSize(15).TextColor(c.Theme().Accent)
-			}
+		ui.Row().Style(s.Padding(0, 4, 2, 4), s.Gap(4)).Children(func() {
+			a.text(label).Style(s.FontSize(12), s.TextColor(s.Palette.Text), s.SingleLine(true), s.MinWidth(0))
+			ui.Spacer()
+			ui.Show(selected, func() {
+				ui.Icon(icons["circle-check"]).Style(s.FontSize(15), s.TextColor(s.Palette.Accent))
+			})
 		})
 	})
 }
 
-func (a *preview) wallpaperSlider(c *ui.Context, label string, value, maximum float64, update func(float64)) {
-	ui.Column(c).Basis(210).Grow(1).MinWidth(0).Gap(8).Children(func() {
-		ui.Row(c).Children(func() {
-			a.text(c, label).FontSize(12)
-			ui.Spacer(c)
-			ui.Text(c, fmt.Sprintf("%.0f", value)).FontSize(12).TextColor(c.Theme().TextMuted)
+func (a *preview) wallpaperSlider(label string, value func() float64, maximum float64, update func(float64)) {
+	current := ui.NewSignal(float64(0))
+	ui.Watch(live(value), func(value, _ float64) { current.Set(value) })
+	ui.Column().Style(s.Basis(210), s.Grow(1), s.MinWidth(0), s.Gap(8)).Children(func() {
+		ui.Row().Children(func() {
+			a.text(label).Style(s.FontSize(12))
+			ui.Spacer()
+			ui.Text(func() string { return fmt.Sprintf("%.0f", current.Get()) }).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		})
-		if ui.Slider(c.Key(label), &value, 0, maximum).Step(1).Label(a.tr("调节" + label)).FillWidth().Changed() {
-			update(value)
-		}
+		ui.StepSlider(current, 0, maximum, 1).Key(label).Label(live(func() string { return a.tr("调节" + label) })).Style(s.Width(s.Fill)).OnChange(tap(func() {
+			update(current.Peek())
+			current.Set(value())
+		}))
 	})
 }
