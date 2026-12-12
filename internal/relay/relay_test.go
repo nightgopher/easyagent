@@ -318,3 +318,9 @@ func TestHostCertificateRenewsWithoutChangingPinnedKey(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, f.code.Fingerprint, pin)
 }
+
+func TestDisconnectKindOmitsPeerTextAndURL(t *testing.T) {
+	require.Equal(t, "websocket_1012", disconnectKind(&websocket.CloseError{Code: 1012, Text: "private"}))
+	require.Equal(t, "timeout", disconnectKind(&url.Error{Op: "dial", URL: "https://private.invalid", Err: os.ErrDeadlineExceeded}))
+	require.Equal(t, "eof", disconnectKind(io.EOF))
+}

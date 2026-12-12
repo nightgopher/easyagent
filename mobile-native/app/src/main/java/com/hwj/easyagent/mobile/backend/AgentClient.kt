@@ -10,7 +10,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -21,10 +25,30 @@ import kotlinx.serialization.json.put
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import java.io.IOException
 import java.security.SecureRandom
 import java.util.Base64
 
-enum class LinkStatus { CONNECTING, CONNECTED, DISCONNECTED }
+internal fun Envelope.confirmsDelivery(request: String): Boolean {
+    if (request.isEmpty()) return false
+    return when (type) {
+        "accepted", "session_id" -> requestId == request
+        "event", "status" -> (runId.isNotEmpty() && requestId == request) || run?.requestId == request
+        "snapshot", "replay" -> run?.requestId == request || (type == "replay" && events.any { raw ->
+            val item = raw as? JsonObject ?: return@any false
+            item.getString("request_id") == request && item.getString("type") in setOf("accepted", "event", "status")
+        })
+        else -> false
+    }
+}
+
+enum class LinkStatus { CONNECTING, CONNECTED, DISCONNECTED, PAIRING_REQUIRED, AUTH_REQUIRED }
+
+internal fun handshakeFailure(status: Int?, relay: Boolean): LinkStatus = when {
+    status != 401 -> LinkStatus.DISCONNECTED
+    relay -> LinkStatus.PAIRING_REQUIRED
+    else -> LinkStatus.AUTH_REQUIRED
+}
 
 /**
  * 一台运行主机的连接：维护 WebSocket 订阅、重连与各会话的投影状态。
@@ -37,6 +61,9 @@ class AgentClient(val config: HostConfig, private val drafts: DraftStore = NoDra
     val taskStates = MutableStateFlow<Map<String, String>>(emptyMap())
     val unread = MutableStateFlow<Set<String>>(emptySet())
     private var reconcileOnRefresh = true
+    // Leave room in the relay for the live socket, user actions and attachments.
+    private val snapshotSlots = Semaphore(3)
+    private val refreshingChats = mutableSetOf<String>()
     val sessionsLoading = MutableStateFlow(false)
     val error = MutableStateFlow<String?>(null)
     val activeId = MutableStateFlow<String?>(null)
@@ -48,6 +75,11 @@ class AgentClient(val config: HostConfig, private val drafts: DraftStore = NoDra
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val chats = HashMap<String, ChatSession>()
     private var socket: WebSocket? = null
+    // Each subscribe produces a full snapshot or replay. Keep one per session per socket.
+    private val subscriptions = mutableSetOf<String>()
+    private var disconnectedAt: Long? = null
+    private val log = java.util.logging.Logger.getLogger("EasyAgent.Link")
+    private val linkLabel = (if (config.relay == null) "direct" else "relay") + "-" + System.identityHashCode(this)
     private var reconnectJob: Job? = null
     private var closing: Job? = null
     private var backoffMs = 1_000L
@@ -68,6 +100,7 @@ class AgentClient(val config: HostConfig, private val drafts: DraftStore = NoDra
                     session.sentReferences = (data["sentReferences"] as? JsonArray).orEmpty().map { it.obj() }
                     session.pendingRequest = data.getString("request")
                     session.sentDraft = data.getString("sent")
+                    session.deliveryUncertain = data["uncertain"] == JsonPrimitive(true)
                     session.attachments = wireJson.decodeFromJsonElement(ListSerializer(UploadedAttachment.serializer()), data["attachments"] ?: JsonArray(emptyList())).map { PendingAttachment(it, null) }
                     session.sentAttachments = (data["sentAttachments"] as? JsonArray).orEmpty().map { it.str() }.toSet()
                 }
@@ -79,6 +112,7 @@ class AgentClient(val config: HostConfig, private val drafts: DraftStore = NoDra
             val data = buildJsonObject {
                 put("references", JsonArray(s.references)); put("sentReferences", JsonArray(s.sentReferences))
                 put("text", s.draft); put("request", s.pendingRequest); put("sent", s.sentDraft)
+                put("uncertain", s.deliveryUncertain || s.sending)
                 put("attachments", wireJson.encodeToJsonElement(ListSerializer(UploadedAttachment.serializer()), s.attachments.map { it.attachment }))
                 put("sentAttachments", JsonArray(s.sentAttachments.map { JsonPrimitive(it) }))
             }.toString()
@@ -102,15 +136,14 @@ class AgentClient(val config: HostConfig, private val drafts: DraftStore = NoDra
 
     /** 回到前台：立即重连并刷新会话列表。 */
     fun resume() {
-        if (closed) return
+        if (closed || link.value == LinkStatus.PAIRING_REQUIRED) return
         reconcileOnRefresh = true
-        refreshSessions()
-        chats.values.toList().forEach(::reload)
-        if (link.value == LinkStatus.DISCONNECTED) {
+        if (link.value == LinkStatus.DISCONNECTED || link.value == LinkStatus.AUTH_REQUIRED) {
             reconnectJob?.cancel()
             backoffMs = 1_000L
             connect()
         }
+        refreshSessions()
     }
 
     @Synchronized fun shutdown() {
@@ -145,32 +178,53 @@ class AgentClient(val config: HostConfig, private val drafts: DraftStore = NoDra
                 link.value = LinkStatus.CONNECTED
                 backoffMs = 1_000L
                 error.value = null
+                disconnectedAt?.let {
+                    log.info("$linkLabel recovered after ${(System.nanoTime() - it) / 1_000_000} ms")
+                    disconnectedAt = null
+                    if (reconcileOnRefresh) refreshSessions(background = true)
+                }
+                activeChat?.let(::subscribe)
                 chats.values.forEach(::subscribe)
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) = post {
                 if (socket !== webSocket) return@post
-                runCatching { wireJson.decodeFromString(Envelope.serializer(), text) }.getOrNull()?.let(::receive)
+                val message = runCatching { wireJson.decodeFromString(Envelope.serializer(), text) }.getOrNull() ?: return@post
+                if (message.type == "error" && message.requestId.isEmpty()) subscriptions.remove(message.sessionId)
+                receive(message)
             }
 
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = post { dropped(webSocket) }
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = post { dropped(webSocket, "close $code") }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) = post {
                 webSocket.close(code, reason)
-                dropped(webSocket)
+                dropped(webSocket, "close $code")
             }
 
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = post { dropped(webSocket) }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = post {
+                // Never log URLs, exception messages, request headers or server-provided close reasons.
+                dropped(webSocket, "HTTP ${response?.code ?: 0} ${t.javaClass.simpleName}", response?.code)
+            }
         })
     }
 
-    private fun dropped(webSocket: WebSocket) {
+    private fun dropped(webSocket: WebSocket, cause: String, status: Int? = null) {
         if (closed || socket !== webSocket) return
+        if (disconnectedAt == null) {
+            disconnectedAt = System.nanoTime()
+            log.info("$linkLabel disconnected: $cause")
+        }
+        subscriptions.clear()
         socket = null
-        link.value = LinkStatus.DISCONNECTED
-        chats.values.forEach { it.sending = false }
+        link.value = handshakeFailure(status, config.relay != null)
+        chats.values.forEach {
+            if (it.sending && it.pendingRequest.isNotEmpty()) it.deliveryUncertain = true
+            it.sending = false
+        }
         touch()
         reconnectJob?.cancel()
+        // A rejected handshake needs new credentials. Retrying the same pairing cannot repair it.
+        if (link.value != LinkStatus.DISCONNECTED) return
         reconnectJob = scope.launch {
             delay(backoffMs)
             backoffMs = minOf(backoffMs * 2, 15_000L)
@@ -189,20 +243,20 @@ class AgentClient(val config: HostConfig, private val drafts: DraftStore = NoDra
     }
 
     private fun subscribe(s: ChatSession) {
-        send(buildJsonObject {
+        if (s.id in subscriptions || chats[s.id] !== s) return
+        val sent = send(buildJsonObject {
             put("type", "subscribe")
             put("session_id", s.id)
             put("after_seq", s.seq)
             put("run_id", s.runId)
         })
+        if (sent) subscriptions.add(s.id)
     }
 
-    private fun receive(e: Envelope) {
+    internal fun receive(e: Envelope) {
         val s = chats[e.sessionId] ?: return
         val before = s.alertState()
-        val pendingMatched = (e.type == "accepted" && e.requestId == s.pendingRequest) ||
-            (e.type == "snapshot" && e.run != null && e.run.requestId == s.pendingRequest)
-        if (s.pendingRequest != "" && pendingMatched) {
+        if (e.confirmsDelivery(s.pendingRequest)) {
             s.sending = false
             s.pendingRequest = ""
             acknowledgeDraft(s)
@@ -212,8 +266,9 @@ class AgentClient(val config: HostConfig, private val drafts: DraftStore = NoDra
         } else {
             e
         }
-        if (event.type == "error" && event.requestId == s.pendingRequest) {
+        if (event.type == "error" && s.pendingRequest.isNotEmpty() && event.requestId == s.pendingRequest) {
             s.sending = false
+            s.deliveryUncertain = false
             error.value = event.message
         }
         val wasRunning = s.running
@@ -239,24 +294,34 @@ class AgentClient(val config: HostConfig, private val drafts: DraftStore = NoDra
     fun open(id: String) {
         activeId.value = id
         val s = chat(id)
-        scope.launch {
-            try { val info = api.get(ApiClient.sessionPath(id) + "/info").obj(); s.accessMode = info.getString("access_mode"); s.workspace = info.getString("workspace"); touch() }
-            catch (e: ApiException) { error.value = e.message }
-        }
         touch()
         reload(s)
-        loadSessionInfo(s)
+        loadSessionInfo(s, reportError = true)
     }
 
-    private fun reload(s: ChatSession) {
+    private fun reload(s: ChatSession, checkingRequest: String? = null, reconcile: Boolean = false) {
+        if (reconcile && !refreshingChats.add(s.id)) return
         scope.launch {
             try {
-                val raw = api.get(ApiClient.sessionPath(s.id) + "/run")
-                val envelope = wireJson.decodeFromJsonElement(Envelope.serializer(), raw)
+                val path = ApiClient.sessionPath(s.id) + "/run"
+                val raw = when {
+                    checkingRequest != null -> api.get(path)
+                    reconcile -> snapshotSlots.withPermit { readSessionData(path, "会话内容") }
+                    else -> readSessionData(path, "会话内容")
+                }
+                if (checkingRequest != null && (!s.sending || s.pendingRequest != checkingRequest)) return@launch
+                val envelope = decodeSessionData(Envelope.serializer(), raw)
                 receive(if (envelope.sessionId.isEmpty()) envelope.copy(sessionId = s.id) else envelope)
                 if (link.value == LinkStatus.CONNECTED) subscribe(s)
             } catch (e: ApiException) {
-                error.value = e.message
+                if (checkingRequest == null && (!reconcile || s.id == activeId.value)) error.value = e.message
+            } finally {
+                if (reconcile) refreshingChats.remove(s.id)
+                if (checkingRequest != null && s.sending && s.pendingRequest == checkingRequest) {
+                    s.sending = false
+                    s.deliveryUncertain = true
+                    touch()
+                }
             }
         }
     }
@@ -282,6 +347,7 @@ class AgentClient(val config: HostConfig, private val drafts: DraftStore = NoDra
         s.sentAttachments = attachments
         s.sentDraft = text
         val request = s.pendingRequest
+        s.deliveryUncertain = false
         s.sending = true
         touch()
         if (s.running || s.pending) {
@@ -319,6 +385,7 @@ class AgentClient(val config: HostConfig, private val drafts: DraftStore = NoDra
         })
         if (!ok) {
             s.sending = false
+            s.deliveryUncertain = false
             error.value = "连接已断开，草稿已保留"
             touch()
             return
@@ -326,12 +393,12 @@ class AgentClient(val config: HostConfig, private val drafts: DraftStore = NoDra
         touch()
         scope.launch {
             delay(12_000)
-            if (s.sending && s.pendingRequest == request) {
-                s.sending = false
-                error.value = "服务尚未确认接收，草稿已保留；可重试，重复请求不会重复执行"
-                touch()
-            }
+            verifyDelivery(s, request)
         }
+    }
+
+    internal fun verifyDelivery(s: ChatSession, request: String) {
+        if (s.sending && s.pendingRequest == request) reload(s, checkingRequest = request)
     }
 
     fun cancelRun(s: ChatSession) {
@@ -382,26 +449,51 @@ class AgentClient(val config: HostConfig, private val drafts: DraftStore = NoDra
     suspend fun models(): ModelsResponse =
         wireJson.decodeFromJsonElement(ModelsResponse.serializer(), api.get("/models"))
 
+    private fun <T> decodeSessionData(serializer: DeserializationStrategy<T>, raw: JsonElement): T =
+        try {
+            wireJson.decodeFromJsonElement(serializer, raw)
+        } catch (_: SerializationException) {
+            throw ApiException("服务响应格式无效")
+        }
+
+    // The session GETs use pooled HTTP connections independent of the live WebSocket.
+    // Retry only a transport failure, never a rejected request or a write.
+    private suspend fun readSessionData(path: String, label: String, retryDelay: Long = 350): JsonElement {
+        try {
+            return api.get(path)
+        } catch (first: ApiException) {
+            if (first.cause !is IOException || link.value != LinkStatus.CONNECTED) throw first
+            delay(retryDelay)
+            if (link.value != LinkStatus.CONNECTED) throw first
+            try {
+                return api.get(path)
+            } catch (last: ApiException) {
+                if (last.cause !is IOException || link.value != LinkStatus.CONNECTED) throw last
+                throw ApiException("${label}刷新失败，请稍后重试", cause = last.cause)
+            }
+        }
+    }
+
     fun refreshSessions(background: Boolean = false) {
         if (sessionsLoading.value) return
         sessionsLoading.value = true
         scope.launch {
             try {
-                val raw = try {
-                    api.get("/sessions")
-                } catch (first: ApiException) {
-                    // Retry one transient background I/O failure; persistent failures stay visible.
-                    if (!background || first.status != 0 || link.value != LinkStatus.CONNECTED) throw first
-                    delay(1_000)
-                    api.get("/sessions")
-                }
-                val list = wireJson.decodeFromJsonElement(ListSerializer(SessionSummary.serializer()), raw)
+                val raw = readSessionData("/sessions", "会话列表", if (background) 1_000 else 350)
+                val list = decodeSessionData(ListSerializer(SessionSummary.serializer()), raw)
                 val finished = sessions.value.filter { it.running && list.none { next -> next.id == it.id && next.running } }.map { it.id }
-                val reconcile = if (reconcileOnRefresh) list.filter { !it.archived }.sortedByDescending { it.lastActive }.take(12).map { it.id } else emptyList()
-                reconcileOnRefresh = false
-                (finished + reconcile).distinct().forEach { reload(chat(it)) }
+                val refresh = linkedSetOf<String>()
+                if (reconcileOnRefresh) {
+                    activeId.value?.let { refresh.add(it) }
+                    refresh.addAll(chats.keys)
+                    list.filterNot { it.archived }.sortedByDescending { it.lastActive }.take(12).mapTo(refresh) { it.id }
+                    reconcileOnRefresh = false
+                }
+                refresh.addAll(finished)
+                refresh.forEach { reload(chat(it), reconcile = true) }
                 sessions.value = list.filter { it.id.isNotEmpty() }.sortedByDescending { it.pinned }
             } catch (e: ApiException) {
+                if (e.status != 401 && reconcileOnRefresh) activeChat?.let { reload(it, reconcile = true) }
                 error.value = e.message
             } finally {
                 sessionsLoading.value = false
@@ -435,6 +527,7 @@ class AgentClient(val config: HostConfig, private val drafts: DraftStore = NoDra
             try {
                 api.delete(ApiClient.sessionPath(id))
                 chats.remove(id)
+                subscriptions.remove(id)
                 drafts.clear(storageIdentity, id)
                 if (activeId.value == id) activeId.value = null
                 refreshSessions()
@@ -488,16 +581,17 @@ class AgentClient(val config: HostConfig, private val drafts: DraftStore = NoDra
     }
 
     /** Refreshes access mode, model and context usage from GET /sessions/{id}/info. */
-    fun loadSessionInfo(s: ChatSession) {
+    fun loadSessionInfo(s: ChatSession, reportError: Boolean = false) {
         scope.launch {
             try {
-                val raw = api.get(ApiClient.sessionPath(s.id) + "/info")
-                val info = wireJson.decodeFromJsonElement(SessionInfo.serializer(), raw)
+                val raw = readSessionData(ApiClient.sessionPath(s.id) + "/info", "会话信息")
+                val info = decodeSessionData(SessionInfo.serializer(), raw)
+                s.workspace = info.workspace
                 s.accessMode = info.accessMode
                 s.model = info.model
                 info.contextUsage?.let { s.contextUsage = it }
             } catch (e: ApiException) {
-                // 信息刷新失败不打扰用户：权限与用量维持上次值。
+                if (reportError) error.value = e.message
             }
             touch()
         }
@@ -552,6 +646,7 @@ class AgentClient(val config: HostConfig, private val drafts: DraftStore = NoDra
     }
 
     private fun acknowledgeDraft(s: ChatSession) {
+        s.deliveryUncertain = false
         if (s.draft == s.sentDraft) s.draft = ""
         s.attachments = s.attachments.filterNot { it.attachment.id in s.sentAttachments }
         s.references = s.references.filterNot { it in s.sentReferences }

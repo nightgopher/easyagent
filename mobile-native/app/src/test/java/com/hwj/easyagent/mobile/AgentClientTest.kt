@@ -1,9 +1,14 @@
 package com.hwj.easyagent.mobile
 
 import com.hwj.easyagent.mobile.backend.AgentClient
+import com.hwj.easyagent.mobile.backend.Envelope
+import com.hwj.easyagent.mobile.backend.confirmsDelivery
+import com.hwj.easyagent.mobile.backend.wireJson
+import com.hwj.easyagent.mobile.ui.runFailureLabel
 import com.hwj.easyagent.mobile.backend.DraftStore
 import com.hwj.easyagent.mobile.backend.HostConfig
 import com.hwj.easyagent.mobile.backend.LinkStatus
+import com.hwj.easyagent.mobile.backend.handshakeFailure
 import com.hwj.easyagent.mobile.backend.MessageQueue
 import com.hwj.easyagent.mobile.backend.NoDrafts
 import com.hwj.easyagent.mobile.backend.QueueItem
@@ -52,6 +57,46 @@ class AgentClientTest {
             main.close()
             server.shutdown()
         }
+    }
+
+    @Test
+    fun foregroundRetriesOnlyTransportErrorsWhileConnected() = withClient { server, client ->
+        client.link.value = LinkStatus.CONNECTED
+        suspend fun refresh() {
+            client.refreshSessions()
+            withTimeout(5_000) { while (client.sessionsLoading.value) delay(10) }
+        }
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
+        server.enqueue(MockResponse().setBody("[]"))
+        refresh()
+        assertEquals(null, client.error.value)
+        assertEquals(2, server.requestCount)
+        server.enqueue(MockResponse().setBody("invalid-json"))
+        refresh()
+        assertEquals(3, server.requestCount)
+        assertEquals("服务响应格式无效", client.error.value)
+        server.enqueue(MockResponse().setResponseCode(503))
+        refresh()
+        assertEquals(4, server.requestCount)
+        assertTrue(client.error.value.orEmpty().contains("503"))
+    }
+
+    @Test
+    fun rejectedHandshakeStopsAutomaticRetryButNetworkFailuresReconnect() = withClient { server, client ->
+        assertEquals(LinkStatus.PAIRING_REQUIRED, handshakeFailure(401, true))
+        assertEquals(LinkStatus.DISCONNECTED, handshakeFailure(503, true))
+        assertEquals(LinkStatus.DISCONNECTED, handshakeFailure(null, true))
+        repeat(4) { server.enqueue(MockResponse().setResponseCode(401)) }
+        client.start()
+        withTimeout(5_000) {
+            while (client.link.value != LinkStatus.AUTH_REQUIRED || client.sessionsLoading.value) delay(10)
+        }
+        delay(1300)
+        assertEquals(2, server.requestCount)
+        client.link.value = LinkStatus.PAIRING_REQUIRED
+        client.resume()
+        assertEquals(LinkStatus.PAIRING_REQUIRED, client.link.value)
+        assertFalse(client.sessionsLoading.value)
     }
 
     @Test
@@ -210,5 +255,99 @@ class AgentClientTest {
             withTimeout(5_000) { while (session.sending) delay(10) }
             assertFalse(drafts.map.containsKey("${client.storageIdentity}/s1"))
         }
+    }
+
+    @Test fun failedRunAcknowledgesDeliveryEvenIfAcceptedWasLost() = withClient { server, client ->
+        server.enqueue(MockResponse().setBody("[]"))
+        val s = client.chat("s1")
+        s.sentDraft = "1"
+        s.draft = "1"
+        s.pendingRequest = "req"
+        s.deliveryUncertain = true
+        val run = RunInfo(id = "r", requestId = "req", state = "failed")
+        client.receive(Envelope(type = "status", sessionId = "s1", runId = "r", run = run,
+            message = "API error 503: provider chatgpt does not support streaming"))
+        assertFalse(s.deliveryUncertain)
+        assertEquals("", s.pendingRequest)
+        assertEquals("", s.draft)
+        assertEquals("任务失败", s.statusText())
+        assertTrue(runFailureLabel(s.run!!.error).contains("不支持流式"))
+        assertTrue(runFailureLabel("API error 503").contains("已收到"))
+    }
+
+    @Test fun replayAcknowledgesOnlyMatchingRequestAndKeepsNewDraft() = withClient { _, client ->
+        val s = client.chat("s1")
+        s.sentDraft = "1"
+        s.draft = "新的内容"
+        s.pendingRequest = "req"
+        val replay = Envelope(type = "replay", sessionId = "s1", seq = 4,
+            events = listOf(wireJson.parseToJsonElement("""{"type":"accepted","request_id":"req","run_id":"r","seq":3}""")),
+            run = RunInfo(id = "next", requestId = "other", state = "completed"))
+        assertFalse(replay.confirmsDelivery("foreign"))
+        assertFalse(Envelope(type = "error", requestId = "req").confirmsDelivery("req"))
+        client.receive(replay)
+        assertEquals("", s.pendingRequest)
+        assertEquals("新的内容", s.draft)
+    }
+
+    @Test fun rejectedBeforeAdmissionKeepsDraftAndRetryIdentity() = withClient { _, client ->
+        val s = client.chat("s1")
+        s.sentDraft = "1"
+        s.draft = "1"
+        s.sending = true
+        s.pendingRequest = "req"
+        client.receive(Envelope(type = "error", sessionId = "s1", requestId = "req", message = "拒绝受理"))
+        assertFalse(s.sending)
+        assertEquals("1", s.draft)
+        assertEquals("req", s.pendingRequest)
+        assertEquals(null, s.run)
+    }
+
+    @Test fun timeoutChecksRunWithoutResendingPrompt() = withClient { server, client ->
+        server.enqueue(MockResponse().setBody("""{"type":"snapshot","session_id":"s1","run":{"run_id":"r","request_id":"req","state":"failed","error":"API error 503"}}"""))
+        val s = client.chat("s1")
+        s.sentDraft = "1"
+        s.draft = "1"
+        s.sending = true
+        s.pendingRequest = "req"
+        client.verifyDelivery(s, "req")
+        withTimeout(5_000) { while (s.sending) delay(10) }
+        val request = server.takeRequest(1, TimeUnit.SECONDS)
+        assertEquals("GET", request?.method)
+        assertEquals("/sessions/s1/run", request?.path)
+        assertEquals(1, server.requestCount)
+        assertFalse(s.deliveryUncertain)
+        assertEquals("failed", s.run?.state)
+        assertEquals("", s.draft)
+    }
+
+    @Test fun unrelatedRunDoesNotClearDraftAndLateReceiptClearsWarning() = withClient { server, client ->
+        server.enqueue(MockResponse().setBody("""{"type":"snapshot","session_id":"s1","run":{"run_id":"old","request_id":"other","state":"completed"}}"""))
+        val s = client.chat("s1")
+        s.sentDraft = "1"
+        s.draft = "1"
+        s.sending = true
+        s.pendingRequest = "req"
+        client.verifyDelivery(s, "req")
+        withTimeout(5_000) { while (s.sending) delay(10) }
+        assertTrue(s.deliveryUncertain)
+        assertEquals("1", s.draft)
+        client.receive(Envelope(type = "accepted", sessionId = "s1", requestId = "req", runId = "r"))
+        assertFalse(s.deliveryUncertain)
+        assertEquals("", s.draft)
+    }
+
+    @Test fun slowDeliveryCheckCannotOverwriteNewerReceipt() = withClient { server, client ->
+        server.enqueue(MockResponse().setBody("""{"type":"snapshot","session_id":"s1","reset":true}""")
+            .setBodyDelay(200, TimeUnit.MILLISECONDS))
+        val s = client.chat("s1")
+        s.sending = true
+        s.pendingRequest = "req"
+        client.verifyDelivery(s, "req")
+        withContext(Dispatchers.IO) { assertTrue(server.takeRequest(5, TimeUnit.SECONDS) != null) }
+        client.receive(Envelope(type = "accepted", sessionId = "s1", requestId = "req", runId = "r", state = "running"))
+        delay(400)
+        assertEquals("r", s.runId)
+        assertFalse(s.deliveryUncertain)
     }
 }

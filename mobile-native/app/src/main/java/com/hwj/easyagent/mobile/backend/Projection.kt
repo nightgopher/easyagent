@@ -49,6 +49,7 @@ class ChatSession(val id: String) {
     var pending = false
     var sending by mutableStateOf(false)
     var pendingRequest = ""
+    var deliveryUncertain by mutableStateOf(false)
     var sentDraft = ""
     var sentAttachments: Set<String> = emptySet()
     var draft by mutableStateOf("")
@@ -212,8 +213,13 @@ class ChatSession(val id: String) {
                     "status" -> {
                         if (e.run != null) run = e.run
                         run?.let { current ->
-                            val state = e.state.ifEmpty { if (e.streaming) "running" else "completed" }
-                            run = current.copy(state = state)
+                            val state = e.state.ifEmpty {
+                                e.run?.state?.takeIf { it.isNotBlank() } ?: if (e.streaming) "running" else "completed"
+                            }
+                            run = current.copy(
+                                state = state,
+                                error = if (state == "failed") current.error.ifBlank { e.message.ifBlank { e.error } } else current.error,
+                            )
                         }
                     }
                     "error" -> add { kind = "error"; text = e.message + e.error }

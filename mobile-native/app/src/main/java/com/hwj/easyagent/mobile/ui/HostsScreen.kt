@@ -38,6 +38,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hwj.easyagent.mobile.backend.AgentClient
 import com.hwj.easyagent.mobile.backend.HostConfig
 import com.hwj.easyagent.mobile.backend.HostConnections
+import com.hwj.easyagent.mobile.backend.LinkStatus
 import kotlinx.coroutines.launch
 
 @Composable
@@ -94,12 +95,18 @@ fun HostsScreen(
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(host.label, style = MaterialTheme.typography.titleMedium)
                         if (host.name.isNotBlank()) Text(host.url, style = MaterialTheme.typography.bodySmall)
-                        Text(hostStatus(connections.clientFor(host.id)), style = MaterialTheme.typography.labelMedium)
+                        val client = connections.clientFor(host.id)
+                        val link = client?.link?.collectAsStateWithLifecycle()?.value
+                        Text(link?.let(::linkLabel) ?: "令牌无法读取，请编辑连接", style = MaterialTheme.typography.labelMedium)
                         Row {
                             TextButton(onClick = { onSelect(host.id) }, enabled = host.id != state.activeId) {
                                 Text(if (host.id == state.activeId) "当前主机" else "切换")
                             }
-                            TextButton(onClick = { onEdit(host) }) { Text("编辑") }
+                            if (link == LinkStatus.PAIRING_REQUIRED) {
+                                TextButton(onClick = onAdd) { Text("重新配对") }
+                            } else {
+                                TextButton(onClick = { onEdit(host) }) { Text("编辑") }
+                            }
                             IconButton(onClick = { deleting = host }) { Icon(Icons.Filled.Delete, contentDescription = "移除 ${host.label}") }
                         }
                     }

@@ -112,6 +112,10 @@ private sealed interface Entry {
         override val key = "c${confirmation.id}"
     }
 
+    class Failure(val detail: String, runId: String) : Entry {
+        override val key = "failure-$runId"
+    }
+
     data object Queue : Entry {
         override val key = "queue"
     }
@@ -195,14 +199,21 @@ fun ChatScreen(
     val busy = session.running || session.pending
     val entries = remember(rev, sessionId) {
         buildList<Entry> {
-            processTurns(session.messages, session.running || session.pending, session.run?.state in setOf("cancelled", "interrupted", "failed")).forEach { turn ->
+            val run = session.run
+            val failure = run?.takeIf { !busy && it.state == "failed" }
+            // The terminal event and the run receipt often carry the same error.
+            val last = session.messages.lastOrNull()
+            val messages = if (failure != null && last?.kind == "error" && last.text == failure.error) {
+                session.messages.dropLast(1)
+            } else session.messages
+            processTurns(messages, busy, run?.state in setOf("cancelled", "interrupted", "failed")).forEach { turn ->
                 turn.user?.let { add(Entry.Message(it)) }
                 if (turn.process.isNotEmpty()) add(Entry.Process(turn.process, turn.open))
                 turn.answer?.let { add(Entry.Message(it)) }
             }
             session.confirmations.forEach { add(Entry.Approval(it)) }
             if (session.queue.items.isNotEmpty()) add(Entry.Queue)
-            val run = session.run
+            if (failure != null) add(Entry.Failure(failure.error, failure.id))
             if (!busy && run?.canContinue == true) add(Entry.Continue)
         }.asReversed()
     }
@@ -291,6 +302,13 @@ fun ChatScreen(
                     }
                 }
             }
+            if (session.deliveryUncertain && session.draft == session.sentDraft) {
+                Text(
+                    "还没收到电脑的确认，草稿已保留。请先查看会话，避免重复发送。",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
             MediaComposer(client, session, link, queued = busy)
         } },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -329,6 +347,7 @@ fun ChatScreen(
                         is Entry.Approval -> ApprovalCard(entry.confirmation) { approved, answers ->
                             client.confirm(session, entry.confirmation.id, approved, answers)
                         }
+                        is Entry.Failure -> RunFailureCard(entry.detail)
                         Entry.Queue -> QueueCard(client, session, session.queue)
                         Entry.Continue -> ContinueRow { client.continueRun(session) }
                     }
@@ -614,6 +633,28 @@ private fun ContinueRow(onContinue: () -> Unit) {
             Icon(Icons.Filled.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
             Text("任务未完成，已保存的执行结果可以继续", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             Button(onClick = onContinue) { Text("继续执行") }
+        }
+    }
+}
+
+internal fun runFailureLabel(detail: String): String = when {
+    detail.contains("does not support streaming", ignoreCase = true) ->
+        "电脑已收到消息，但当前模型服务不支持流式回复。请切换模型或检查电脑端的模型配置。"
+    detail.contains("API error 503", ignoreCase = true) ->
+        "电脑已收到消息，但模型服务暂时不可用（503）。"
+    else -> "电脑已收到消息，但任务执行失败。"
+}
+
+@Composable
+private fun RunFailureCard(detail: String) {
+    var expanded by rememberSaveable(detail) { mutableStateOf(false) }
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+        Column(Modifier.padding(12.dp)) {
+            Text(runFailureLabel(detail), style = MaterialTheme.typography.bodyMedium)
+            if (detail.isNotBlank()) {
+                TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "收起详情" else "错误详情") }
+                if (expanded) SelectionContainer { Text(detail, style = MaterialTheme.typography.bodySmall) }
+            }
         }
     }
 }

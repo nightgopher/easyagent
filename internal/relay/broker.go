@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -149,6 +150,7 @@ func (b *Broker) host(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
+	started := time.Now()
 	control := newControl(ws)
 	defer control.Close()
 	id := r.URL.Query().Get("route_id")
@@ -176,6 +178,11 @@ func (b *Broker) host(w http.ResponseWriter, r *http.Request) {
 	for {
 		_, _, err := ws.ReadMessage()
 		if err != nil {
+			b.mu.Lock()
+			replaced := b.hosts[id] != h
+			active := len(h.streams)
+			b.mu.Unlock()
+			slog.Info("relay control disconnected", "cause", disconnectKind(err), "replaced", replaced, "streams", active, "duration_ms", time.Since(started).Milliseconds())
 			return
 		}
 	}

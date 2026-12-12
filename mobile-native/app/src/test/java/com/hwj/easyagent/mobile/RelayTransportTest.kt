@@ -40,7 +40,7 @@ class RelayTransportTest {
                 return OkHttpClient.Builder().sslSocketFactory(tls.socketFactory, trust).pingInterval(20, TimeUnit.SECONDS).build()
             }
             RelayTransport(code.relay, outer()).use { transport ->
-                val http = transport.configure(OkHttpClient.Builder()).callTimeout(15, TimeUnit.SECONDS).build()
+                val http = transport.configure(OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS)).callTimeout(15, TimeUnit.SECONDS).build()
                 val base = code.relay.baseUrl
                 fun get(path: String, token: String = ""): Response = http.newCall(Request.Builder().url(base + path).header("Authorization", "Bearer $token").build()).execute()
                 get("/sessions").use { assertEquals(401, it.code) }
@@ -57,14 +57,27 @@ class RelayTransportTest {
                 get("/attachment", token).use { assertArrayEquals(payload, it.body!!.bytes()) }
                 http.newCall(Request.Builder().url("$base/echo").header("Authorization", "Bearer $token").post(payload.toRequestBody()).build()).execute().use { assertArrayEquals(payload, it.body!!.bytes()) }
                 val echoed = CountDownLatch(1)
+                val resumed = CountDownLatch(1)
                 val disconnected = CountDownLatch(1)
                 val ws = http.newWebSocket(Request.Builder().url(base.replaceFirst("https", "wss") + "/ws").header("Authorization", "Bearer $token").build(), object : WebSocketListener() {
                     override fun onOpen(webSocket: WebSocket, response: Response) { webSocket.send("private chat") }
-                    override fun onMessage(webSocket: WebSocket, text: String) { if (text == "private chat") echoed.countDown() }
+                    override fun onMessage(webSocket: WebSocket, text: String) {
+                        if (text == "private chat") echoed.countDown()
+                        if (text == "after refresh") resumed.countDown()
+                    }
                     override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { disconnected.countDown() }
                     override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { disconnected.countDown() }
                 })
                 assertTrue("chat did not echo over inner TLS", echoed.await(15, TimeUnit.SECONDS))
+                // Optional long run crosses the HTTP idle and relay read deadlines.
+                if (System.getenv("EA_RELAY_SOAK") == "1") {
+                    assertFalse("idle chat disconnected", disconnected.await(80, TimeUnit.SECONDS))
+                }
+                repeat(12) {
+                    get("/sessions/fixture/run", token).use { assertEquals(200, it.code) }
+                }
+                assertTrue(ws.send("after refresh"))
+                assertTrue("chat lost after refresh", resumed.await(10, TimeUnit.SECONDS))
                 fun control(path: String) = OkHttpClient().newCall(Request.Builder().url(fixture.getString("control_url") + path).header("Authorization", "Bearer " + fixture.getString("control_token")).build()).execute().use { assertEquals(200, it.code) }
                 control("/restart")
                 assertTrue("broker restart must close the old chat", disconnected.await(10, TimeUnit.SECONDS))

@@ -92,6 +92,7 @@ data class UserQuestion(
 /** GET /sessions/{id}/info 的子集：权限模式、当前模型与上下文占用。 */
 @Serializable
 data class SessionInfo(
+    val workspace: String = "",
     @SerialName("access_mode") val accessMode: String = "",
     val provider: String = "",
     val model: String = "",

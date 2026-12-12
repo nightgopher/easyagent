@@ -18,7 +18,7 @@ import java.net.SocketTimeoutException
 import java.net.URI
 import java.util.concurrent.TimeUnit
 
-class ApiException(message: String, val status: Int = 0) : Exception(message)
+class ApiException(message: String, val status: Int = 0, cause: Throwable? = null) : Exception(message, cause)
 
 /** Reads up to [limit] bytes (InputStream.readNBytes needs API 33). */
 internal fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
@@ -122,13 +122,14 @@ class ApiClient internal constructor(val baseUrl: String, private val token: Str
                 if (data.isBlank()) JsonNull else runCatching { wireJson.parseToJsonElement(data) }.getOrElse { throw ApiException("服务响应格式无效") }
             }
         } catch (e: SocketTimeoutException) {
-            throw ApiException("服务处理超时，草稿已保留")
+            throw ApiException("服务处理超时，草稿已保留", cause = e)
         } catch (e: IOException) {
-            throw ApiException("无法连接服务，请检查主机地址和网络")
+            throw ApiException("无法连接服务，请检查主机地址和网络", cause = e)
         }
     }
 
     private fun errorMessage(code: Int, data: String): String {
+        if (code == 401 && relayTransport != null) return "此手机的配对已失效，请重新扫码（HTTP 401）"
         if (code == 401 || code == 403) return "服务拒绝访问（HTTP $code），请检查认证或权限"
         val parsed = runCatching { wireJson.parseToJsonElement(data).obj() }.getOrNull()
         var message = parsed?.getString("error").orEmpty().ifEmpty { parsed?.getString("message").orEmpty() }

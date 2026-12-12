@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math/big"
 	"net"
 	"net/http"
@@ -476,6 +477,7 @@ func (h *Host) setConnectionState(generation uint64, online bool, message string
 
 func (h *Host) run(ctx context.Context, generation uint64, state hostState) {
 	delay := time.Second
+	var offline time.Time
 	slots := make(chan struct{}, 16)
 	for ctx.Err() == nil {
 		headers := http.Header{"Authorization": {"Bearer " + state.HostToken}}
@@ -484,6 +486,10 @@ func (h *Host) run(ctx context.Context, generation uint64, state hostState) {
 			_ = response.Body.Close()
 		}
 		if err == nil {
+			if !offline.IsZero() {
+				slog.Info("relay host reconnected", "offline_ms", time.Since(offline).Milliseconds())
+				offline = time.Time{}
+			}
 			h.setConnectionState(generation, true, "")
 			delay = time.Second
 			conn := newControl(ws)
@@ -507,6 +513,17 @@ func (h *Host) run(ctx context.Context, generation uint64, state hostState) {
 			}
 			stop()
 			_ = conn.Close()
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		if offline.IsZero() {
+			offline = time.Now()
+			status := 0
+			if response != nil {
+				status = response.StatusCode
+			}
+			slog.Warn("relay host disconnected", "cause", disconnectKind(err), "http_status", status)
 		}
 		message := "中继连接中断，正在自动重连"
 		if response != nil && response.StatusCode == 401 {
