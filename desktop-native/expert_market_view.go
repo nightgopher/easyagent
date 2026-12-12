@@ -245,7 +245,7 @@ func (a *preview) expertMarketDetail(t nativeExpertTemplate, byID map[string]nat
 			}
 			a.action("返回列表").Style(style.AlignSelf(style.Center)).OnClick(tap(func() { s.ExpertDetail = "" }))
 			if installed {
-				a.action("去我的 Agent").OnClick(tap(func() {
+				a.action("去我的专家").OnClick(tap(func() {
 					s.ExpertDetail = ""
 					s.ExpertTab = "agents"
 					a.refreshBusiness()

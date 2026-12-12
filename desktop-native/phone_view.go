@@ -187,7 +187,7 @@ func (a *preview) phonePortraitSessions() {
 		})
 		ui.Row().Style(style.Gap(8)).Children(func() {
 			flatButton("user", "管家").Style(style.Grow(1), style.Height(44)).Disabled(live(func() bool { return !l.Connected || l.Loading["steward"] })).OnClick(tap(a.openSteward))
-			flatButton("activity", "任务跟进").Style(style.Grow(1), style.Height(44)).OnClick(tap(func() { a.openWork(); a.Sidebar = false }))
+			flatButton("activity", "任务中心").Style(style.Grow(1), style.Height(44)).OnClick(tap(func() { a.openWork(); a.Sidebar = false }))
 		})
 		a.phoneSearchInput(style.Width(style.Fill), style.Height(44), style.Padding(8, 12), style.Background(searchSurface()), style.BorderWidth(1), style.BorderColor(style.Palette.Border))
 		ui.Show(live(func() bool { return strings.TrimSpace(a.Search) != "" }), func() {
@@ -224,7 +224,7 @@ func (a *preview) phoneLandscapeSessions() {
 		ui.Column().Style(style.Width(190), style.Padding(12), style.Gap(8), style.Background(style.Palette.Surface), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 1, 0, 0)).Children(func() {
 			flatButton("plus", "新建会话").Style(style.Width(style.Fill), style.Height(48), style.Justify(style.Start), style.Background(style.Palette.Accent), style.TextColor(style.Palette.AccentText)).Disabled(live(func() bool { return !l.Connected || l.Loading["create-session"] })).OnClick(tap(a.newSession))
 			flatButton("user", "管家").Style(style.Width(style.Fill), style.Height(44), style.Justify(style.Start)).Disabled(live(func() bool { return !l.Connected || l.Loading["steward"] })).OnClick(tap(a.openSteward))
-			flatButton("activity", "任务跟进").Style(style.Width(style.Fill), style.Height(44), style.Justify(style.Start)).OnClick(tap(func() { a.openWork(); a.Sidebar = false }))
+			flatButton("activity", "任务中心").Style(style.Width(style.Fill), style.Height(44), style.Justify(style.Start)).OnClick(tap(func() { a.openWork(); a.Sidebar = false }))
 			ui.Spacer()
 			host := flatButton("laptop", live(func() string { return a.Settings.host().Name })).Label("切换运行主机").Style(style.Width(style.Fill), style.Height(44), style.MinWidth(0), style.Overflow(style.Clip), style.Justify(style.Start)).OnClick(tap(func() { a.toggleMenu(&a.HostMenu) }))
 			a.menuPanel(host, &a.HostMenu, func(panel ui.Element) {

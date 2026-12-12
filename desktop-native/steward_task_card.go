@@ -27,9 +27,13 @@ func (a *preview) tickStewardTasks() {
 	if !l.Connected || l.Client == nil || a.Settings.Open || l.Work.Open || len(a.Sessions) == 0 {
 		return
 	}
+	a.pollReviews()
 	s := a.current()
 	if s.AgentID != desktopStewardID || time.Now().Before(s.StewardTaskPoll) {
 		return
+	}
+	if (s.StewardOverview || len(s.Messages) == 0) && !l.Loading[overviewKey] {
+		a.resource(overviewKey, "/work?view=all&limit=30")
 	}
 	s.StewardTaskPoll = time.Now().Add(5 * time.Second)
 	if l.Data["business-agents"] == nil && !l.Loading["business-agents"] && l.ResourceErrors["business-agents"] == "" {
@@ -85,6 +89,9 @@ func taskStatusLabel(m *message, v map[string]any, unavailable bool) string {
 		return "状态暂不可用"
 	}
 	status := map[string]string{"running": "正在处理", "waiting_confirmation": "等待确认", "completed": "本轮已结束", "failed": "执行失败", "cancelled": "已取消", "interrupted": "执行中断", "idle": "尚未开始"}[str(v["state"])]
+	if progress := str(v["progress"]); progress != "" && str(v["state"]) == "running" {
+		status = progress
+	}
 	if status == "" {
 		status = "正在读取状态"
 	}

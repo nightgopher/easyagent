@@ -86,6 +86,8 @@ type liveState struct {
 	QRImage                                                                []byte
 	QRBitmap                                                               *ui.Bitmap
 	RemoteAccess                                                           nativeRemoteAccess
+	DirectPair                                                             *directPair
+	DirectPairNote                                                         string
 	Direct                                                                 nativeDirectAccess
 	Voice                                                                  voiceRecorder
 	VoiceOwner                                                             *session
@@ -340,6 +342,9 @@ func (a *preview) liveTick() bool {
 		a.pollQR()
 		changed = true
 	}
+	if a.updateDirectPair() {
+		changed = true
+	}
 	if a.Settings.Open && a.Settings.Tab == "remote-access" && a.Settings.host().Local && time.Now().After(l.RemoteAccess.NextPoll) && !l.Loading["remote-access"] && !l.Loading["remote-save"] && !l.Loading["remote-pair"] && !l.Loading["remote-revoke"] {
 		l.RemoteAccess.NextPoll = time.Now().Add(3 * time.Second)
 		a.resource("remote-access", "/remote-access")
@@ -454,6 +459,9 @@ func (a *preview) resource(key, path string) {
 					next["graph"] = old["graph"]
 				}
 			}
+			if strings.HasPrefix(key, "steward-task/review/") && str(object(value)["state"]) == "ready" && !boolean(object(value)["quiet"]) {
+				l.Notice = "管家 · 专家回复已汇总"
+			}
 			l.Data[key] = value
 			if key == "remote-access" && remoteGeneration == l.RemoteAccess.Generation && !boolean(object(value)["pairing"]) && !l.Loading["remote-pair"] {
 				l.RemoteAccess.Payload, l.RemoteAccess.Bitmap = "", nil
@@ -493,6 +501,10 @@ func (a *preview) connectLive() {
 	l.SelectAfterRefresh = ""
 	l.TaskIndexReady = false
 	l.NextSessionRefresh = time.Time{}
+	for _, k := range []string{"steward-policy", "policy-write", "feishu-probe", "feishu"} {
+		delete(l.Data, k)
+		delete(l.ResourceErrors, k)
+	}
 	delete(l.Data, "permissions")
 	delete(l.ResourceErrors, "permissions")
 	delete(l.Data, "builtin-tools")
@@ -512,7 +524,6 @@ func (a *preview) connectLive() {
 	delete(l.ResourceErrors, "work-save")
 	l.Market = nativeMarketState{}
 	l.NewWorkspace = false
-	a.NewMenu = false
 	a.Settings.SkillDetail = ""
 	for _, key := range []string{"market", "installed", "sections", "skill-detail", localSkillsKey, "capabilities"} {
 		delete(l.Data, key)
@@ -561,6 +572,7 @@ func (a *preview) connectLive() {
 			l.Connecting = false
 			a.refreshLiveSessions("")
 			a.resource("business-agents", "/agents")
+			a.resource("business-teams", "/teams")
 			a.resource("workflows", "/dynamic-workflows")
 			a.resource("permissions", "/settings/permissions")
 			a.refreshModels()
@@ -902,6 +914,7 @@ func (a *preview) createBoundSession(draft, workspace, application, agentID stri
 			s.Draft = origin.Draft
 			s.Attachments = origin.Attachments
 			s.FileReferences = origin.FileReferences
+			s.SelectedTeam = origin.SelectedTeam
 			s.SelectedExpertID, s.SelectedExpertName = origin.SelectedExpertID, origin.SelectedExpertName
 			for i, item := range a.Sessions {
 				if item == origin {
@@ -945,6 +958,7 @@ func (a *preview) createBoundSession(draft, workspace, application, agentID stri
 }
 func (a *preview) submitLive() {
 	s := a.current()
+	s.StewardOverview = false
 	l := a.Live
 	if l.Loading["permission/"+s.RemoteID] {
 		return
@@ -985,6 +999,10 @@ func (a *preview) submitLive() {
 			return
 		}
 	}
+	if text == "/new" {
+		a.executeLiveCommand(text)
+		return
+	}
 	if s.SelectedExpertID != "" {
 		if len(s.Attachments) > 0 || len(s.FileReferences) > 0 {
 			l.Error = "专家使用独立会话，请先移除附件和文件引用，打开专家对话后重新添加。"
@@ -999,10 +1017,23 @@ func (a *preview) submitLive() {
 			return
 		}
 		id, original := s.SelectedExpertID, s.Draft
+		if s.SelectedTeam {
+			for _, team := range a.teams() {
+				if team.ID == id && !team.Disabled {
+					a.createTeamConversation(team, s, original)
+					return
+				}
+			}
+			if l.Data["business-teams"] == nil && !l.Loading["business-teams"] {
+				a.resource("business-teams", "/teams")
+			}
+			l.Error = "专家团暂不可用，请重新选择。草稿已保留。"
+			return
+		}
 		a.createBoundSession(original, "", "business", id, func(target *session) {
-			if s.Draft == original {
+			if s.Draft == original && s.SelectedExpertID == id && !s.SelectedTeam {
 				s.Draft = ""
-				s.SelectedExpertID, s.SelectedExpertName = "", ""
+				s.clearRecipient()
 			}
 		})
 		return
@@ -1227,6 +1258,7 @@ func (a *preview) closeLive() {
 		return
 	}
 	l := a.Live
+	a.cancelDirectPair()
 	a.stopSpeech()
 	if phoneClient {
 		a.closePairCamera()

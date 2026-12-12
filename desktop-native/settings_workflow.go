@@ -79,7 +79,7 @@ func (a *preview) liveWorkflowSettings() {
 			a.settingsCard("workflow-detail-card", func() {
 				ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
 					icon("activity")
-					a.heading(live(func() string { return str(detail.Get()["name"]) }))
+					a.settingsTitle(live(func() string { return str(detail.Get()["name"]) }))
 					remountOn(status.Get, func() { a.workflowStatusBadge(status.Peek()) })
 					ui.Spacer()
 					a.action("在工作区侧栏打开").OnClick(tap(func() { a.openWorkflowWorkbench(l.WorkflowSelected) }))
@@ -135,7 +135,7 @@ func (a *preview) liveWorkflowSettings() {
 			nodes := derived(func() []any { return list(state.Get()["nodes"]) })
 			ui.Show(live(func() bool { return len(nodes.Get()) > 0 }), func() {
 				a.settingsCard("workflow-steps-card", func() {
-					a.heading("执行步骤")
+					a.settingsTitle("执行步骤")
 					ui.For(indexedItems(nodes.Get), func(item indexed[any]) int { return item.Index }, func(item indexed[any]) {
 						n, idx := object(item.Item), item.Index
 						label := live(func() string {

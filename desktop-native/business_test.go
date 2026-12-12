@@ -59,7 +59,7 @@ func TestBusinessManagementLayouts(t *testing.T) {
 						}
 					}
 					tt := ui.NewTester(a.View, float32(width), 820)
-					for _, label := range []string{"创建 Agent", "添加来源", "保存来源", "保存 Agent", "保存记忆", "确认发布", "保存向量模型", "测试已保存的模型"} {
+					for _, label := range []string{"创建专家", "添加来源", "保存来源", "保存专家", "保存记忆", "确认发布", "保存向量模型", "测试已保存的模型"} {
 						if box, ok := tt.Find(label); ok && box.W > 190 {
 							t.Fatalf("stretched action %s: %+v", label, box)
 						}
@@ -105,8 +105,7 @@ func TestBusinessDraftGuardAndBoundSessionPayload(t *testing.T) {
 	}
 	a.Live.Confirm.Action()
 	a.Live.Confirm = nil
-	a.current().AgentID = "agent-support"
-	a.newSession()
+	a.startBusinessSession("agent-support")
 	waitNative(t, a, func() bool { return a.current().RemoteID == "created" && !a.Live.Loading["create-session"] })
 	body := <-request
 	if len(body) != 1 || body["agent_id"] != "agent-support" {
@@ -146,7 +145,7 @@ func TestNativeCoreBusinessAgentLifecycle(t *testing.T) {
 	a.current().Draft = "fixture_memory_save 请记住交付偏好"
 	a.submitLive()
 	waitNative(t, a, func() bool { return a.current().Run != nil && !a.current().Running && !a.current().Sending })
-	a.newSession()
+	a.startBusinessSession(role.ID)
 	waitNative(t, a, func() bool {
 		return a.current().RemoteID != "" && a.current().RemoteID != first && a.current().Workspace != ""
 	})

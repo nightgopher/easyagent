@@ -225,6 +225,7 @@ func (a *preview) applyDirectAccess(next *directAccessConfig, rotate bool) {
 			return
 		}
 	}
+	a.cancelDirectPair()
 	notice := "直连已关闭，之前分享的地址和令牌已失效。"
 	if next != nil {
 		notice = "直连已开启：其他设备填写地址和令牌即可连接这台电脑。"
@@ -302,15 +303,48 @@ func (a *preview) applyDirectAccess(next *directAccessConfig, rotate bool) {
 	}()
 }
 
+// Only suggest a single private IPv4 on a common LAN interface. Interface
+// names are hints, not evidence of trust or reachability from the phone.
+func (d nativeDirectAccess) localChoice() string {
+	var ip string
+	for _, c := range d.Addresses {
+		addr, err := netip.ParseAddr(c.IP)
+		if err != nil || !addr.Is4() || !addr.IsPrivate() {
+			continue
+		}
+		name := strings.ToLower(c.Name)
+		if !(strings.HasPrefix(name, "en") || strings.HasPrefix(name, "eth") || strings.HasPrefix(name, "wl") || strings.HasPrefix(name, "wi-fi") || strings.HasPrefix(name, "以太网")) {
+			continue
+		}
+		if ip != "" && ip != c.IP {
+			return ""
+		}
+		ip = c.IP
+	}
+	return ip
+}
+
+func (d nativeDirectAccess) selectedIP(manual string) string {
+	if manual == "" {
+		return d.localChoice()
+	}
+	for _, c := range d.Addresses {
+		if c.IP == manual {
+			return manual
+		}
+	}
+	return ""
+}
+
 // enableDirectAccess 用当前选中的网卡地址开启直连。
 func (a *preview) enableDirectAccess() {
 	l := a.Live
-	address := a.Settings.DirectAddress
-	if address == "" && len(l.Direct.Addresses) > 0 {
-		address = l.Direct.Addresses[0].IP
-	}
-	if !slices.ContainsFunc(l.Direct.Addresses, func(candidate directAddress) bool { return candidate.IP == address }) {
-		l.Error = "所选地址已不在本机网卡上，请重新选择"
+	address := l.Direct.selectedIP(a.Settings.DirectAddress)
+	if address == "" {
+		l.Error = "请先选择连接地址"
+		if a.Settings.DirectAddress != "" {
+			l.Error = "所选地址已不在本机网卡上，请重新选择"
+		}
 		return
 	}
 	port, err := freeDirectPort(address)

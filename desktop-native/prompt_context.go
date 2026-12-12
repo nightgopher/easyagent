@@ -18,7 +18,7 @@ type fileReference struct {
 }
 
 var fileMention = regexp.MustCompile(`(?:^|\s)#([^\s#]*)$`)
-var expertMention = regexp.MustCompile(`(?:^|\s)@([^\s@]*)$`)
+var expertMention = regexp.MustCompile(`(?:^|[\s\p{Han}，。！？、])@([^\s@]*)$`)
 
 func expertQuery(text string) (string, bool) {
 	m := expertMention.FindStringSubmatch(text)
@@ -29,34 +29,26 @@ func expertQuery(text string) (string, bool) {
 }
 
 type atMentionItem struct {
-	Kind string // "expert" or "skill"
-	ID   string
-	Name string
-}
-
-func (a *preview) expertMatches(s *session) []nativeBusinessAgent {
-	query, open := expertQuery(s.Draft)
-	if !open || s.MentionDismissed == s.Draft || !a.Live.Connected {
-		return nil
-	}
-	var matches []nativeBusinessAgent
-	for _, expert := range a.businessAgents() {
-		if !expert.Disabled && expert.ID != desktopStewardID && strings.Contains(strings.ToLower(expert.Name), strings.ToLower(query)) {
-			matches = append(matches, expert)
-		}
-	}
-	return matches
+	Kind           string // expert, team or skill
+	Group, Heading string
+	ID             string
+	Name           string
 }
 
 func (a *preview) atMentionMatches(s *session) []atMentionItem {
 	query, open := expertQuery(s.Draft)
-	if !open || s.MentionDismissed == s.Draft || !a.Live.Connected {
+	if s.ExpertPicker {
+		query = s.ExpertSearch
+	} else if !open || s.MentionDismissed == s.Draft {
 		return nil
 	}
-	lowerQ := strings.ToLower(query)
-	var items []atMentionItem
-	for _, expert := range a.expertMatches(s) {
-		items = append(items, atMentionItem{Kind: "expert", ID: expert.ID, Name: expert.Name})
+	if !a.Live.Connected {
+		return nil
+	}
+	lowerQ := strings.ToLower(strings.TrimSpace(query))
+	items := a.recipientMatches(s, lowerQ)
+	if s.ExpertPicker || s.ShowAllExperts || lowerQ == "" && len(items) > 0 {
+		return items
 	}
 	seenSkill := map[string]bool{}
 	collectSkills := func(rawList []any) {
@@ -102,9 +94,11 @@ func (a *preview) completeExpert(s *session) {
 	if len(matches) == 0 {
 		return
 	}
-	chosen := matches[(s.MentionIndex%len(matches)+len(matches))%len(matches)]
+	a.chooseMention(s, matches[(s.MentionIndex%len(matches)+len(matches))%len(matches)])
+}
+func (a *preview) chooseMention(s *session, chosen atMentionItem) {
 	prefix := s.Draft
-	if at := strings.LastIndex(s.Draft, "@"); at >= 0 {
+	if at := strings.LastIndex(s.Draft, "@"); at >= 0 && !s.ExpertPicker {
 		prefix = s.Draft[:at]
 	}
 	switch chosen.Kind {
@@ -115,25 +109,40 @@ func (a *preview) completeExpert(s *session) {
 			s.Draft = prefix + "@" + chosen.Name + "（agent_id: " + chosen.ID + "） "
 		} else {
 			s.Draft = prefix
+			s.SelectedTeam = chosen.Kind == "team"
 			s.SelectedExpertID, s.SelectedExpertName = chosen.ID, chosen.Name
 		}
 	}
+	s.ExpertPicker = false
+	s.ShowAllExperts = false
+	s.ExpertSearch = ""
+	s.MentionIndex = 0
 	a.ReturnToComposer = true
 }
 
 // mentionPanel follows the typed query while letting an outside press or
 // Escape dismiss suggestions for the current draft.
-func (a *preview) mentionPanel(anchor ui.Element, s *session, active func() bool, body func()) {
+func (a *preview) mentionPanel(anchor ui.Element, s *session, active func() bool, expert bool, body func()) {
 	shown := ui.NewSignal(false)
-	ui.Watch(live(func() bool { return active() && s.MentionDismissed != s.Draft }), func(value, _ bool) { shown.Set(value) })
+	ui.Watch(live(func() bool { return active() && (s.MentionDismissed != s.Draft || expert && s.ExpertPicker) }), func(value, _ bool) { shown.Set(value) })
 	ui.Watch(shown.Get, func(value, previous bool) {
+		if previous && !value && expert {
+			s.ExpertPicker = false
+			s.ShowAllExperts = false
+			s.ExpertSearch = ""
+			touch()
+		}
 		if previous && !value && active() && s.MentionDismissed != s.Draft {
 			s.MentionDismissed = s.Draft
 			touch()
 		}
 	})
 	ui.PopoverBase(anchor, shown, func(panel ui.Element) {
-		panel.Label("引用建议").Style(style.Width(max(260, anchor.Bounds().W)), style.Padding(6), style.Gap(4), style.Radius(8), style.Background(style.Palette.SurfaceHover), style.BorderWidth(1), style.BorderColor(style.Palette.Border))
+		width := max(260, anchor.Bounds().W)
+		if expert {
+			width = min(width, 460)
+		}
+		panel.Label("引用建议").Style(style.Width(width), style.Padding(6), style.Gap(4), style.Radius(8), style.Background(style.Palette.SurfaceHover), style.BorderWidth(1), style.BorderColor(style.Palette.Border))
 		panel.OverlayShortcut(0, ui.KeyEscape, tap(func() { shown.Set(false); a.ReturnToComposer = true }))
 		body()
 	}, ui.Placement{Side: ui.SideTop, Align: style.Start, Offset: 8})
@@ -141,10 +150,10 @@ func (a *preview) mentionPanel(anchor ui.Element, s *session, active func() bool
 
 func (a *preview) promptExpertMentions(anchor ui.Element, s *session) {
 	l := a.Live
-	active := func() bool { _, open := expertQuery(s.Draft); return open && l.Connected }
-	for _, resource := range []struct{ key, path string }{{"business-agents", "/agents"}, {"mention-skills", "/skills/local"}} {
+	active := func() bool { _, open := expertQuery(s.Draft); return (open || s.ExpertPicker) && l.Connected }
+	for _, resource := range []struct{ key, path string }{{"business-agents", "/agents"}, {"business-teams", "/teams"}, {"mention-skills", "/skills/local"}} {
 		ui.Watch(live(func() bool {
-			return active() && s.MentionDismissed != s.Draft && l.Data[resource.key] == nil && !l.Loading[resource.key] && l.ResourceErrors[resource.key] == ""
+			return active() && (s.MentionDismissed != s.Draft || s.ExpertPicker) && l.Data[resource.key] == nil && !l.Loading[resource.key] && l.ResourceErrors[resource.key] == ""
 		}), func(load, _ bool) {
 			if load {
 				a.resource(resource.key, resource.path)
@@ -153,8 +162,29 @@ func (a *preview) promptExpertMentions(anchor ui.Element, s *session) {
 		})
 	}
 	matches := derived(func() []atMentionItem { return a.atMentionMatches(s) })
-	a.mentionPanel(anchor, s, active, func() {
-		menuCaption("引用专家或技能 · Enter/Tab 选择")
+	a.mentionPanel(anchor, s, active, true, func() {
+		ui.Show(live(func() bool { return s.ExpertPicker }), func() {
+			input := textInputBase(&s.ExpertSearch).Placeholder("搜索专家或专家团…")
+			input.Label("搜索专家或专家团").Style(style.FontSize(13), style.Padding(9, 10), style.Background(searchSurface()), style.Radius(6), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).AutoFocus()
+			input.OnChange(tap(func() { s.MentionIndex = 0; s.MentionJump = true }))
+			input.OnTextKey(tapB1(func(e ui.TextKey) bool {
+				if input.Composing() || len(matches.Get()) == 0 {
+					return false
+				}
+				switch e.Key {
+				case ui.KeyDown:
+					s.MentionIndex++
+				case ui.KeyUp:
+					s.MentionIndex--
+				case ui.KeyEnter, ui.KeyTab:
+					a.completeExpert(s)
+				default:
+					return false
+				}
+				s.MentionJump = true
+				return true
+			}))
+		}, func() { menuCaption("输入名称搜索专家、专家团或技能 · ↑↓ 切换 · Enter 选择") })
 		ui.Show(live(func() bool { return l.Loading["business-agents"] && len(matches.Get()) == 0 }), func() { a.note("正在加载专家与技能…") })
 		ui.Show(live(func() bool { return l.ResourceErrors["business-agents"] != "" && len(matches.Get()) == 0 }), func() {
 			a.note(live(func() string { return l.ResourceErrors["business-agents"] }))
@@ -162,24 +192,29 @@ func (a *preview) promptExpertMentions(anchor ui.Element, s *session) {
 		})
 		ui.Show(live(func() bool {
 			return len(matches.Get()) == 0 && !l.Loading["business-agents"] && l.ResourceErrors["business-agents"] == ""
-		}), func() { a.note("没有匹配的专家或技能") })
-		ui.ScrollView().Label("专家与技能列表").Style(style.MaxHeight(260)).Children(func() {
+		}), func() { a.note("没有匹配项，请换个名称搜索，或前往管理专家。") })
+		ui.ScrollView().Label("专家与技能列表").Style(style.MaxHeight(228)).Children(func() {
 			ui.For(indexedItems(matches.Get), func(entry indexed[atMentionItem]) int { return entry.Index }, func(entry indexed[atMentionItem]) {
-				item, index := entry.Item, entry.Index
-				iconName, label := "user", "专家 · "+item.Name
-				if item.Kind == "skill" {
-					iconName, label = "sparkle", "技能 · "+item.Name
-				}
-				selected := live(func() bool { n := len(matches.Get()); return n > 0 && (s.MentionIndex%n+n)%n == index })
-				row := menuOption(iconName, label, selected).OnClick(tap(func() { s.MentionIndex = index; a.completeExpert(s) }))
-				ui.Watch(live(func() bool { return s.MentionJump && selected() }), func(jump, _ bool) {
-					if jump {
-						row.ScrollIntoView(ui.ScrollIntoViewOptions{})
-						s.MentionJump = false
-						touch()
-					}
-				})
+				a.recipientRow(s, entry.Item, entry.Index, matches.Get)
 			})
+		})
+		ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+			ui.Show(live(func() bool {
+				q, _ := expertQuery(s.Draft)
+				if s.ExpertPicker {
+					q = s.ExpertSearch
+				}
+				return q == ""
+			}), func() {
+				flatButton("user", live(func() string {
+					if s.ShowAllExperts {
+						return "最近与收藏"
+					}
+					return "查看全部专家"
+				})).OnClick(tap(func() { s.ShowAllExperts = !s.ShowAllExperts; s.MentionIndex = 0; s.MentionJump = true }))
+			})
+			ui.Spacer()
+			flatButton("settings", "管理专家").OnClick(tap(func() { s.ExpertPicker = false; s.MentionDismissed = s.Draft; a.openCapabilities("agents") }))
 		})
 	})
 }
@@ -243,7 +278,10 @@ func (a *preview) completeMention(s *session) {
 }
 func (a *preview) promptFileMentions(anchor ui.Element, s *session) {
 	l := a.Live
-	active := func() bool { _, open := mentionQuery(s.Draft); return open && s.RemoteID != "" && s.Workspace != "" }
+	active := func() bool {
+		_, open := mentionQuery(s.Draft)
+		return !s.ExpertPicker && open && s.RemoteID != "" && s.Workspace != ""
+	}
 	type request struct {
 		session, workspace string
 		load               bool
@@ -259,7 +297,7 @@ func (a *preview) promptFileMentions(anchor ui.Element, s *session) {
 		}
 	})
 	matches := derived(func() []string { return a.mentionMatches(s) })
-	a.mentionPanel(anchor, s, active, func() {
+	a.mentionPanel(anchor, s, active, false, func() {
 		menuCaption("引用工作区文件 · Enter/Tab 选择")
 		key := "mention/" + s.RemoteID
 		ui.Show(live(func() bool { return l.ResourceErrors[key] != "" }), func() {

@@ -12,8 +12,8 @@ func (a *preview) mcpSettings() {
 	s := &a.Settings
 	projectKey := derived(func() string { return s.host().ID + "\x00" + s.Workspace })
 	s.ProjectTrust = s.ProjectTrustByWorkspace[projectKey.Peek()]
-	ui.Row().Children(func() {
-		a.heading("MCP 工具连接")
+	ui.Row().Style(style.Align(style.Center)).Children(func() {
+		a.settingsTitle("MCP 工具连接")
 		ui.Spacer()
 		a.action("刷新").OnClick(tap(func() { s.message("演示工具目录已刷新。") }))
 	})
@@ -288,7 +288,7 @@ func (a *preview) feishuSettings() {
 	ui.Show(live(func() bool { return s.host().Local }), func() {
 
 		a.heading("快速绑定（扫码登录）")
-		a.note("使用飞书手机客户端扫码授权，保存后启动飞书桥接。此预览未接入授权服务。")
+		a.note("使用飞书手机客户端扫码授权，保存后启动飞书机器人。此预览未接入授权服务。")
 		ui.Show(live(func() bool { return !s.QR }), func() {
 
 			a.primary("扫码绑定飞书机器人").OnClick(tap(func() {
@@ -325,15 +325,15 @@ func (a *preview) feishuSettings() {
 			})
 
 		})
-		a.heading("飞书桥接（本机）")
+		a.heading("飞书连接（本机）")
 		status := "已停止"
 		if s.Bridge {
 			status = "运行中（演示）"
 		}
 		a.note(live(func() string { return a.tr("当前状态：") + a.tr(status) }))
-		action := "启动飞书桥接"
+		action := "启动飞书机器人"
 		if s.Bridge {
-			action = "停止飞书桥接"
+			action = "停止飞书机器人"
 		}
 		a.action(action).Disabled(live(func() bool { return !s.FeishuSaved })).OnClick(tap(func() {
 			s.Bridge = !s.Bridge
@@ -344,7 +344,7 @@ func (a *preview) feishuSettings() {
 
 		a.heading("服务状态")
 		ui.Box().Style(style.Columns(style.Repeat(3, style.Fr(1))), style.Gap(20)).Children(func() {
-			ui.For(indexedItems(func() []string { return []string{"Agent", "飞书桥接", "服务托管"} }), func(entry indexed[string]) int { return entry.Index }, func(entry indexed[string]) {
+			ui.For(indexedItems(func() []string { return []string{"Agent", "飞书连接", "服务托管"} }), func(entry indexed[string]) int { return entry.Index }, func(entry indexed[string]) {
 				_, service := entry.Index, entry.Item
 
 				ui.Column().Style(style.Gap(6)).Children(func() {
@@ -361,7 +361,7 @@ func (a *preview) feishuSettings() {
 	a.input("App ID", &s.AppID, "cli_…", false).ReadOnly(live(func() bool { return s.FeishuSaved }))
 	a.input("App Secret", &s.AppSecret, "演示输入（不保存）", true)
 	a.note("此预览不保存真实密钥，仅用于检查表单和状态变化。")
-	a.primary("保存并重启桥接").Disabled(live(func() bool {
+	a.primary("保存并重启机器人").Disabled(live(func() bool {
 		return strings.TrimSpace(s.AppID) == "" || (!s.FeishuSaved && strings.TrimSpace(s.AppSecret) == "")
 	})).OnClick(tap(func() {
 		s.FeishuSaved = true
@@ -434,43 +434,134 @@ func (a *preview) feishuShortcut() {
 }
 func (a *preview) connectorSettings() {
 	s := &a.Settings
-	statusLabel := live(func() string {
-		status := "未运行"
+	info := func() map[string]any {
+		if a.Live == nil {
+			return nil
+		}
+		return object(a.Live.Data["feishu"])
+	}
+	status := derived(func() string {
 		if l := a.Live; l != nil {
-			m := object(l.Data["feishu"])
+			m := info()
 			switch {
 			case l.Loading["feishu"]:
-				status = "正在读取…"
-			case !l.Connected || l.ResourceErrors["feishu"] != "" || len(m) == 0:
-				status = "状态未知"
+				return "正在读取…"
+			case !l.Connected:
+				return "主机未连接"
+			case l.ResourceErrors["feishu"] != "" || len(m) == 0:
+				return "读取失败"
 			case boolean(m["managed"]):
-				status = "由运行主机管理"
-			case boolean(object(m["bridge"])["running"]):
-				status = "进程运行中"
+				return "由运行主机管理"
+			case !boolean(m["secret_configured"]):
+				return "未配置"
+			case !boolean(object(m["bridge"])["running"]):
+				return "已停止"
+			case !boolean(m["paired"]):
+				return "运行中 · 待配对"
+			default:
+				return "运行中 · 已配对"
 			}
-		} else if s.Bridge {
-			status = "进程运行中"
 		}
-		return status
-	})
-	ui.Row().Style(style.Align(style.Center)).Children(func() {
-		a.heading("聊天软件")
-		ui.Spacer()
-		if a.Live != nil {
-			a.action("刷新").Disabled(live(func() bool { return a.Live.Loading["feishu"] })).OnClick(tap(a.loadSettingsPage))
+		if s.Bridge {
+			return "运行中"
 		}
+		return "未配置"
 	})
-	a.preferenceRow("飞书", statusLabel, func() {
-		show := ui.NewSignal(!s.Preferences.HideFeishuShortcut)
-		label := a.tr("显示在首页侧边栏")
-		ui.Switch(show, "").Label(label).OnChange(tap(func() {
-			s.Preferences.HideFeishuShortcut = !show.Peek()
-			if !s.savePreferences() {
-				s.Preferences.HideFeishuShortcut = show.Peek()
-				show.Set(!show.Peek())
-			}
-		}))
-		ui.Text(label).Style(style.FontSize(12))
-		a.action("打开").OnClick(tap(func() { a.openSettings("feishu") }))
+	unavailable := live(func() bool {
+		return a.Live != nil && (!a.Live.Connected || a.Live.Loading["feishu"] || a.Live.ResourceErrors["feishu"] != "" || len(info()) == 0)
+	})
+	a.settingsCard("feishu-summary", func() {
+		ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+			icon("feishu")
+			a.settingsTitle("飞书").Label("飞书连接器")
+			ui.Text(status.Get).Label("飞书连接状态").Style(style.FontSize(11), style.SingleLine(true), style.Padding(3, 7), style.Radius(5),
+				style.Background(style.Palette.SurfaceHover), style.TextColor(style.Palette.TextMuted),
+				style.When(live(func() bool { return status.Get() == "运行中 · 已配对" }), style.Background(style.Palette.Accent.Alpha(.12)), style.TextColor(style.Palette.Accent)),
+				style.When(live(func() bool { return status.Get() == "读取失败" }), style.TextColor(style.Palette.Danger)))
+			ui.Spacer()
+			a.action(live(func() string {
+				if status.Get() == "未配置" {
+					return "配置飞书"
+				}
+				return "管理飞书"
+			})).Disabled(unavailable).OnClick(tap(func() { a.openSettings("feishu") }))
+		})
+		if l := a.Live; l != nil {
+			a.note(live(func() string {
+				m := info()
+				switch status.Get() {
+				case "主机未连接":
+					return "连接运行主机后即可管理飞书机器人。"
+				case "正在读取…":
+					return "正在获取机器人配置和配对状态。"
+				case "读取失败":
+					return "暂时无法读取飞书配置，请点击上方「刷新」重试。"
+				case "未配置":
+					return "用飞书扫码绑定机器人，完成配对后即可通过私聊提交任务。"
+				}
+				label, name := str(m["app_id"]), str(m["name"])
+				if probe := object(l.Data["feishu-probe"]); str(probe["app_id"]) == str(m["app_id"]) && str(probe["name"]) != "" {
+					name = str(probe["name"])
+				}
+				if name != "" {
+					label = strings.TrimSuffix(name+" · "+label, " · ")
+				}
+				if last := str(object(m["bridge"])["last_message"]); last != "" {
+					label += "   最近消息 " + last
+				}
+				return label
+			}))
+			ui.Show(live(func() bool { return !unavailable() && boolean(info()["secret_configured"]) }), func() {
+				ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
+					a.action("测试连接").Disabled(live(func() bool { return l.Loading["feishu-probe"] })).OnClick(tap(func() {
+						delete(l.Data, "feishu-probe")
+						a.operation("feishu-probe", "POST", "/settings/feishu/probe", map[string]any{}, func(v any) { l.Data["feishu-probe"] = v })
+					}))
+					ui.Show(live(func() bool { return !boolean(info()["managed"]) }), func() {
+						running := func() bool { return boolean(object(info()["bridge"])["running"]) }
+						a.action(live(func() string {
+							if running() {
+								return "停止机器人"
+							}
+							return "启动机器人"
+						})).Disabled(live(func() bool { return l.Loading["bridge"] })).OnClick(tap(func() {
+							run := func(action string) {
+								a.operation("bridge", "POST", "/settings/feishu/bridge/"+action, map[string]any{}, func(v any) { l.Data["feishu"] = v })
+							}
+							if running() {
+								a.requestConfirmation("停止飞书机器人", "停止后将无法接收新消息，正在等待的回报可能中断。", func() { run("stop") })
+							} else {
+								run("restart")
+							}
+						}))
+					})
+					a.note(live(func() string {
+						if l.Loading["feishu-probe"] {
+							return "正在检测…"
+						}
+						if l.ResourceErrors["feishu-probe"] != "" {
+							return "连接失败，请检查凭据和网络。"
+						}
+						if m := object(l.Data["feishu-probe"]); str(m["app_id"]) == str(info()["app_id"]) && len(m) > 0 {
+							return "机器人凭据有效"
+						}
+						return ""
+					}))
+				})
+			})
+			a.connectorRole()
+		}
+		a.preferenceRow("显示在首页侧边栏", "仅控制入口是否显示，不影响机器人运行。", func() {
+
+			show := ui.NewSignal(!s.Preferences.HideFeishuShortcut)
+			label := a.tr("显示在首页侧边栏")
+			ui.Switch(show, "").Label(label).OnChange(tap(func() {
+				s.Preferences.HideFeishuShortcut = !show.Peek()
+				if !s.savePreferences() {
+					s.Preferences.HideFeishuShortcut = show.Peek()
+					show.Set(!show.Peek())
+				}
+			}))
+		}).Style(style.BorderWidth(0), style.Padding(10, 0, 0, 0))
 	})
 }

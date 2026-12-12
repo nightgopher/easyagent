@@ -117,3 +117,72 @@ func TestStewardDispatchAutoTracksWorkAndSendFollowUp(t *testing.T) {
 	_, err = s.sendStewardSession(ctx, taskSID, "继续检查")
 	require.Error(t, err)
 }
+
+func TestStewardReviewKeepsOriginalDeliveryAndFailure(t *testing.T) {
+	srv, _, gateway := newRunTestServer(t)
+	close(gateway.finish)
+	ctx := context.Background()
+	parent, err := srv.createSessionRecord(ctx, "coding", "", "", "")
+	require.NoError(t, err)
+	id, _, err := srv.dispatchStewardSession(ctx, stewardtools.DispatchRequest{ParentSessionID: parent, Title: "文稿"})
+	require.NoError(t, err)
+	done := make(chan struct{})
+	close(done)
+	first := &sessionRun{SessionID: id, State: "completed", done: done}
+	first.last.Text = "第一稿"
+	newer := &sessionRun{SessionID: id, State: "completed", done: done}
+	newer.last.Text = "后续修改"
+	failed := &sessionRun{SessionID: id, State: "failed", done: done}
+	failed.last.Text = "不应作为交付"
+	batch := &sessionRun{SessionID: parent, State: "completed", ID: "batch", done: done, delegated: []delegatedTask{{id, "original", "文稿"}, {id, "failed", "校验"}}}
+	srv.runs.mu.Lock()
+	srv.runs.requests["original"] = first
+	srv.runs.requests["failed"] = failed
+	srv.runs.requests["batch"] = batch
+	srv.runs.sessionLocked(id).run = newer
+	srv.runs.mu.Unlock()
+	require.Equal(t, "第一稿", srv.readDelivery(ctx, batch.delegated[0]).Reply)
+	require.Empty(t, srv.readDelivery(ctx, batch.delegated[1]).Reply)
+	srv.reviewDelegation(batch)
+	require.Equal(t, int32(1), gateway.calls.Load())
+	req := <-gateway.requests
+	require.Empty(t, req["tools"])
+	payload, err := json.Marshal(req["messages"])
+	require.NoError(t, err)
+	require.Contains(t, string(payload), "第一稿")
+	require.NotContains(t, string(payload), "后续修改")
+	require.NotContains(t, string(payload), "不应作为交付")
+	w := businessRequest(t, srv, "GET", "/sessions/"+parent+"/review?request_id=batch", nil, 200)
+	require.Contains(t, w.Body.String(), "收到 1/2")
+	w = businessRequest(t, srv, "GET", "/sessions/"+id+"/review?request_id=batch", nil, 200)
+	require.NotContains(t, w.Body.String(), "收到")
+}
+
+func TestStewardPolicyPersistsAndGuardsTools(t *testing.T) {
+	s, _, gateway := newRunTestServer(t)
+	close(gateway.finish)
+	businessRequest(t, s, "PUT", "/settings/steward", map[string]any{"mode": "direct", "quiet": true, "model": "steward-test"}, 200)
+	businessRequest(t, s, "PUT", "/settings/steward", map[string]any{"recipient": "unknown"}, 400)
+	businessRequest(t, s, "PUT", "/settings/steward", map[string]any{"mode": "bad"}, 400)
+	businessRequest(t, s, "PUT", "/settings/steward", map[string]any{"single": true}, 200)
+	p, err := s.readPolicy()
+	require.NoError(t, err)
+	require.True(t, p.Quiet && p.Single)
+	require.Equal(t, "direct", p.Mode)
+	var parent stewardSessionResponse
+	require.NoError(t, json.Unmarshal(businessRequest(t, s, "POST", "/agents/steward/session", nil, 200).Body.Bytes(), &parent))
+	run, _, err := s.startRun(parent.SessionID, "给我建议", "policy-run")
+	require.NoError(t, err)
+	<-run.done
+	require.Equal(t, p, run.policy)
+	msg := <-gateway.requests
+	require.Equal(t, "steward-test", msg["model"])
+	ctx := context.WithValue(context.Background(), runContextKey{}, run)
+	_, _, err = s.dispatchStewardSession(ctx, stewardtools.DispatchRequest{ParentSessionID: parent.SessionID, Prompt: "测试"})
+	require.ErrorContains(t, err, "禁止委派")
+	_, err = s.sendStewardSession(ctx, "test", "任务")
+	require.ErrorContains(t, err, "禁止追发")
+	single := &sessionRun{policy: stewardPolicy{Single: true}, delegated: []delegatedTask{{}}}
+	_, _, err = s.dispatchStewardSession(context.WithValue(context.Background(), runContextKey{}, single), stewardtools.DispatchRequest{ParentSessionID: parent.SessionID, Prompt: "测试"})
+	require.ErrorContains(t, err, "只能派发一个")
+}

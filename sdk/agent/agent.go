@@ -640,3 +640,29 @@ type AgentStreamEvent struct {
 	ClearedToolCallIDs []string                `json:"cleared_tool_call_ids,omitempty"`
 	Usage              ai.Usage                `json:"usage,omitempty"` // token usage from final assistant message
 }
+
+// ReviewText runs a bounded, tool-free request without reading or mutating conversation history.
+func (a *Agent) ReviewText(ctx context.Context, system, input string) (string, error) {
+	p, err := a.provider()
+	if err != nil {
+		return "", err
+	}
+	limit := 1500
+	if n := a.model.MaxTokens; n > 0 && n < limit {
+		limit = n
+	}
+	stream, err := p.Stream(ctx, ai.StreamRequest{Model: a.model, System: system, MaxTokens: &limit, Messages: []ai.Message{ai.NewTextUserMessage(input)}})
+	if err != nil {
+		return "", err
+	}
+	for range stream.Events() {
+	}
+	result, err := stream.Result()
+	if err != nil {
+		return "", err
+	}
+	if result.ErrorMsg != "" || result.StopReason == ai.StopReasonError || result.StopReason == ai.StopReasonAborted || len(result.ToolCalls) > 0 {
+		return "", fmt.Errorf("review unavailable")
+	}
+	return result.Text, nil
+}

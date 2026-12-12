@@ -70,6 +70,9 @@ func notificationID(appID, chat, messageID, callID string) string {
 
 // StartNotificationWorker ties retries to the bridge lifecycle.
 func (h *Handler) StartNotificationWorker(ctx context.Context) {
+	h.outboxMu.Lock()
+	h.reviewContext = ctx
+	h.outboxMu.Unlock()
 	if h.outbox == nil || h.client == nil {
 		return
 	}

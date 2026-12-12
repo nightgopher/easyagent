@@ -233,7 +233,7 @@ func TestAgentAndTeamShareSettingsPage(t *testing.T) {
 	a.Settings.Open = true
 	a.Settings.Tab = "agents"
 	tt := ui.NewTester(a.View, 1240, 1600)
-	for _, want := range []string{"Agent 与专家团", "我的 Agent", "专家团", "专家市场", "调研负责人", "创建 Agent"} {
+	for _, want := range []string{"Agent 与专家团", "我的专家", "专家团", "专家市场", "调研负责人", "创建专家"} {
 		if !tt.HasText(want) {
 			t.Fatalf("agents tab missing %q", want)
 		}

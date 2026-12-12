@@ -171,7 +171,7 @@ func (a *preview) speechButton(text any, label string) {
 }
 func (a *preview) speechSettings() {
 	a.settingsCard("speech-settings-card", func() {
-		a.heading("语音朗读")
+		a.settingsTitle("语音朗读")
 		if !platformSpeechAvailable() {
 			a.note("当前设备暂不支持朗读。")
 			return

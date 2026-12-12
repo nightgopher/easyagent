@@ -132,8 +132,15 @@ func (a *preview) loadSettingsPage() {
 	case "capabilities":
 		a.refreshSkillLists()
 		a.resource("companions", "/companions")
-	case "connectors":
-		a.resource("feishu", "/settings/feishu")
+	case "steward", "connectors":
+		a.resource("steward-policy", "/settings/steward")
+		if s.Tab == "connectors" {
+			a.resource("connector-mcp", "/mcp"+query(map[string]string{"workspace": s.Workspace}))
+			a.resource("feishu", "/settings/feishu")
+			a.resource("business-agents", "/agents")
+		} else {
+			a.refreshModels()
+		}
 	case "feishu":
 		a.resource("feishu", "/settings/feishu")
 		a.resource("permissions", "/settings/permissions")
@@ -213,16 +220,12 @@ func (a *preview) saveRemoteProviderSettings() {
 
 func (a *preview) liveSettingsPage() {
 	l := a.Live
-	tab := derived(func() string { return a.Settings.Tab })
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if tab.Peek() != "connectors" && tab.Peek() != "speech" && tab.Peek() != "hooks" && tab.Peek() != "permissions" && tab.Peek() != "agents" && tab.Peek() != "teams" && tab.Peek() != "memory-knowledge" && tab.Peek() != "appearance" && tab.Peek() != "general" && tab.Peek() != "connections" && tab.Peek() != "models" && tab.Peek() != "capabilities" && tab.Peek() != "mcp" {
-		ui.Row().Children(func() {
-			a.note(live(func() string { return a.connectionLabel() }))
-			ui.Spacer()
-			a.action("刷新").OnClick(tap(a.loadSettingsPage))
-		})
-	}
-	switch tab.Peek() {
+	// The settings view remounts the page on tab changes.
+	switch a.Settings.Tab {
+	case "shortcuts":
+		a.shortcutSettings()
+	case "steward":
+		a.stewardSettings()
 	case "connectors":
 		a.connectorSettings()
 	case "workflows":
@@ -268,7 +271,6 @@ func (a *preview) liveSettingsPage() {
 	case "skillMarket":
 		a.liveMarketSettings()
 	case "feishu":
-		a.livePermissionSettings()
 		a.liveFeishuSettings()
 	}
 }
@@ -276,7 +278,7 @@ func (a *preview) unifiedModelSettings() {
 	s := &a.Settings
 	ui.Row().Style(style.Gap(4), style.Wrap(true)).Children(func() {
 		ui.For(indexedItems(func() []businessChoice {
-			return []businessChoice{{"chat", "对话"}, {"decision", "判断"}, {"asr", "ASR 语音识别"}, {"tts", "TTS 语音朗读"}, {"embedding", "Embedding 向量"}}
+			return []businessChoice{{"chat", "对话"}, {"decision", "判断"}, {"asr", "语音识别"}, {"tts", "语音朗读"}, {"embedding", "向量检索"}}
 		}), func(entry indexed[businessChoice]) int { return entry.Index }, func(entry indexed[businessChoice]) {
 			_, tab := entry.Index, entry.Item
 
@@ -346,7 +348,7 @@ func (a *preview) modelServicesSettings(tab string) {
 		a.heading("判断模型")
 		a.note("开启观察后，选中会话的新消息内容将发送到所选判断模型服务（含其上游），用于分类；观察模式只记录判断，不会静默消息，也不会代替审批。关闭后不再发送。")
 	} else {
-		a.heading("ASR 语音识别")
+		a.heading("语音识别")
 		a.note("语音输入由当前运行主机发送至所配置的识别服务。")
 	}
 	ui.Show(live(func() bool { return !(!s.ModelServicesLoaded) }), func() {
@@ -432,6 +434,17 @@ func (a *preview) liveModelSettings() {
 			ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 				a.note("新手可使用分步向导快速接入模型。")
 				ui.Spacer()
+				ui.Show(live(func() bool {
+					return s.Mode != SettingCopyDesktopMode && s.Mode != SettingCopyEasyCodeMode && !s.ModelShowChatGPT
+				}), func() {
+					a.action("配置全局模型").Style(style.AlignSelf(style.Start)).OnClick(tap(func() {
+						s.Mode = "在桌面客户端配置"
+						if s.Model == "" {
+							s.Model = str(object(object(l.Data["models"])["current"])["id"])
+						}
+						a.clearModelCheck()
+					}))
+				})
 				a.action("打开新手向导").OnClick(tap(func() {
 					s.OnboardingForce = true
 					s.OnboardingDismissed = false
@@ -441,60 +454,72 @@ func (a *preview) liveModelSettings() {
 			})
 
 		})
-		ui.Row().Children(func() {
-			a.heading(live(func() string { return SettingCopyGlobalModelConfig + a.dirtySuffix() }))
-			ui.Spacer()
-			a.action(SettingCopyRefreshModels).Disabled(live(func() bool { return busy.Peek() || l.Loading["model-list"] })).OnClick(tap(a.refreshModels))
-		})
-		currentInfo := derived(func() map[string]any { return object(object(l.Data["models"])["current"]) })
-		defaultModel := derived(func() string {
-			defaultModel := str(currentInfo.Peek()["id"])
-			if defaultModel == "" {
-				defaultModel = "尚未读取"
-			}
-			return defaultModel
-		})
-		ui.Show(live(func() bool { return s.DefaultModelChoice == "" && defaultModel.Get() != "尚未读取" }), func() {
+		a.settingsCard("model-overview", func() {
+			ui.Row().Style(style.Align(style.Center)).Children(func() {
+				a.settingsTitle(live(func() string { return SettingCopyGlobalModelConfig + a.dirtySuffix() }))
+				ui.Spacer()
+				a.action(SettingCopyRefreshModels).Disabled(live(func() bool { return busy.Peek() || l.Loading["model-list"] })).OnClick(tap(a.refreshModels))
+			})
+			currentInfo := derived(func() map[string]any { return object(object(l.Data["models"])["current"]) })
+			defaultModel := derived(func() string {
+				defaultModel := str(currentInfo.Peek()["id"])
+				if defaultModel == "" {
+					defaultModel = "尚未读取"
+				}
+				return defaultModel
+			})
+			ui.Show(live(func() bool { return s.DefaultModelChoice == "" && defaultModel.Get() != "尚未读取" }), func() {
 
-			s.DefaultModelChoice = defaultModel.Peek()
+				s.DefaultModelChoice = defaultModel.Peek()
 
-		})
-		ui.Column().Style(style.Gap(8)).Children(func() {
-			ui.Row().Style(style.Gap(12), style.Wrap(true), style.Align(style.Center)).Children(func() {
-				ui.Text(live(func() string { return a.tr(SettingCopyDefaultModel) })).Style(style.FontSize(13), style.FontWeight(500))
-				ui.Show(live(func() bool { return len(l.Models) > 0 }), func() {
+			})
+			ui.Column().Style(style.Gap(8)).Children(func() {
+				ui.Row().Style(style.Gap(12), style.Wrap(true), style.Align(style.Center)).Children(func() {
+					ui.Text(live(func() string { return a.tr(SettingCopyDefaultModel) })).Style(style.FontSize(13), style.FontWeight(500))
+					ui.Show(live(func() bool { return len(l.Models) > 0 }), func() {
 
-					choices := derived(func() []string { return l.Models })
-					ui.Show(live(func() bool { return s.DefaultModelChoice == "" }), func() {
+						choices := derived(func() []string { return l.Models })
+						ui.Show(live(func() bool { return s.DefaultModelChoice == "" }), func() {
 
-						s.DefaultModelChoice = choices.Peek()[0]
+							s.DefaultModelChoice = choices.Peek()[0]
+
+						})
+						a.selectControl("选择主机默认模型", &s.DefaultModelChoice, choices.Peek()).Style(style.Width(280), style.MaxWidth(320), style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Height(32)).Disabled(busy.Get)
+
+					}, func() {
+
+						a.input("", &s.DefaultModelChoice, "填写模型 ID", false).Label("主机默认模型")
 
 					})
-					a.selectControl("选择主机默认模型", &s.DefaultModelChoice, choices.Peek()).Style(style.Width(280), style.MaxWidth(320), style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Height(32)).Disabled(busy.Get)
-
-				}, func() {
-
-					a.input("", &s.DefaultModelChoice, "填写模型 ID", false).Label("主机默认模型")
-
+					a.primary(SettingCopySaveDefaultModel).Disabled(live(func() bool { return busy.Peek() || strings.TrimSpace(s.DefaultModelChoice) == "" })).OnClick(tap(func() {
+						a.saveLiveDefaultModel(s.DefaultModelChoice)
+					}))
 				})
-				a.primary(SettingCopySaveDefaultModel).Disabled(live(func() bool { return busy.Peek() || strings.TrimSpace(s.DefaultModelChoice) == "" })).OnClick(tap(func() {
-					a.saveLiveDefaultModel(s.DefaultModelChoice)
+				if discoveryError := str(object(l.Data["models"])["discovery_error"]); discoveryError != "" {
+					a.note("模型拉取失败: " + discoveryError)
+				}
+			})
+			a.preferenceRow(SettingCopyCurrentModel, live(func() string { return a.current().Model }), func() {
+				a.note(live(func() string {
+					provider := str(currentInfo.Get()["provider"])
+					if provider == "" {
+						return "主机" + a.connectionLabel()
+					}
+					return provider + " · 主机" + a.connectionLabel()
 				}))
 			})
-			if discoveryError := str(object(l.Data["models"])["discovery_error"]); discoveryError != "" {
-				a.note("模型拉取失败: " + discoveryError)
-			}
+			a.note(SettingCopyModelNote)
 		})
-		a.preferenceRow(SettingCopyCurrentModel, a.current().Model, func() {})
-		a.note(SettingCopyModelNote)
 		ui.Show(live(func() bool { return str(object(l.Data["models"])["source"]) == "unconfigured" && s.host().Local }), func() {
 
 			a.note(unconfiguredModelNotice)
 
 		})
 		ui.Show(live(func() bool { return !(!s.host().Local) }), func() {
-			a.heading("模型服务")
-			a.modelSourceSelector(busy.Get)
+			a.settingsCard("model-sources", func() {
+				a.settingsTitle("模型服务")
+				a.modelSourceSelector(busy.Get)
+			})
 			ui.Show(live(func() bool { return !(s.ModelShowChatGPT) }), func() {
 				ui.Show(live(func() bool { return s.Mode == SettingCopyDesktopMode }), func() {
 
@@ -570,18 +595,20 @@ func (a *preview) liveModelSettings() {
 								})
 							}
 						})
-						nativeDisclosure("reasoning-settings", "思考与流式响应", func() {
-							choices := []string{"沿用模型默认", "开启思考", "关闭思考"}
-							if s.Provider == "Anthropic" {
-								choices = append(choices, "自适应思考")
-							}
-							a.dropdown("思考模式", &s.Thinking, choices)
-							if s.Provider == "Anthropic" && thinkingMode(s.Thinking) == "enabled" {
-								a.input("思考预算（token）", &s.ThinkingBudget, "至少 1024，例如 4096", false)
-							}
-							if s.Provider != "Anthropic" {
-								a.dropdown("推理强度", &s.ReasoningEffort, []string{"沿用模型默认", "none", "minimal", "low", "medium", "high", "xhigh", "max"})
-							}
+						nativeDisclosure("reasoning-settings", "高级设置 · 思考与流式响应", func() {
+							remountOn(live(func() string { return s.Provider }), func() {
+								choices := []string{"沿用模型默认", "开启思考", "关闭思考"}
+								if s.Provider == "Anthropic" {
+									choices = append(choices, "自适应思考")
+								}
+								a.dropdown("思考模式", &s.Thinking, choices)
+								ui.Show(live(func() bool { return s.Provider == "Anthropic" && thinkingMode(s.Thinking) == "enabled" }), func() {
+									a.input("思考预算（token）", &s.ThinkingBudget, "至少 1024，例如 4096", false)
+								})
+								if s.Provider != "Anthropic" {
+									a.dropdown("推理强度", &s.ReasoningEffort, []string{"沿用模型默认", "none", "minimal", "low", "medium", "high", "xhigh", "max"})
+								}
+							})
 							a.input("流空闲超时", &s.StreamIdleTimeout, "默认 300s；例如 5m", false)
 							a.note("留空沿用模型默认；仅对支持的模型开启思考，可能增加耗时和 token。adaptive 仅供支持它的 Anthropic 模型使用。")
 						})
@@ -600,13 +627,6 @@ func (a *preview) liveModelSettings() {
 						}, func() {
 
 							a.note("读取 ~/.easyagent/config.yaml、~/.easyagent/.env 和当前环境中的模型与工具配置。修改后点击应用即可重新读取。")
-							a.action("配置全局模型").Style(style.AlignSelf(style.Start)).OnClick(tap(func() {
-								s.Mode = "在桌面客户端配置"
-								if s.Model == "" {
-									s.Model = str(object(object(l.Data["models"])["current"])["id"])
-								}
-								a.clearModelCheck()
-							}))
 
 						})
 					})
@@ -616,24 +636,6 @@ func (a *preview) liveModelSettings() {
 					a.easyCodeSettings()
 
 				})
-				running := derived(func() bool {
-					running := false
-					for _, session := range a.Sessions {
-						running = running || session.Running || session.Pending || session.Sending
-					}
-					return running
-				})
-				missingURL := derived(func() bool { return s.Mode == "在桌面客户端配置" && strings.TrimSpace(s.BaseURL) == "" })
-				missingHint := derived(func() string { return modelIncompleteHint(s.Mode, s.BaseURL, s.Model, l.EasyCode.LoggedIn) })
-				incomplete := derived(func() bool { return missingHint.Peek() != "" })
-				ui.Row().Style(style.Gap(12), style.Wrap(true), style.Margin(12, 0, 0, 0)).Children(func() {
-					a.action("检测连接").Disabled(live(func() bool { return busy.Get() || missingURL.Get() })).OnClick(tap(a.checkLiveModel))
-					a.primary("应用并重新连接").Disabled(live(func() bool { return busy.Peek() || l.Connecting || incomplete.Peek() || running.Peek() })).OnClick(tap(a.applyLiveModel))
-					a.action("撤销未保存修改").Disabled(busy.Get).OnClick(tap(func() { a.syncSettingsConfig(); s.APIKey = ""; a.clearModelCheck() }))
-				})
-				a.note(missingHint.Get)
-				ui.Show(busy.Get, func() { a.note("正在处理模型配置…") })
-				ui.Show(running.Get, func() { a.note("当前有任务正在执行，完成或停止任务后即可应用配置。") })
 				a.note("检测只读取模型目录，不发送推理请求。应用后新会话使用新的默认模型，已有会话的单独选择保留。")
 				ui.Show(live(func() bool { return len(object(l.Data["model-check"])) > 0 }), func() {
 					a.heading("检测到的模型")
@@ -893,6 +895,7 @@ func (a *preview) savedModelProfiles() {
 }
 func (a *preview) clearModelCheck() {
 	delete(a.Live.Data, "model-check")
+	delete(a.Live.ResourceErrors, "model-check")
 	a.Settings.ModelCatalogSearch = ""
 	a.Live.Versions["model-check"]++
 }
@@ -961,6 +964,7 @@ func (a *preview) checkLiveModel() {
 	}
 	cfg, key, err := a.modelCandidateForCheck()
 	if err != nil {
+		l.ResourceErrors["model-check"] = err.Error()
 		l.Error = err.Error()
 		return
 	}
@@ -1023,6 +1027,7 @@ func (a *preview) checkLiveModel() {
 				return
 			}
 			if err != nil {
+				l.ResourceErrors["model-check"] = err.Error()
 				l.Error = err.Error()
 				return
 			}
@@ -1681,4 +1686,40 @@ func reasoningEffort(label string) string {
 		return ""
 	}
 	return label
+}
+
+func (a *preview) modelActionBar() {
+	s, l := &a.Settings, a.Live
+	busy := derived(func() bool { return l.configBusy() || l.Loading["model-check"] || l.Loading["model-default"] })
+	ui.Column().Style(style.NoShrink(true), style.Background(style.Palette.Surface), style.BorderWidth(1, 0, 0, 0), style.BorderColor(style.Palette.Border), style.Padding(12, 20)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.MaxWidth(780), style.Margin(0, style.AutoMargin), style.Gap(4)).Children(func() {
+			running := derived(func() bool {
+				running := false
+				for _, session := range a.Sessions {
+					running = running || session.Running || session.Pending || session.Sending
+				}
+				return running
+			})
+			missingURL := derived(func() bool { return s.Mode == "在桌面客户端配置" && strings.TrimSpace(s.BaseURL) == "" })
+			missingHint := derived(func() string { return modelIncompleteHint(s.Mode, s.BaseURL, s.Model, l.EasyCode.LoggedIn) })
+			incomplete := derived(func() bool { return missingHint.Get() != "" })
+			ui.Row().Style(style.Gap(12), style.Wrap(true), style.Align(style.Center)).Children(func() {
+				a.action("检测连接").Disabled(live(func() bool { return busy.Get() || missingURL.Get() })).OnClick(tap(a.checkLiveModel))
+				a.primary("应用并重新连接").Disabled(live(func() bool { return busy.Get() || l.Connecting || incomplete.Get() || running.Get() })).OnClick(tap(a.applyLiveModel))
+				a.action("撤销未保存修改").Disabled(busy.Get).OnClick(tap(func() { a.syncSettingsConfig(); s.APIKey = ""; a.clearModelCheck() }))
+			})
+			ui.Show(live(func() bool { return missingHint.Get() != "" }), func() { a.note(missingHint.Get) })
+			ui.Show(busy.Get, func() { a.note("正在处理模型配置…") })
+			ui.Show(running.Get, func() { a.note("当前有任务正在执行，完成或停止任务后即可应用配置。") })
+
+			ui.Show(live(func() bool { return l.ResourceErrors["model-check"] != "" || l.Data["model-check"] != nil }), func() {
+				a.note(live(func() string {
+					if msg := l.ResourceErrors["model-check"]; msg != "" {
+						return msg
+					}
+					return str(object(l.Data["model-check"])["message"])
+				}))
+			})
+		})
+	})
 }

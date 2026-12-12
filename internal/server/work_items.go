@@ -14,7 +14,9 @@ import (
 
 type workView struct {
 	agentdata.WorkItem
+	CanContinue    bool   `json:"can_continue,omitempty"`
 	RunID          string `json:"run_id,omitempty"`
+	Progress       string `json:"progress,omitempty"`
 	RunState       string `json:"run_state,omitempty"`
 	RunError       string `json:"run_error,omitempty"`
 	Attention      string `json:"attention,omitempty"`
@@ -28,6 +30,8 @@ func (s *Server) workView(item agentdata.WorkItem) workView {
 	v := workView{WorkItem: item, SessionMissing: !s.app.SessionManager().Exists(item.SessionID), SessionLink: hosttools.SessionLink(item.SessionID)}
 	s.runs.mu.Lock()
 	if state := s.runs.sessions[item.SessionID]; state != nil && state.run != nil {
+		v.Progress = taskProgress(state.run)
+		v.CanContinue = state.run.CanContinue
 		v.RunID, v.RunState, v.RunError = state.run.ID, state.run.State, state.run.Error
 	}
 	s.runs.mu.Unlock()
@@ -134,8 +138,35 @@ type workPage struct {
 	Offset  int        `json:"offset"`
 }
 
+func workFilter(view string) (func(workView) bool, error) {
+	switch view {
+	case "", "all":
+		return func(workView) bool { return true }, nil
+	case "open":
+		return func(v workView) bool { return !v.Closed() }, nil
+	case "attention":
+		return func(v workView) bool { return v.Attention != "" }, nil
+	case "running":
+		return func(v workView) bool { return !v.Closed() && !v.SessionMissing && v.RunState == "running" }, nil
+	case "confirmation":
+		return func(v workView) bool { return v.Attention == "confirmation" }, nil
+	case "failed":
+		return func(v workView) bool {
+			return v.Attention == "failed" || v.Attention == "interrupted" || v.Attention == "cancelled"
+		}, nil
+	case "completed":
+		return func(v workView) bool { return v.State == "completed" }, nil
+	default:
+		return nil, fmt.Errorf("invalid work filter")
+	}
+}
+
 func (s *Server) readWorkItems(ctx context.Context, query, view, sessionID string, limit, offset int) (workPage, error) {
-	if limit < 1 || limit > 100 || offset < 0 || offset > 100000 || (view != "" && view != "all" && view != "open" && view != "attention") {
+	matches, err := workFilter(view)
+	if err != nil {
+		return workPage{}, err
+	}
+	if limit < 1 || limit > 100 || offset < 0 || offset > 100000 {
 		return workPage{}, fmt.Errorf("invalid work filter")
 	}
 	items := []workView{}
@@ -147,7 +178,7 @@ func (s *Server) readWorkItems(ctx context.Context, query, view, sessionID strin
 		}
 		for _, item := range batch {
 			v := s.workView(item)
-			if (view == "open" && item.Closed()) || (view == "attention" && v.Attention == "") {
+			if !matches(v) {
 				continue
 			}
 			matched++

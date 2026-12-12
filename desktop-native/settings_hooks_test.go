@@ -31,14 +31,14 @@ func loadedHookPreview(t *testing.T, hooks ...nativeHook) *preview {
 func TestHookUnchangedFormCanSwitchSection(t *testing.T) {
 	a := loadedHookPreview(t)
 	tt := ui.NewTester(a.View, 900, 820)
-	click(t, tt, "新建 Hook")
+	click(t, tt, "新建触发器")
 	click(t, tt, "常规")
 	if a.Live.Confirm != nil || a.Settings.Tab != "general" || a.Settings.HookFormOpen {
 		t.Fatal("switching away from an untouched new Hook must not prompt")
 	}
 	click(t, tt, "搜索设置")
 	tt.Type("钩子")
-	click(t, tt, "Hooks")
+	click(t, tt, "自动触发器")
 	if a.Settings.Tab != "hooks" || tt.HasText("没有匹配的设置分区。") {
 		t.Fatal("Chinese search should return to the Hooks page")
 	}
@@ -64,11 +64,11 @@ func TestHookEditBaselineIncludesEveryDisplayedValue(t *testing.T) {
 		}
 	}
 	tt := ui.NewTester(a.View, 1080, 1100)
-	click(t, tt, "启用此 Hook")
+	click(t, tt, "启用此触发器")
 	if !a.settingsFormDirty() {
 		t.Fatal("enabled change ignored")
 	}
-	click(t, tt, "启用此 Hook")
+	click(t, tt, "启用此触发器")
 	click(t, tt, "返回工作区")
 	if s.Open || s.HookFormOpen || a.Live.Confirm != nil {
 		t.Fatal("reverted edit should return directly to workspace")
@@ -80,8 +80,8 @@ func TestHookDirtyFormExitActions(t *testing.T) {
 		t.Run(exit, func(t *testing.T) {
 			a := loadedHookPreview(t)
 			tt := ui.NewTester(a.View, 1080, 1100)
-			click(t, tt, "新建 Hook")
-			click(t, tt, "保存 Hook")
+			click(t, tt, "新建触发器")
+			click(t, tt, "保存触发器")
 			if a.Settings.Error == "" || !a.Settings.HookFormOpen || a.settingsFormDirty() {
 				t.Fatal("validation should retain the unchanged form without dirtying it")
 			}
@@ -117,10 +117,10 @@ func TestHookListActionLayoutAndStates(t *testing.T) {
 	tt := ui.NewTester(a.View, 760, 820)
 	for _, width := range []int{760, 1240} {
 		tt.Resize(float32(width), float32(820))
-		create, ok := tt.AccessByRole(ui.RoleButton, "新建 Hook")
-		reload, okReload := tt.AccessByRole(ui.RoleButton, "重新加载 Hooks")
+		create, ok := tt.AccessByRole(ui.RoleButton, "新建触发器")
+		reload, okReload := tt.AccessByRole(ui.RoleButton, "重新加载触发器")
 		x, y := create.Bounds, reload.Bounds
-		if !ok || !okReload || create.Disabled || reload.Disabled || !tt.HasText("还没有配置 Hook。") || x.W <= 0 || y.W <= 0 || x.W > 160 || y.W > 160 || x.Y+x.H/2 != y.Y+y.H/2 || y.X < x.X+x.W || y.X-x.X-x.W > 16 {
+		if !ok || !okReload || create.Disabled || reload.Disabled || !tt.HasText("还没有配置触发器。") || x.W <= 0 || y.W <= 0 || x.W > 160 || y.W > 160 || x.Y+x.H/2 != y.Y+y.H/2 || y.X < x.X+x.W || y.X-x.X-x.W > 16 {
 			t.Fatalf("%d: expected compact adjacent empty-list actions: %+v, %+v", width, create, reload)
 		}
 		img := tt.Image()
@@ -128,8 +128,8 @@ func TestHookListActionLayoutAndStates(t *testing.T) {
 			t.Fatal("create and reload have identical button fills")
 		}
 	}
-	click(t, tt, "新建 Hook")
-	if _, ok := tt.AccessByRole(ui.RoleButton, "新建 Hook"); ok || tt.HasText("重新加载 Hooks") || tt.HasText("还没有配置 Hook。") {
+	click(t, tt, "新建触发器")
+	if _, ok := tt.AccessByRole(ui.RoleButton, "新建触发器"); ok || tt.HasText("重新加载触发器") || tt.HasText("还没有配置触发器。") {
 		t.Fatal("list actions or empty state compete with editor")
 	}
 	click(t, tt, "取消编辑")
@@ -139,7 +139,7 @@ func TestHookListActionLayoutAndStates(t *testing.T) {
 	a.Live.Loading["hooks-save"] = true
 	touch()
 	tt.Frame()
-	for _, label := range []string{"新建 Hook", "重新加载 Hooks"} {
+	for _, label := range []string{"新建触发器", "重新加载触发器"} {
 		if btn, ok := tt.AccessByRole(ui.RoleButton, label); !ok || !btn.Disabled {
 			t.Fatalf("%s enabled during save", label)
 		}
@@ -154,19 +154,19 @@ func TestHookListActionLayoutAndStates(t *testing.T) {
 	a.Settings.HookEpoch++
 	touch()
 	tt.Frame()
-	if tt.HasText("新建 Hook") || !tt.HasText("加载 hooks") {
+	if tt.HasText("新建触发器") || !tt.HasText("加载 hooks") {
 		t.Fatal("stale host revision exposed list controls")
 	}
 	a.Live.Loading["hooks-load"] = true
 	touch()
 	tt.Frame()
-	if tt.HasText("新建 Hook") || !tt.HasText("正在加载 hooks…") {
+	if tt.HasText("新建触发器") || !tt.HasText("正在加载 hooks…") {
 		t.Fatal("loading exposed list controls")
 	}
 	a.Live.Client = nil
 	touch()
 	tt.Frame()
-	if tt.HasText("新建 Hook") || !tt.HasText("请先连接运行主机。") {
+	if tt.HasText("新建触发器") || !tt.HasText("请先连接运行主机。") {
 		t.Fatal("offline view exposed list controls")
 	}
 }
@@ -174,14 +174,14 @@ func TestHookListActionLayoutAndStates(t *testing.T) {
 func TestHookViewReactsToStateChanges(t *testing.T) {
 	a := loadedHookPreview(t)
 	tt := ui.NewTester(a.View, 1080, 1100)
-	if !tt.HasText("已配置 Hooks · 0") || !tt.HasText("还没有配置 Hook。") {
+	if !tt.HasText("已配置触发器 · 0") || !tt.HasText("还没有配置触发器。") {
 		t.Fatal("initial empty state missing")
 	}
 	a.setHookItems([]nativeHook{{Event: "before_tool", Tool: "write", Command: "/first", Enabled: true}})
 	a.Live.ResourceErrors["hooks-save"] = "保存失败"
 	touch()
 	tt.Frame()
-	if !tt.HasText("已配置 Hooks · 1") || tt.HasText("还没有配置 Hook。") || !tt.HasText("/first") || !tt.HasText("保存失败") || !tt.HasText("重试保存 Hooks") {
+	if !tt.HasText("已配置触发器 · 1") || tt.HasText("还没有配置触发器。") || !tt.HasText("/first") || !tt.HasText("保存失败") || !tt.HasText("重试保存触发器") {
 		t.Fatal("list, error, or retry did not react to draft change")
 	}
 	a.setHookItems([]nativeHook{{Event: "after_tool", Tool: "read", Command: "/second"}})
@@ -193,7 +193,7 @@ func TestHookViewReactsToStateChanges(t *testing.T) {
 	a.Live.Loading["hooks-save"] = true
 	touch()
 	tt.Frame()
-	if !tt.HasText("正在保存 Hooks…") || tt.HasText("重试保存 Hooks") {
+	if !tt.HasText("正在保存触发器…") || tt.HasText("重试保存触发器") {
 		t.Fatal("saving state did not update")
 	}
 	for _, label := range []string{"编辑", "删除"} {
@@ -206,7 +206,7 @@ func TestHookViewReactsToStateChanges(t *testing.T) {
 	a.setHookItems(nil)
 	touch()
 	tt.Frame()
-	if !tt.HasText("已配置 Hooks · 0") || !tt.HasText("还没有配置 Hook。") || tt.HasText("/first") || tt.HasText("保存失败") || tt.HasText("正在保存 Hooks…") {
+	if !tt.HasText("已配置触发器 · 0") || !tt.HasText("还没有配置触发器。") || tt.HasText("/first") || tt.HasText("保存失败") || tt.HasText("正在保存触发器…") {
 		t.Fatal("cleared list, error, or saving state remained visible")
 	}
 }
@@ -245,10 +245,10 @@ func TestHookSettingsFormSavesAndKeepsDraftOnConflict(t *testing.T) {
 	a.loadHookSettings(true)
 	waitNative(t, a, func() bool { return a.Settings.HookRevision == "v1" })
 	tt := ui.NewTester(a.View, 1080, 1050)
-	if !tt.HasText("新建 Hook") {
+	if !tt.HasText("新建触发器") {
 		t.Fatal("missing new hook action")
 	}
-	click(t, tt, "新建 Hook")
+	click(t, tt, "新建触发器")
 	if !a.Settings.HookFormOpen {
 		t.Fatal("new hook form did not open")
 	}
@@ -278,7 +278,7 @@ func TestHookSettingsFormSavesAndKeepsDraftOnConflict(t *testing.T) {
 	draft := a.Settings.HookDraft
 	tt.Frame()
 	click(t, tt, "关闭提示") // Dismiss the HTTP error banner covering the sidebar back button.
-	if !tt.HasText("重试保存 Hooks") {
+	if !tt.HasText("重试保存触发器") {
 		t.Fatal("failed save must offer retry")
 	}
 	click(t, tt, "编辑")
@@ -286,13 +286,13 @@ func TestHookSettingsFormSavesAndKeepsDraftOnConflict(t *testing.T) {
 	if a.Live.Confirm != nil || a.Settings.HookFormOpen || !a.settingsFormDirty() {
 		t.Fatal("canceling an untouched editor must preserve the unapplied draft")
 	}
-	for _, exit := range []string{"重新加载 Hooks", "常规", "返回工作区"} {
+	for _, exit := range []string{"重新加载触发器", "常规", "返回工作区"} {
 		click(t, tt, exit)
 		if a.Live.Confirm == nil {
 			t.Fatalf("%s did not guard the failed draft", exit)
 		}
 		click(t, tt, "取消")
-		if !a.Settings.Open || a.Settings.Tab != "hooks" || a.Settings.HookDraft != draft || !tt.HasText("重试保存 Hooks") {
+		if !a.Settings.Open || a.Settings.Tab != "hooks" || a.Settings.HookDraft != draft || !tt.HasText("重试保存触发器") {
 			t.Fatalf("%s lost the failed draft", exit)
 		}
 	}

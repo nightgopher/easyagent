@@ -207,6 +207,12 @@ func (a *preview) View() {
 							toolbar.Children(func() { a.toolbar() })
 							ui.Show(live(func() bool { return a.Live != nil && a.current().AgentID == desktopStewardID }), func() {
 								a.stewardAttentionStrip()
+								ui.Show(live(func() bool { return len(a.current().Messages) > 0 }), func() {
+									ui.Row().Style(mygostyle.Padding(4, 20)).Children(func() {
+										flatButton("activity", "任务概览").OnClick(tap(func() { a.current().StewardOverview = true; a.refreshOverview() }))
+										flatButton("sparkle", "管家对话").OnClick(tap(func() { a.current().StewardOverview = false }))
+									})
+								})
 							})
 							remountOn(live(func() paneKey { return paneKeyOf(a) }), func() { a.transcript() })
 							a.composer()
@@ -486,71 +492,76 @@ func (a *preview) transcript() {
 		frame.Children(func() {
 			ui.ScrollView().Key(s.ID).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.MinHeight(0)).TrackScroll(s.Scroll.get()).Children(func() {
 				ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MaxWidth(816), mygostyle.MinWidth(0), mygostyle.Margin(0, mygostyle.AutoMargin), mygostyle.Padding(28, 20, 12, 20), mygostyle.Gap(24)).Selectable().Children(func() {
-					a.teamRoster(s)
-					ui.Show(live(func() bool { return len(s.Messages) == 0 }), func() {
-						landscape := live(func() bool { return phoneClient && size.Get().Width > size.Get().Height })
-						empty := ui.Column().Style(mygostyle.Padding(80, 0), mygostyle.Gap(12), mygostyle.Dynamic(func() mygostyle.Attr {
-							if landscape() {
-								return mygostyle.Of(mygostyle.Padding(8, 0), mygostyle.Gap(4))
-							}
-							return mygostyle.Attr{}
-						}))
-						empty.Children(func() {
-							logoSize, title := float32(38), "开始一段新对话"
-							if a.Live != nil {
-								logoSize = 58
-								if phoneClient {
-									logoSize = 42
-								}
-								title = "今天，想一起完成什么？"
-							}
-							ui.Text("ea·").Style(mygostyle.FontSize(logoSize), mygostyle.FontWeight(600), mygostyle.TextColor(mygostyle.Palette.Accent))
-							titleSize := float32(29)
-							if phoneClient {
-								titleSize = 23
-							}
-							a.text(title).Style(mygostyle.FontSize(titleSize), mygostyle.FontWeight(500), mygostyle.Margin(20, 0, 4, 0), mygostyle.Dynamic(func() mygostyle.Attr {
+					ui.Show(live(func() bool {
+						return a.Live != nil && s.AgentID == desktopStewardID && (s.StewardOverview || len(s.Messages) == 0)
+					}), func() { a.stewardHome(s) }, func() {
+						a.teamRoster(s)
+						ui.Show(live(func() bool { return len(s.Messages) == 0 }), func() {
+							landscape := live(func() bool { return phoneClient && size.Get().Width > size.Get().Height })
+							empty := ui.Column().Style(mygostyle.Padding(80, 0), mygostyle.Gap(12), mygostyle.Dynamic(func() mygostyle.Attr {
 								if landscape() {
-									return mygostyle.Margin(2, 0, 2, 0)
+									return mygostyle.Of(mygostyle.Padding(8, 0), mygostyle.Gap(4))
 								}
 								return mygostyle.Attr{}
 							}))
-							if a.Live == nil {
-								a.text("在下方输入消息，或用 /approval 体验工具审批。").Style(mygostyle.TextColor(mygostyle.Palette.TextMuted))
-							} else if !phoneClient {
-								a.text("说说你的任务。回复、工具执行和每一步结果，都留在这段对话里。").Style(mygostyle.FontSize(14), mygostyle.LineHeight(1.85), mygostyle.TextColor(mygostyle.Palette.TextMuted))
-							}
-							if a.Live == nil {
-								a.text("此预览只使用演示数据。").Style(mygostyle.FontSize(12), mygostyle.TextColor(mygostyle.Palette.TextMuted))
-							} else {
-								ui.Show(live(func() bool { return a.Live.Connected }), func() {
-									if !phoneClient {
-										suggestions := ui.Row().Style(mygostyle.Wrap(true), mygostyle.Gap(12), mygostyle.Margin(18, 0, 0, 0))
-										suggestions.Children(func() {
-											for _, suggestion := range []string{"梳理一个想法", "一起看看代码", "排查一个问题"} {
-												ui.ButtonBase().Label(live(func() string { return a.tr(suggestion) })).Style(mygostyle.Gap(8), mygostyle.Radius(6), mygostyle.TextColor(mygostyle.Palette.TextMuted), mygostyle.Padding(8, 12), mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Palette.Border)).Children(func() { a.text(suggestion); icon("arrow-right") }).OnClick(tap(func() {
-													if s.Draft == "" {
-														s.Draft = suggestion
-													}
-													a.ReturnToComposer = true
-												}))
-											}
-										})
+							empty.Children(func() {
+								logoSize, title := float32(38), "开始一段新对话"
+								if a.Live != nil {
+									logoSize = 58
+									if phoneClient {
+										logoSize = 42
 									}
-								}, func() {
-									a.disconnectedHint()
-								})
-							}
+									title = "今天，想一起完成什么？"
+								}
+								ui.Text("ea·").Style(mygostyle.FontSize(logoSize), mygostyle.FontWeight(600), mygostyle.TextColor(mygostyle.Palette.Accent))
+								titleSize := float32(29)
+								if phoneClient {
+									titleSize = 23
+								}
+								a.text(title).Style(mygostyle.FontSize(titleSize), mygostyle.FontWeight(500), mygostyle.Margin(20, 0, 4, 0), mygostyle.Dynamic(func() mygostyle.Attr {
+									if landscape() {
+										return mygostyle.Margin(2, 0, 2, 0)
+									}
+									return mygostyle.Attr{}
+								}))
+								if a.Live == nil {
+									a.text("在下方输入消息，或用 /approval 体验工具审批。").Style(mygostyle.TextColor(mygostyle.Palette.TextMuted))
+								} else if !phoneClient {
+									a.text("说说你的任务。回复、工具执行和每一步结果，都留在这段对话里。").Style(mygostyle.FontSize(14), mygostyle.LineHeight(1.85), mygostyle.TextColor(mygostyle.Palette.TextMuted))
+								}
+								if a.Live == nil {
+									a.text("此预览只使用演示数据。").Style(mygostyle.FontSize(12), mygostyle.TextColor(mygostyle.Palette.TextMuted))
+								} else {
+									ui.Show(live(func() bool { return a.Live.Connected }), func() {
+										if !phoneClient {
+											suggestions := ui.Row().Style(mygostyle.Wrap(true), mygostyle.Gap(12), mygostyle.Margin(18, 0, 0, 0))
+											suggestions.Children(func() {
+												for _, suggestion := range []string{"梳理一个想法", "一起看看代码", "排查一个问题"} {
+													ui.ButtonBase().Label(live(func() string { return a.tr(suggestion) })).Style(mygostyle.Gap(8), mygostyle.Radius(6), mygostyle.TextColor(mygostyle.Palette.TextMuted), mygostyle.Padding(8, 12), mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Palette.Border)).Children(func() { a.text(suggestion); icon("arrow-right") }).OnClick(tap(func() {
+														if s.Draft == "" {
+															s.Draft = suggestion
+														}
+														a.ReturnToComposer = true
+													}))
+												}
+											})
+										}
+									}, func() {
+										a.disconnectedHint()
+									})
+								}
+							})
 						})
+						a.conversationMessages(s)
+						if a.Live != nil {
+							a.reviewPanel(s)
+							a.stewardNextSteps(s)
+						}
+						if a.Live != nil {
+							a.runResults(s)
+							a.recoveryView(s)
+						}
 					})
-					a.conversationMessages(s)
-					if a.Live != nil {
-						a.stewardNextSteps(s)
-					}
-					if a.Live != nil {
-						a.runResults(s)
-						a.recoveryView(s)
-					}
 				})
 			})
 			// Shown while the transcript is scrolled away from its end, unless a

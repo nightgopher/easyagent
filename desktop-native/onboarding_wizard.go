@@ -107,7 +107,7 @@ func (a *preview) modelOnboardingWizard() {
 	currentModel := derived(func() string { return str(object(object(l.Data["models"])["current"])["id"]) })
 
 	ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-		a.heading("快速配置模型")
+		a.settingsTitle("快速配置模型")
 		ui.Spacer()
 		a.action("切换到完整设置").OnClick(tap(func() {
 			s.OnboardingForce = false

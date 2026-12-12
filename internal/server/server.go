@@ -35,6 +35,7 @@ func (s *Server) SetVersion(v string) {
 // Server provides HTTP REST + SSE endpoints for the agent.
 // It routes requests to AgentSessions via the App's SessionRegistry.
 type Server struct {
+	policyMu          sync.Mutex
 	remoteMu          sync.Mutex
 	remoteHost        *relay.Host
 	activity          activityGate
@@ -216,10 +217,13 @@ func (s *Server) Handler() http.Handler {
 	restMux.HandleFunc("POST /sessions/{id}/permissions", s.setSessionPermissions)
 	restMux.HandleFunc("GET /settings/permissions", s.getPermissionSettings)
 	restMux.HandleFunc("POST /settings/permissions", s.setPermissionSettings)
+	restMux.HandleFunc("GET /settings/steward", s.stewardSettings)
+	restMux.HandleFunc("PUT /settings/steward", s.stewardSettings)
 	restMux.HandleFunc("GET /settings/provider", s.getProviderSettings)
 	restMux.HandleFunc("PUT /settings/provider", s.updateProviderSettings)
 	restMux.HandleFunc("GET /settings/model-services", s.modelServicesSettings)
 	restMux.HandleFunc("PUT /settings/model-services", s.modelServicesSettings)
+	restMux.HandleFunc("GET /sessions/{id}/review", s.delegationReview)
 	restMux.HandleFunc("GET /sessions/{id}/task-status", s.taskStatus)
 	restMux.HandleFunc("GET /sessions/{id}/run", s.getRun)
 	restMux.HandleFunc("POST /sessions/{id}/run/cancel", s.cancelRunHTTP)

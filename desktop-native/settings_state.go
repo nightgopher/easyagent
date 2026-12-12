@@ -50,27 +50,32 @@ var zhipuModelPresets = []string{"glm-5.3", "glm-5.3-flash", "glm-4.7", "glm-4.6
 
 // Effect badges the page with when its changes take effect: 立即生效,
 // 新会话生效 or 需重启核心; empty pages are informational only.
+// Workspace pages remain registered for search and deep links only.
+const workspaceSearchGroup = 4
+
 var settingsPages = []settingsPage{
-	{"general", "常规", "settings", "设置界面语言，查看版本与常用快捷键。", "", 0},
+	{"general", "常规", "settings", "设置界面语言，管理桌面版本和命令行。", "", 0},
 	{"appearance", "外观", "sparkle", "选择适合你的界面配色与背景壁纸。", "立即生效", 0},
+	{"shortcuts", "快捷键", "terminal", "自定义对话、导航与工作台快捷键。", "立即生效", 0},
 	{"usage", "用量统计", "activity", "查看近 30 天 Token 消耗与各会话用量排行。", "", 0},
-	{"connections", "运行主机", "laptop", "选择任务运行的位置，管理远程 Agent 连接。", "", 1},
-	{"remote-access", "手机远程访问", "globe", "扫码配对手机，通过加密中继访问这台电脑。", "立即生效", 1},
-	{"models", "模型连接", "cpu", "管理对话、判断、ASR、TTS 和向量模型。", "", 1},
-	{"permissions", "工具权限", "shield", "管理内置工具和默认审批权限。", "新会话生效", 1},
-	{"hooks", "Hooks", "wrench", "配置任务和工具事件触发的主机命令。", "下次事件生效", 1},
-	{"mcp", "MCP 工具", "link", "为当前主机接入工具服务，管理信任与授权。", "立即生效", 1},
-	{"capabilities", "技能", "code", "管理主机上的全局技能，或从市场安装新技能。", "新会话生效", 1},
-	{"experiments", "电脑控制", "wrench", "启用电脑控制工具，配置审批策略与系统权限。", "新会话生效", 1},
-	{"connectors", "连接器", "link", "管理当前主机的聊天软件连接。", "", 1},
-	{"agents", "Agent 与专家团", "user", "管理角色、团队和专家市场模板。", "下次执行生效", 2},
-	{"workflows", "动态工作流", "activity", "查看多角色协作的运行状态与执行步骤。", "", 2},
-	{"memory-knowledge", "记忆与知识", "book", "管理知识来源、Agent 独立记忆与人工整理发布。", "", 2},
+	{"models", "模型连接", "cpu", "配置对话、任务判断、语音识别、朗读和知识检索使用的模型。", "", 1},
+	{"steward", "个人管家", "sparkle", "设置管家如何处理任务、分派专家和汇报结果。", "下次派单生效", 1},
+	{"memory-knowledge", "记忆与知识", "book", "管理知识库来源、专家记忆和知识发布权限。", "", 1},
+	{"connectors", "连接器", "link", "管理当前主机的聊天软件和 MCP 服务。", "", 2},
+	{"connections", "运行主机", "laptop", "选择执行任务的电脑，管理本机和远程主机。", "", 2},
+	{"remote-access", "手机远程访问", "globe", "同一网络可扫码直连，外出时可通过加密中继访问这台电脑。", "立即生效", 2},
+	{"permissions", "工具权限", "shield", "管理内置工具和默认审批权限。", "新会话生效", 3},
+	{"experiments", "电脑控制", "wrench", "启用电脑控制工具，配置审批策略与系统权限。", "新会话生效", 3},
+	{"hooks", "自动触发器", "wrench", "配置任务和工具事件触发的主机命令。", "下次事件生效", 3},
+	{"workflows", "动态工作流", "activity", "查看多角色协作的运行状态与执行步骤。", "", 3},
+	{"agents", "Agent 与专家团", "user", "管理专家和专家团，或从专家市场安装模板。", "下次执行生效", 4},
+	{"capabilities", "技能", "code", "管理主机上的全局技能，或从市场安装新技能。", "新会话生效", 4},
 }
 
 var phoneSpeechSettingsPage = settingsPage{"speech", "语音朗读", "play", "选择朗读服务和声音。", "立即生效", 0}
 
 type localPreferences struct {
+	FavoriteExperts     map[string][]string  `json:"favorite_experts,omitempty"`
 	HideFeishuShortcut  bool                 `json:"hide_feishu_shortcut,omitempty"`
 	SpeechProvider      string               `json:"speech_provider,omitempty"`
 	SpeechAuto          bool                 `json:"speech_auto,omitempty"`
@@ -155,6 +160,8 @@ type feishuForm struct {
 }
 
 type settingsState struct {
+	CapabilityHub                      bool
+	LastCapability, LastConnector      string
 	ModelShowChatGPT                   bool
 	ModelTab                           string
 	OnboardingPath                     string
@@ -182,6 +189,7 @@ type settingsState struct {
 	Open                                                                     bool
 	Heading                                                                  ui.Element
 	HostTokenField                                                           ui.Element
+	NoticeVersion                                                            uint64
 	Tab, Search, Notice, Error                                               string
 	Preferences                                                              localPreferences
 	Path                                                                     string
@@ -274,6 +282,18 @@ func (a *preview) openSettings(tab string) {
 	a.MobileSettingsMenu = false
 	focus(a.Settings.Heading)
 	a.Settings.Tab = tab
+	if !phoneClient && (tab == "agents" || tab == "capabilities") {
+		a.Settings.CapabilityHub = true
+		a.Settings.Search = ""
+	} else if capabilityPage(tab) == "" {
+		a.Settings.CapabilityHub = false
+	}
+	if a.Settings.CapabilityHub {
+		a.Settings.LastCapability = tab
+		if capabilityPage(tab) == "connectors" {
+			a.Settings.LastConnector = tab
+		}
+	}
 	a.Settings.Notice = ""
 	a.Settings.Error = ""
 	a.ModelMenu = false
@@ -281,7 +301,6 @@ func (a *preview) openSettings(tab string) {
 	a.MoreMenu = false
 	a.HostMenu = false
 	a.SlashMenu = false
-	a.NewMenu = false
 	if a.Live != nil {
 		a.loadSettingsPage()
 	}
@@ -301,7 +320,7 @@ func (a *preview) closeSettings() {
 			return
 		}
 		if a.Settings.hooksDirty() {
-			a.requestConfirmation("放弃未保存的修改？", "返回工作区将丢弃未保存的 Hooks 修改。", func() {
+			a.requestConfirmation("放弃未保存的修改？", "返回工作区将丢弃未保存的触发器修改。", func() {
 				a.Settings.HookFormOpen = false
 				a.Settings.HookDraft = a.Settings.HookSaved
 				a.closeSettings()
@@ -324,9 +343,20 @@ func (a *preview) closeSettings() {
 		a.teamNavigate(a.closeSettings)
 		return
 	}
+	if a.Live != nil && a.Settings.Open && !phoneClient && (a.Settings.Tab == "models" || a.Settings.Tab == "feishu" || a.Settings.Tab == "mcp" && a.Settings.MCPEditorOpen) && a.settingsFormDirty() {
+		if a.settingProgress() != "" {
+			return
+		}
+		a.requestConfirmation("放弃未保存的修改？", "返回工作区会丢弃本页尚未保存的内容。", func() { a.discardSettingsForms(); a.closeSettings() })
+		return
+	}
 	if a.Live != nil {
 		a.cancelSettingsTransient()
 	}
+	if a.Settings.CapabilityHub {
+		a.Settings.LastCapability = a.Settings.Tab
+	}
+	a.Settings.CapabilityHub = false
 	a.Settings.Open = false
 	a.Settings.AppSecret = ""
 	a.Settings.APIKey = ""
@@ -338,6 +368,9 @@ func (a *preview) closeSettings() {
 	a.ReturnToComposer = !phoneClient
 }
 func (s *settingsState) page() settingsPage {
+	if s.Tab == "mcp" {
+		return settingsPage{"mcp", "连接器", "link", "为当前主机接入 MCP 服务，管理信任与授权。", "立即生效", 2}
+	}
 	if s.Tab == "feishu" {
 		return settingsPage{"feishu", "飞书机器人", "feishu", "配置应用凭据、查看桥接状态，并完成私聊配对。", "立即生效", 1}
 	}
@@ -359,6 +392,16 @@ func (s *settingsState) page() settingsPage {
 	return settingsPages[0]
 }
 
+const mcpSearchTerms = " mcp 工具 mcp工具 mcp 服务 mcp服务 mcp server 工具服务 stdio sse 扩展 "
+
+func settingsNavTarget(id, search string) string {
+	q := strings.TrimSpace(strings.ToLower(search))
+	if id == "connectors" && q != "" && strings.Contains(mcpSearchTerms, q) {
+		return "mcp"
+	}
+	return id
+}
+
 // settingsPageMatches reports whether a settings page matches the sidebar
 // search by label, description or id; an empty query matches everything.
 func settingsPageMatches(p settingsPage, search string) bool {
@@ -372,33 +415,35 @@ func settingsPageMatches(p settingsPage, search string) bool {
 	case "capabilities":
 		text += " 技能市场 市场 market 安装技能"
 	case "agents":
-		text += " 业务 Agent 专家市场 market 安装专家 专家团 团队 协作 委派"
+		text += " 业务 agent 专家市场 market 安装专家 专家团 团队 协作 委派"
 	case "appearance":
 		text += " 背景 壁纸 图片 模糊 wallpaper background blur"
 	case "general":
-		text += " 语言 快捷键 版本 更新 language shortcuts"
+		text += " 语言 版本 更新 language update"
+	case "shortcuts":
+		text += " 按键 热键 改键 keyboard hotkeys shortcuts"
+	case "steward":
+		text += " 管家 自动委派 并行 专家分派 初审 验收 自动汇总 通知 重试"
 	case "usage":
 		text += " token 消耗 统计 排行"
 	case "connections":
 		text += " 远程主机 添加主机 host remote"
 	case "remote-access":
-		text += " 手机 配对 中继 pair relay"
+		text += " 手机 配对 中继 直连 二维码 局域网 wifi tailscale pair relay"
 	case "models":
-		text += " api key 供应商 provider 模型服务 网关 codex"
+		text += " asr tts embedding api key 推理强度 思考预算 流空闲超时 供应商 provider 模型服务 网关 codex"
 	case "permissions":
 		text += " 审批 批准 自动执行 approval"
 	case "hooks":
-		text += " 钩子 事件钩子 触发器"
-	case "mcp":
-		text += " 工具服务 stdio sse 扩展"
+		text += " 钩子 事件钩子 触发器 自动化"
 	case "experiments":
 		text += " 屏幕 操控 computer use 桌面控制"
 	case "connectors":
-		text += " 飞书 feishu im 聊天软件 机器人 lark 桥接 扫码"
+		text += mcpSearchTerms + " 飞书 feishu im 聊天软件 机器人 lark 桥接 扫码 配对 私聊 接待 飞书配对"
 	case "teams":
 		text += " 团队 协作 委派"
 	case "memory-knowledge":
-		text += " 知识库 记忆 检索 来源"
+		text += " 知识库 记忆 检索 来源 agent"
 	}
 	return strings.Contains(text, search)
 }
@@ -420,7 +465,7 @@ func (s *settingsState) applyRemoteProviderSettings(v any) {
 	s.RemoteKeyHint = str(m["api_key_hint"])
 	s.RemoteAPIKey = ""
 }
-func (s *settingsState) message(value string) { s.Notice = value; s.Error = "" }
+func (s *settingsState) message(value string) { s.Notice = value; s.Error = ""; s.NoticeVersion++ }
 func validServiceURL(raw string) bool {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != "" && u.User == nil && u.Fragment == ""

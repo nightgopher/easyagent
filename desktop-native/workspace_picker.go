@@ -16,7 +16,6 @@ func (a *preview) openWorkspacePicker() {
 	if !l.Connected || l.configBusy() || l.Loading["folder-picker"] || l.Loading["create-session"] {
 		return
 	}
-	a.NewMenu = false
 	if !a.Settings.host().Local {
 		l.WorkspacePath, l.WorkspaceHost = "", l.Config.ActiveHost
 		l.NewWorkspace = true
@@ -29,10 +28,10 @@ func (a *preview) openWorkspacePicker() {
 	options := mygo.OpenDialogOptions{Parent: a.Window, Directory: true, ButtonLabel: "打开", Title: "选择项目文件夹"}
 	a.run("folder-picker", func(context.Context, *backendClient) (any, error) { return choose(options) }, func(v any) {
 		paths, _ := v.([]string)
-			if len(paths) == 0 || paths[0] == "" {
-				focus(l.FolderButton)
-				return
-			}
+		if len(paths) == 0 || paths[0] == "" {
+			focus(l.FolderButton)
+			return
+		}
 		a.createLiveSessionIn("", paths[0], "")
 	})
 }

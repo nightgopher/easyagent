@@ -25,7 +25,7 @@ func (a *preview) observeTaskRun(child *session, runID, state string) {
 		delete(l.Data, key)
 	}
 	delete(l.ResourceErrors, key)
-	if !l.TaskIndexReady || child.Archived {
+	if !l.TaskIndexReady || child.Archived || boolean(a.policy()["quiet"]) {
 		return
 	}
 	label := map[string]string{"completed": "已回复", "failed": "执行失败", "interrupted": "执行中断", "cancelled": "已取消"}[state]
@@ -125,7 +125,7 @@ func (a *preview) stewardNextSteps(s *session) {
 			return nil
 		})
 		summary := derived(func() string {
-			if len(tasks.Get()) < 2 {
+			if len(tasks.Get()) < 2 || a.reviewText(s) != "" {
 				return ""
 			}
 			return a.taskSummaryDraft(tasks.Get())

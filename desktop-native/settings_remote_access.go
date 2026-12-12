@@ -23,6 +23,7 @@ func (a *preview) clearRemotePair() {
 	if l == nil {
 		return
 	}
+	a.cancelDirectPair()
 	r := &l.RemoteAccess
 	payload := r.Payload
 	r.Generation++
@@ -87,6 +88,7 @@ func (a *preview) liveRemoteAccessSettings() {
 	c := ui.Current()
 	s, l := &a.Settings, a.Live
 	ui.Show(live(func() bool { return !(!s.host().Local) }), func() {
+		a.liveDirectAccessSettings()
 		m := derived(func() map[string]any { return object(l.Data["remote-access"]) })
 		if s.RelayURL == "" {
 			s.RelayURL = str(m.Peek()["relay_url"])
@@ -104,7 +106,7 @@ func (a *preview) liveRemoteAccessSettings() {
 			if enabled.Get() {
 				return "正在连接中继…"
 			}
-			return "未开启"
+			return "跨网络访问"
 		})
 		// TODO(mygo 1.0): .Background(style.Palette.Surface.Alpha(.88)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Key("remote-access-status-card").Style(style.Padding(16), style.Gap(10), style.Radius(10), style.Background(style.Palette.Surface.Alpha(.88)), style.BorderWidth(1), style.BorderColor(func() style.Color {
@@ -134,7 +136,7 @@ func (a *preview) liveRemoteAccessSettings() {
 							})
 						})
 					})
-					a.note("手机与电脑之间端到端加密。中继转发加密流量；配对后手机可以查看会话和发送消息。电脑需要保持开机并运行 EasyAgent。")
+					a.note("手机不在同一网络时，可通过加密中继查看会话和发送消息。电脑需要保持开机并运行 EasyAgent。")
 				})
 			})
 			ui.Show(live(func() bool { return str(m.Get()["error"]) != "" }), func() {
@@ -145,9 +147,12 @@ func (a *preview) liveRemoteAccessSettings() {
 			})
 			ui.Show(live(func() bool { return !enabled.Get() }), func() {
 
-				a.input("中继地址", &s.RelayURL, "https://中继地址", false)
+				custom := ui.NewSignal(s.RelayURL != "https://150.5.143.32")
+				ui.Show(custom.Get, func() { a.input("中继地址", &s.RelayURL, "https://中继地址", false) }, func() {
+					flatButton("settings", "自定义中继地址").Style(style.AlignSelf(style.Start)).OnClick(tap(func() { custom.Set(true) }))
+				})
 				a.input("接入码（首次连接时填写）", &s.RelayRegistrationKey, "由中继管理员提供", true)
-				a.note("默认中继当前为灰度开放，接入码由管理员发放。暂无接入码时，可在同一局域网或 Tailscale 下使用手机「填写主机地址」直连，或自托管中继后填写自建地址与接入码。")
+				a.note("首次使用默认中继需要管理员提供的接入码。同一网络直连无需接入码。")
 
 			})
 			a.action(live(func() string {
@@ -171,7 +176,7 @@ func (a *preview) liveRemoteAccessSettings() {
 
 			// TODO(mygo 1.0): .Background(style.Palette.Surface.Alpha(.88)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Column().Key("remote-access-pair-card").Style(style.Padding(16), style.Gap(10), style.Margin(8, 0, 0, 0), style.Radius(10), style.Background(style.Palette.Surface.Alpha(.88)), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Children(func() {
-				a.heading("配对手机")
+				a.settingsTitle("配对手机")
 				a.action("生成配对二维码").Disabled(live(func() bool { return !online.Get() || busy.Get() })).Style(style.AlignSelf(style.Start)).OnClick(tap(a.beginRemotePair))
 				r := &l.RemoteAccess
 				ui.Show(live(func() bool { return r.Bitmap != nil && time.Now().Before(r.Expires) }), func() {
@@ -201,7 +206,7 @@ func (a *preview) liveRemoteAccessSettings() {
 		})
 		// TODO(mygo 1.0): .Background(style.Palette.Surface.Alpha(.88)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Key("remote-access-devices-card").Style(style.Padding(16), style.Gap(8), style.Margin(8, 0, 0, 0), style.Radius(10), style.Background(style.Palette.Surface.Alpha(.88)), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Children(func() {
-			a.heading("已配对设备")
+			a.settingsTitle("通过中继配对的设备")
 			devices := derived(func() []any { return list(m.Get()["devices"]) })
 			ui.Show(live(func() bool { return len(devices.Get()) == 0 }), func() {
 				a.note("还没有配对设备。")
@@ -239,7 +244,6 @@ func (a *preview) liveRemoteAccessSettings() {
 
 			})
 		})
-		a.liveDirectAccessSettings()
 	}, func() {
 
 		a.note("请在运行 EasyAgent 的那台电脑上打开此设置，生成手机配对二维码。")
@@ -256,48 +260,55 @@ func (a *preview) liveDirectAccessSettings() {
 	busy := derived(func() bool { return l.Loading[directAccessLoading] })
 	// TODO(mygo 1.0): .Background(style.Palette.Surface.Alpha(.88)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Key("direct-access-card").Style(style.Padding(16), style.Gap(10), style.Margin(8, 0, 0, 0), style.Radius(10), style.Background(style.Palette.Surface.Alpha(.88)), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Children(func() {
-		a.heading("直连")
+		a.settingsTitle("同一网络直连")
 		ui.Show(live(func() bool { return l.Direct.Error != "" }), func() {
 			a.text(live(func() string { return l.Direct.Error })).Style(style.TextColor(style.Palette.Danger))
 		})
 		ui.Show(live(func() bool { return l.Config.DirectAccess == nil || !l.Config.DirectAccess.Enabled }), func() {
-			a.note("让同一网络里的其他电脑或手机直接连接这台电脑。核心会额外监听你选的网卡地址，本机使用不受影响。")
-			ui.Show(live(func() bool { return !l.Direct.Loaded }), func() {
-
-				a.note("正在读取本机网卡地址…")
-
-			}, func() {
-				ui.Show(live(func() bool { return len(l.Direct.Addresses) == 0 }), func() {
-
-					a.note("未找到可用的网卡地址，请连接网络后重新打开此页。")
-
-				})
-			})
-			selected := derived(func() string {
-				selected := s.DirectAddress
-				if selected == "" && len(l.Direct.Addresses) > 0 {
-					selected = l.Direct.Addresses[0].IP
+			selected := derived(func() string { return l.Direct.selectedIP(s.DirectAddress) })
+			expanded := ui.NewSignal(false)
+			a.note(live(func() string {
+				switch {
+				case !l.Direct.Loaded:
+					return "正在检查网络…"
+				case len(l.Direct.Addresses) == 0:
+					return "没有可用网络。请连接 Wi-Fi 或网线后刷新。"
+				case s.DirectAddress != "" && selected.Get() == "":
+					return "之前选择的地址已失效，请重新选择。"
+				case s.DirectAddress != "":
+					return "已手动选择 " + s.DirectAddress + "。请确认手机也能访问这个网络。"
+				case selected.Get() == "":
+					return "无法确定手机所在的网络。请手动选择地址，或使用上方的跨网络访问。"
+				default:
+					return "手机和电脑连接同一个家庭 Wi-Fi 后，开启直连，再用手机 EasyAgent 扫码。"
 				}
-				return selected
-			})
-			ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
-				ui.For(indexedItems(live(func() []directAddress { return l.Direct.Addresses })), func(entry indexed[directAddress]) int { return entry.Index }, func(entry indexed[directAddress]) {
-					_, candidate := entry.Index, entry.Item
-
-					label := derived(func() string {
-						label := candidate.IP
-						if candidate.Tailnet {
-							label += " · Tailscale"
-						}
-						return label
+			}))
+			ui.Show(live(func() bool { return len(l.Direct.Addresses) > 0 }), func() {
+				ui.Show(expanded.Get, func() {
+					a.note("使用 Tailscale 等组网工具时，请对照该工具显示的本机地址选择。")
+					ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
+						ui.For(indexedItems(live(func() []directAddress { return l.Direct.Addresses })), func(entry indexed[directAddress]) string { return entry.Item.Name + "/" + entry.Item.IP }, func(entry indexed[directAddress]) {
+							c := entry.Item
+							selectedButton(a.action(c.IP+" · "+c.Name), live(func() bool { return c.IP == selected.Get() })).Disabled(busy.Get).OnClick(tap(func() { s.DirectAddress = c.IP }))
+						})
 					})
-					ip := derived(func() string { return candidate.IP })
-					selectedButton(a.action(label.Get), live(func() bool { return ip.Get() == selected.Get() })).OnClick(tap(func() { s.DirectAddress = ip.Get() }))
-
 				})
 			})
-			a.note("连接使用明文 HTTP，只应在可信网络（如 Tailscale）中开启；在公共网络下请保持关闭。")
-			a.action("开启直连").Disabled(live(func() bool { return busy.Get() || len(l.Direct.Addresses) == 0 })).Style(style.AlignSelf(style.Start)).OnClick(tap(a.enableDirectAccess))
+			a.note("直连使用明文 HTTP。请仅在可信网络中开启，公共 Wi-Fi 下请保持关闭。")
+			ui.Row().Style(style.Wrap(true), style.Gap(10), style.Align(style.Center)).Children(func() {
+				a.action("开启直连").Disabled(live(func() bool { return busy.Get() || !l.Direct.Loaded || selected.Get() == "" })).OnClick(tap(a.enableDirectAccess))
+				ui.Show(live(func() bool { return len(l.Direct.Addresses) > 0 }), func() {
+					flatButton("settings", live(func() string {
+						if expanded.Get() {
+							return "收起地址"
+						}
+						return "手动选择地址"
+					})).OnClick(tap(func() { expanded.Set(!expanded.Get()) }))
+				})
+				ui.Show(live(func() bool { return s.DirectAddress != "" }), func() {
+					a.action("恢复自动选择").Disabled(busy.Get).OnClick(tap(func() { s.DirectAddress = "" }))
+				})
+			})
 		}, func() {
 
 			address := derived(func() string {
@@ -306,10 +317,39 @@ func (a *preview) liveDirectAccessSettings() {
 				}
 				return ""
 			})
-			a.note("其他设备在「运行主机」中填写下面的地址和令牌即可连接这台电脑。任务以你的登录用户身份在这台电脑上执行，等同于本人在此使用 EasyAgent。")
-			ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
-				a.text(address.Get).Style(style.Grow(1), style.MinWidth(0))
-				a.action("复制地址").Disabled(busy.Get).OnClick(tap(func() { c.WriteClipboard(address.Get()); c.Toast("已复制地址") }))
+			a.note("仅在可信网络使用。直连通过明文 HTTP 传输，已连接的设备可以用你的身份执行任务。")
+			ui.Show(live(func() bool { return l.DirectPair == nil }), func() {
+				a.primary("生成直连二维码").Style(style.AlignSelf(style.Start)).Disabled(live(func() bool {
+					return !l.Connected || busy.Get() || l.Direct.Token == "" || l.Core != nil && l.Core.DirectStatus() != ""
+				})).OnClick(tap(a.beginDirectPair))
+			}, func() {
+				a.note("打开手机 EasyAgent，选择「扫码配对电脑」。二维码 5 分钟内可用一次，请勿分享。")
+				ui.Image(live(func() ui.ImageSource {
+					if l.DirectPair == nil {
+						return nil
+					}
+					return l.DirectPair.bitmap
+				})).Style(style.Width(240), style.Height(240), style.AlignSelf(style.Start)).Label("直连配对二维码")
+				a.action("取消扫码配对").Style(style.AlignSelf(style.Start)).OnClick(tap(a.cancelDirectPair))
+			})
+			ui.Show(live(func() bool { return l.DirectPairNote != "" }), func() { a.note(live(func() string { return l.DirectPairNote })) })
+			manual := ui.NewSignal(false)
+			flatButton("settings", live(func() string {
+				if manual.Get() {
+					return "收起手动连接"
+				}
+				return "手动连接"
+			})).Style(style.AlignSelf(style.Start)).OnClick(tap(func() { manual.Set(!manual.Get()) }))
+			ui.Show(manual.Get, func() {
+				a.note("无法扫码？在手机上选择「填写主机地址」，填入下方地址和直连令牌。")
+				ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+					a.text(address.Get).Style(style.Grow(1), style.MinWidth(0))
+					a.action("复制地址").Disabled(busy.Get).OnClick(tap(func() { c.WriteClipboard(address.Get()); c.Toast("已复制地址") }))
+				})
+				a.action("复制地址和令牌").Style(style.AlignSelf(style.Start)).Disabled(live(func() bool { return busy.Get() || l.Direct.Token == "" || address.Get() == "" })).OnClick(tap(func() {
+					c.WriteClipboard("地址：" + address.Get() + "\n令牌：" + l.Direct.Token)
+					c.Toast("已复制。令牌等同于这台电脑的登录权限，请勿转发")
+				}))
 			})
 			ui.Show(live(func() bool { return l.Core != nil && l.Core.DirectStatus() != "" }), func() {
 				a.text(live(func() string {
@@ -323,10 +363,6 @@ func (a *preview) liveDirectAccessSettings() {
 				a.text(live(func() string { return "直连令牌无法读取：" + l.Direct.TokenErr })).Style(style.TextColor(style.Palette.Danger))
 			})
 			ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
-				a.action("复制地址和令牌").Disabled(live(func() bool { return busy.Get() || l.Direct.Token == "" || address.Get() == "" })).OnClick(tap(func() {
-					c.WriteClipboard("地址：" + address.Get() + "\n令牌：" + l.Direct.Token)
-					c.Toast("已复制。令牌等同于这台电脑的登录权限，请勿转发")
-				}))
 				a.action("重新生成令牌").Disabled(busy.Get).OnClick(tap(func() {
 					if l.Config.DirectAccess == nil || !l.Config.DirectAccess.Enabled {
 						return
@@ -341,6 +377,7 @@ func (a *preview) liveDirectAccessSettings() {
 					}}
 				}))
 			})
+			a.note("所有直连设备共用一个令牌。重新生成令牌后，所有设备都需要重新配对直连。")
 			a.danger("关闭直连").Disabled(busy.Get).Style(style.AlignSelf(style.Start)).OnClick(tap(func() {
 				l.Confirm = &nativeConfirmation{"关闭直连？", "之前分享的地址和令牌立即失效，其他设备将无法再连接这台电脑。", func() { a.applyDirectAccess(nil, false) }}
 			}))

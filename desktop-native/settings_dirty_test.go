@@ -94,10 +94,42 @@ func TestSettingsFailedSaveDoesNotClaimSuccess(t *testing.T) {
 	a.openSettings("appearance")
 	tt := ui.NewTester(a.View, 1240, 820)
 	click(t, tt, "浅色")
-	if a.Settings.Error == "" || !tt.HasText(a.Settings.Error) {
+	if a.Settings.Error == "" || !tt.HasText(friendlyFailure(a.Settings.Error)) {
 		t.Fatal("failed save must show an error")
+	}
+	click(t, tt, "技术详情")
+	if !tt.HasText(a.Settings.Error) {
+		t.Fatal("save error details missing")
 	}
 	if tt.HasText("已保存") {
 		t.Fatal("failed save must not show the success toast")
+	}
+}
+
+func TestSettingsCloseProtectsConnectionEdits(t *testing.T) {
+	for _, tab := range []string{"models", "feishu", "mcp"} {
+		t.Run(tab, func(t *testing.T) {
+			a := alignmentPreview(t)
+			a.Settings.Open, a.Settings.Tab = true, tab
+			switch tab {
+			case "models":
+				a.Settings.APIKey = "unsaved"
+			case "feishu":
+				a.Settings.AppSecret = "unsaved"
+			case "mcp":
+				a.Settings.MCPEditorOpen = true
+				a.Settings.MCPName = "unsaved"
+			}
+			a.closeSettings()
+			if !a.Settings.Open || a.Live.Confirm == nil || !a.settingsFormDirty() {
+				t.Fatal("unsaved changes lost")
+			}
+			confirm := a.Live.Confirm.Action
+			a.Live.Confirm = nil
+			confirm()
+			if a.Settings.Open || a.Live.Confirm != nil || a.settingsFormDirty() {
+				t.Fatal("did not discard after confirmation")
+			}
+		})
 	}
 }

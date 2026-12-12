@@ -39,6 +39,9 @@ type pendingConfirmation struct {
 
 // sessionRun is owned by the session, never by a socket or HTTP request.
 type sessionRun struct {
+	policy           stewardPolicy
+	delegated        []delegatedTask
+	review           string
 	SubagentUsage    ai.Usage `json:"subagent_usage"`
 	baseEntryID      *string
 	Anchors          []map[string]any `json:"message_anchors,omitempty"`
@@ -287,6 +290,9 @@ func (s *Server) consumeRun(ctx context.Context, run *sessionRun, stream <-chan 
 		s.runs.publishLocked(state, wsServerMessage{Type: "status", SessionID: run.SessionID, RunID: run.ID, RequestID: run.RequestID, State: run.State, Streaming: false, Message: run.Error, Run: cloneRun(run)})
 	}
 	close(run.done)
+	if run.State == "completed" && len(run.delegated) > 0 && !run.policy.NoSummary {
+		go s.reviewDelegation(run)
+	}
 	s.runs.pruneRequestsLocked()
 }
 

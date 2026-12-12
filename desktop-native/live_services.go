@@ -40,9 +40,9 @@ func (a *preview) liveMCPSettings() {
 		}
 		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 			a.text("已配置服务").Style(style.FontSize(14), style.FontWeight(600))
-			a.note(live(func() string { return fmt.Sprintf("%d 个", len(list(m.Peek()["servers"]))) }))
+			a.note(live(func() string { return mcpHealth(m.Get()) }))
 			ui.Spacer()
-			a.action("工具加载设置").OnClick(tap(func() { s.Tab = "permissions"; a.loadSettingsPage() }))
+			a.action("工具加载设置").OnClick(tap(func() { a.openSettings("permissions") }))
 			a.action("刷新").Disabled(live(func() bool { return l.Loading["mcp"] })).OnClick(tap(a.loadSettingsPage))
 			a.primary(live(func() string {
 				if a.settingsFormDirty() {
@@ -59,7 +59,7 @@ func (a *preview) liveMCPSettings() {
 		})
 		ui.Show(live(func() bool { return len(list(m.Get()["servers"])) == 0 }), func() {
 
-			a.note("还没有 MCP 服务，点击添加服务连接本机工具或远程服务。")
+			a.note("还没有 MCP 服务。选择「添加服务」，填写本机工具的启动命令或远程服务地址。")
 
 		})
 		ui.Show(live(func() bool { return len(list(m.Get()["servers"])) > 0 }), func() {
@@ -139,6 +139,13 @@ func (a *preview) liveMCPSettings() {
 								}
 								ui.Text(state).Style(style.FontSize(11), style.TextColor(color), style.NoShrink(true))
 								confirmed := boolean(server.Peek()["enabled"])
+								if confirmed && boolean(server.Peek()["trusted"]) && (state == "连接失败" || state == "未连接") {
+									ui.Show(func() bool { return !expanded.Get() }, func() {
+										a.action("重新连接").Disabled(live(func() bool { return a.mcpStatusBusy() })).OnClick(tap(func() {
+											a.operation("mcp-action", "POST", path.Get()+"/reconnect"+params.Get(), map[string]any{}, apply)
+										}))
+									})
+								}
 								enabled := ui.NewSignal(confirmed)
 								ui.Switch(enabled, "").Label("启用 MCP 服务：" + name).Style(style.NoShrink(true)).Disabled(live(func() bool { return l.Loading["mcp-action"] })).OnChange(tap(func() {
 									action := "disable"
@@ -150,7 +157,7 @@ func (a *preview) liveMCPSettings() {
 								}))
 							})
 							if err := str(server.Peek()["error"]); err != "" {
-								ui.Text(err).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
+								a.failureDetails(rowKey, func() string { return err })
 							}
 							ui.Show(expanded, func() {
 								ui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
@@ -422,7 +429,7 @@ func (a *preview) liveFeishuSettings() {
 			})
 			renderCredentialsForm := func() {
 				ui.Show(live(func() bool { return !managed.Get() }), func() {
-					a.note("扫码自动授权或手动填写自建应用凭据（二选一，配置的是同一份飞书机器人凭据）。")
+					a.note("用飞书扫描二维码完成授权，再回到这里确认保存。已有自建应用时，也可以手动填写凭据。")
 					ui.Show(live(func() bool { return len(l.QRImage) > 0 }), func() {
 						ui.Image(live(func() ui.ImageSource {
 							if l.QRBitmap != nil {
@@ -438,7 +445,7 @@ func (a *preview) liveFeishuSettings() {
 						a.note(live(func() string { return l.QRUserCode }))
 					})
 					ui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
-						a.action("扫码绑定（生成二维码）").Disabled(live(func() bool { return l.Loading["qr-begin"] })).OnClick(tap(a.beginQR))
+						a.primary("生成飞书授权二维码").Disabled(live(func() bool { return l.Loading["qr-begin"] })).OnClick(tap(a.beginQR))
 						ui.Show(live(func() bool { return l.QRURL != "" }), func() {
 							a.action("打开授权页面").OnClick(tap(func() {
 								if safeMarkdownLink(l.QRURL) {
@@ -466,123 +473,143 @@ func (a *preview) liveFeishuSettings() {
 						})
 					})
 				})
-				a.input("App ID", &s.AppID, live(func() string { return str(m.Get()["app_id"]) }), false).Disabled(live(func() bool { return managed.Get() && str(m.Get()["app_id"]) != "" }))
-				a.input("App Secret", &s.AppSecret, "填写后保存；留空保留服务端凭据", true)
-				ui.Row().Style(style.Gap(8)).Children(func() {
-					a.action("保存凭据并重启桥接").Disabled(live(func() bool { return l.Loading["feishu-save"] })).OnClick(tap(func() {
-						id := s.AppID
-						if id == "" || managed.Get() && str(m.Get()["app_id"]) != "" {
-							id = str(m.Get()["app_id"])
-						}
-						if managed.Get() {
-							a.operation("feishu-save", "PUT", "/settings/feishu", map[string]any{"app_id": id, "app_secret": s.AppSecret}, func(v any) { s.AppSecret = ""; l.Data["feishu"] = v })
-						} else {
-							a.saveLocalFeishu(id, s.AppSecret)
-						}
-					}))
-					ui.Show(live(func() bool { return a.settingsFormDirty() }), func() { a.action("放弃修改").OnClick(tap(a.discardSettingsForms)) })
+				manual := func() {
+					a.input("App ID", &s.AppID, live(func() string { return str(m.Get()["app_id"]) }), false).Disabled(live(func() bool { return managed.Get() && str(m.Get()["app_id"]) != "" }))
+					a.input("App Secret", &s.AppSecret, "填写后保存；留空保留服务端凭据", true)
+					ui.Row().Style(style.Gap(8)).Children(func() {
+						a.action("保存凭据并重启机器人").Disabled(live(func() bool { return l.Loading["feishu-save"] })).OnClick(tap(func() {
+							id := s.AppID
+							if id == "" || managed.Get() && str(m.Get()["app_id"]) != "" {
+								id = str(m.Get()["app_id"])
+							}
+							if managed.Get() {
+								a.operation("feishu-save", "PUT", "/settings/feishu", map[string]any{"app_id": id, "app_secret": s.AppSecret}, func(v any) { s.AppSecret = ""; l.Data["feishu"] = v })
+							} else {
+								a.saveLocalFeishu(id, s.AppSecret)
+							}
+						}))
+						ui.Show(live(func() bool { return a.settingsFormDirty() }), func() { a.action("放弃修改").OnClick(tap(a.discardSettingsForms)) })
+					})
+				}
+				ui.Show(managed.Get, manual, func() {
+					nativeDisclosure("feishu-manual", live(func() string { return "手动填写应用凭据" + a.dirtySuffix() }), manual)
 				})
 			}
 			credentialsOpen := ui.NewSignal(a.settingsFormDirty() || len(l.QRImage) > 0 || l.QRCode != "")
 			a.settingsCard("feishu-bridge-card", func() {
-				status := derived(func() string {
-					if managed.Get() {
-						return "由运行主机管理"
-					}
-					if boolean(bridge.Get()["running"]) {
-						return "进程运行中"
-					}
-					return "已停止"
-				})
-				ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
-					a.heading("飞书机器人与桥接")
-					ui.Spacer()
-					remountOn(status.Get, func() {
-						if managed.Peek() || boolean(bridge.Peek()["running"]) {
-							a.accentBadge(status.Peek())
-						} else {
-							a.businessBadge(status.Peek())
+				ui.Show(live(func() bool { return secretConfigured.Get() || managed.Get() }), func() {
+					status := derived(func() string {
+						if managed.Get() {
+							return "由运行主机管理"
 						}
+						if boolean(bridge.Get()["running"]) {
+							return "进程运行中"
+						}
+						return "已停止"
 					})
-				})
-				a.note(live(func() string {
-					appLabel := str(m.Get()["app_id"])
-					if appLabel == "" {
-						appLabel = "未配置"
-					}
-					secretLabel := "未配置"
-					if secretConfigured.Get() {
-						secretLabel = "已配置"
-					}
-					pairLabel := "尚未完成用户配对"
-					if boolean(m.Get()["paired"]) {
-						pairLabel = "已完成用户配对"
-					} else if boolean(m.Get()["pairing_unavailable"]) {
-						pairLabel = "当前运行主机无法生成配对码"
-					}
-					return "当前应用：" + appLabel + " · 应用密钥：" + secretLabel + " · " + pairLabel
-				}))
-				a.note(live(func() string {
-					if started := str(bridge.Get()["started_at"]); started != "" {
-						return "启动时间：" + started
-					}
-					return ""
-				}))
-				services := derived(func() []string { return sortedKeys(object(m.Get()["services"])) })
-				ui.For(services, func(name string) string { return name }, func(name string) {
-					a.preferenceRow(name, live(func() string {
-						service := object(object(m.Get()["services"])[name])
-						return feishuServiceState(str(service["state"])) + " · " + feishuAutostart(str(service["autostart"]))
-					}), func() {})
-				})
-				a.note(live(func() string {
-					if linger := str(m.Get()["linger"]); linger != "" {
-						return "用户常驻服务：" + linger
-					}
-					return ""
-				}))
-				ui.Show(live(func() bool { return str(bridge.Get()["error"]) != "" }), func() {
-					ui.Text(live(func() string { return str(bridge.Get()["error"]) })).Style(style.TextColor(style.Palette.Danger))
-				})
-				ui.Show(live(func() bool { return !managed.Get() }), func() {
-					a.primary("启动 / 重启桥接").Style(style.AlignSelf(style.Start)).Disabled(live(func() bool { return l.Loading["bridge"] || !secretConfigured.Get() })).OnClick(tap(func() {
-						a.operation("bridge", "POST", "/settings/feishu/bridge/restart", map[string]any{}, func(v any) { l.Data["feishu"] = v })
-					}))
-				})
-				ui.Show(managed.Get, func() {
-					a.action("获取配对码").Style(style.AlignSelf(style.Start)).Disabled(live(func() bool {
-						return l.Loading["pairing"] || boolean(m.Get()["paired"]) || boolean(m.Get()["pairing_unavailable"])
-					})).OnClick(tap(func() { a.resource("pairing", "/settings/feishu/pairing") }))
-					ui.Show(live(func() bool { return str(object(l.Data["pairing"])["command"]) != "" }), func() {
-						a.note(live(func() string { return str(object(l.Data["pairing"])["command"]) }))
-						a.note(live(func() string {
-							expiry, err := time.Parse(time.RFC3339, str(object(l.Data["pairing"])["expires"]))
-							if err != nil {
-								return ""
+					ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+						a.settingsTitle("飞书机器人与桥接")
+						ui.Spacer()
+						remountOn(status.Get, func() {
+							if managed.Peek() || boolean(bridge.Peek()["running"]) {
+								a.accentBadge(status.Peek())
+							} else {
+								a.businessBadge(status.Peek())
 							}
-							return "有效期至 " + expiry.Local().Format("01-02 15:04:05")
-						}))
-						valid := live(func() bool { return validFeishuPairing(object(l.Data["pairing"]), time.Now()) })
-						ui.Show(live(func() bool { return !valid() }), func() {
-							ui.Text("配对码已过期，请重新获取").Style(style.FontSize(12), style.TextColor(style.Palette.Warning))
-						})
-						ui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
-							a.action("复制配对命令").Disabled(live(func() bool { return !valid() })).OnClick(tap(func() {
-								if validFeishuPairing(object(l.Data["pairing"]), time.Now()) {
-									c.WriteClipboard(str(object(l.Data["pairing"])["command"]))
-								}
-							}))
-							a.action("隐藏配对码").OnClick(tap(func() { delete(l.Data, "pairing") }))
 						})
 					})
+					a.note(live(func() string {
+						appLabel := str(m.Get()["app_id"])
+						if appLabel == "" {
+							appLabel = "未配置"
+						}
+						secretLabel := "未配置"
+						if secretConfigured.Get() {
+							secretLabel = "已配置"
+						}
+						pairLabel := "尚未完成用户配对"
+						if boolean(m.Get()["paired"]) {
+							pairLabel = "已完成用户配对"
+						} else if boolean(m.Get()["pairing_unavailable"]) {
+							pairLabel = "当前运行主机无法生成配对码"
+						}
+						return "当前应用：" + appLabel + " · 应用密钥：" + secretLabel + " · " + pairLabel
+					}))
+					a.note(live(func() string {
+						if started := str(bridge.Get()["started_at"]); started != "" {
+							return "启动时间：" + started
+						}
+						return ""
+					}))
+					services := derived(func() []string { return sortedKeys(object(m.Get()["services"])) })
+					ui.For(services, func(name string) string { return name }, func(name string) {
+						a.preferenceRow(name, live(func() string {
+							service := object(object(m.Get()["services"])[name])
+							return feishuServiceState(str(service["state"])) + " · " + feishuAutostart(str(service["autostart"]))
+						}), func() {})
+					})
+					a.note(live(func() string {
+						if linger := str(m.Get()["linger"]); linger != "" {
+							return "用户常驻服务：" + linger
+						}
+						return ""
+					}))
+					ui.Show(live(func() bool { return str(bridge.Get()["error"]) != "" }), func() {
+						ui.Text(live(func() string { return str(bridge.Get()["error"]) })).Style(style.TextColor(style.Palette.Danger))
+					})
+					ui.Show(live(func() bool { return !managed.Get() }), func() {
+						a.primary("启动 / 重启机器人").Style(style.AlignSelf(style.Start)).Disabled(live(func() bool { return l.Loading["bridge"] || !secretConfigured.Get() })).OnClick(tap(func() {
+							a.operation("bridge", "POST", "/settings/feishu/bridge/restart", map[string]any{}, func(v any) { l.Data["feishu"] = v })
+						}))
+					})
+					ui.Show(managed.Get, func() {
+						a.action("获取配对码").Style(style.AlignSelf(style.Start)).Disabled(live(func() bool {
+							return l.Loading["pairing"] || boolean(m.Get()["paired"]) || boolean(m.Get()["pairing_unavailable"])
+						})).OnClick(tap(func() { a.resource("pairing", "/settings/feishu/pairing") }))
+						ui.Show(live(func() bool { return str(object(l.Data["pairing"])["command"]) != "" }), func() {
+							a.note(live(func() string { return str(object(l.Data["pairing"])["command"]) }))
+							a.note(live(func() string {
+								expiry, err := time.Parse(time.RFC3339, str(object(l.Data["pairing"])["expires"]))
+								if err != nil {
+									return ""
+								}
+								return "有效期至 " + expiry.Local().Format("01-02 15:04:05")
+							}))
+							valid := live(func() bool { return validFeishuPairing(object(l.Data["pairing"]), time.Now()) })
+							ui.Show(live(func() bool { return !valid() }), func() {
+								ui.Text("配对码已过期，请重新获取").Style(style.FontSize(12), style.TextColor(style.Palette.Warning))
+							})
+							ui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
+								a.action("复制配对命令").Disabled(live(func() bool { return !valid() })).OnClick(tap(func() {
+									if validFeishuPairing(object(l.Data["pairing"]), time.Now()) {
+										c.WriteClipboard(str(object(l.Data["pairing"])["command"]))
+									}
+								}))
+								a.action("隐藏配对码").OnClick(tap(func() { delete(l.Data, "pairing") }))
+							})
+						})
+					})
+
+				}, func() {
+					a.settingsTitle("绑定飞书机器人")
+					a.note(live(func() string {
+						switch str(object(l.Data["permissions"])["feishu_mode"]) {
+						case "full":
+							return "当前飞书新会话拥有完全权限，普通工具操作会自动批准。可在下方调整。"
+						case "ask":
+							return "当前飞书新会话会在执行工具前向你询问。"
+						}
+						return "绑定前请确认下方的飞书工具权限。"
+					}))
 				})
 				ui.Show(live(func() bool { return secretConfigured.Get() && !credentialsOpen.Get() }), func() {
 					nativeDisclosure("feishu-credentials-disclosure", "修改 / 重新绑定飞书凭据", renderCredentialsForm)
 				}, func() {
-					a.heading(live(func() string { return "配置飞书凭据" + a.dirtySuffix() }))
+					ui.Show(live(func() bool { return managed.Get() || secretConfigured.Get() }), func() { a.heading(live(func() string { return "配置飞书凭据" + a.dirtySuffix() })) })
 					renderCredentialsForm()
 				})
 			})
+			a.livePermissionSettings()
 			ui.Show(live(func() bool { return !phoneClient && a.Settings.host().Local }), func() {
 
 				a.settingsCard("feishu-watch-card", func() {
@@ -606,7 +633,7 @@ func (a *preview) liveFeishuSettings() {
 						return state
 					})
 					ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
-						a.heading("收件箱看门狗（本机）")
+						a.settingsTitle("收件箱看门狗（本机）")
 						ui.Spacer()
 						ui.Show(live(func() bool { return watch.Get().running && watch.Get().on }), func() {
 							a.accentBadge("运行中")
@@ -639,7 +666,7 @@ func (a *preview) liveFeishuSettings() {
 					})
 				})
 				a.settingsCard("feishu-observe-card", func() {
-					a.heading("判断观察记录（本机）")
+					a.settingsTitle("判断观察记录（本机）")
 					a.note("仅显示本机桌面托管看门狗的脱敏判断结果，不改变消息转发；记录仅在当前进程内存中滚动保留，不持久化到磁盘，停止或重启看门狗后清空。无记录不代表没有消息。")
 					a.action("刷新观察记录").Style(style.AlignSelf(style.Start)).OnClick(tap(func() { s.Notice = "已刷新本机观察记录。" }))
 					observations := indexedItems(func() []string {
@@ -750,7 +777,7 @@ func (a *preview) saveLocalFeishu(id, secret string) {
 		return nil, atomicJSON(path, old)
 	}, func(any) {
 		a.Settings.AppSecret = ""
-		a.Live.Notice = "飞书凭据已保存，正在重启桥接。"
+		a.Live.Notice = "飞书凭据已保存，正在重启机器人。"
 		a.operation("bridge", "POST", "/settings/feishu/bridge/restart", map[string]any{}, func(v any) { l.Data["feishu"] = v })
 	})
 }

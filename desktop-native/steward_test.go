@@ -301,6 +301,7 @@ func TestNativeCoreStewardTaskCardRevision(t *testing.T) {
 	})
 	key := "steward-task/" + id
 	waitNative(t, a, func() bool { return strings.Contains(str(object(a.Live.Data[key])["reply"]), "已核对首段") })
+	waitNative(t, a, func() bool { return strings.Contains(a.reviewText(parent), "收到 1/1 份文字回复") })
 	parent.Draft = "改完后帮我整理成一段群公告。"
 	tt := ui.NewTester(a.View, 1240, 820)
 	if dir := os.Getenv("EASYAGENT_PREVIEW_SNAPSHOTS"); dir != "" {
@@ -419,5 +420,27 @@ func TestStewardSummaryAndNextStep(t *testing.T) {
 	}
 	if suggestedReplies("正文\n下一步：/clear") != nil {
 		t.Fatal("slash command suggested")
+	}
+}
+
+func TestStewardOverviewAndDraft(t *testing.T) {
+	a := alignmentPreview(t)
+	a.Live.Connected = true
+	c := a.current()
+	c.AgentID = desktopStewardID
+	c.Messages = nil
+	a.Live.Data["steward-attention"] = nativeWorkPage{}
+	a.Live.Data[overviewKey] = nativeWorkPage{Items: []nativeWorkItem{{ID: "one", Title: "检查活动排期", RunState: "running", Progress: "正在分析任务"}}}
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText("检查活动排期") || !tt.HasText("执行中") {
+		t.Fatal("missing work overview")
+	}
+	if dir := os.Getenv("EASYAGENT_PREVIEW_SNAPSHOTS"); dir != "" {
+		saveSnapshot(t, tt, filepath.Join(dir, "steward-home.png"))
+	}
+	click(t, tt, "分给专家")
+	if !strings.Contains(c.Draft, "专家特长") {
+		t.Fatal(c.Draft)
 	}
 }

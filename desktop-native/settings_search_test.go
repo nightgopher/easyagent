@@ -26,8 +26,8 @@ func TestSettingsSidebarSearch(t *testing.T) {
 	}
 	// Common synonyms reach the intended page via the per-page alias lists.
 	cases := []struct{ query, page string }{
-		{"api key", "models"}, {"codex", "models"},
-		{"工具服务", "mcp"}, {"屏幕", "experiments"},
+		{"配对", "connectors"}, {"管家", "steward"}, {"快捷键", "shortcuts"}, {"推理强度", "models"}, {"api key", "models"}, {"codex", "models"},
+		{"工具服务", "connectors"}, {"MCP 工具", "connectors"}, {"屏幕", "experiments"},
 		{"中继", "remote-access"}, {"机器人", "connectors"}, {"飞书", "connectors"},
 		{"token", "usage"}, {"审批", "permissions"}, {"钩子", "hooks"}, {"触发器", "hooks"},
 		{"知识库", "memory-knowledge"}, {"专家市场", "agents"}, {"专家团", "agents"}, {"团队", "agents"},
@@ -90,7 +90,7 @@ func TestConnectorOpensFeishuAndRemembersShortcut(t *testing.T) {
 	a.openSettings("connectors")
 	tt := ui.NewTester(a.View, 1240, 820)
 	click(t, tt, "显示在首页侧边栏")
-	click(t, tt, "打开")
+	click(t, tt, "配置飞书")
 	if a.Settings.Tab != "feishu" {
 		t.Fatal("connector did not open Feishu settings")
 	}
@@ -102,5 +102,63 @@ func TestConnectorOpensFeishuAndRemembersShortcut(t *testing.T) {
 	reloaded.loadPreferences(a.Settings.Path)
 	if !reloaded.Preferences.HideFeishuShortcut {
 		t.Fatal("sidebar preference did not persist")
+	}
+}
+
+func TestMCPOnlyUnderConnectors(t *testing.T) {
+	for _, entry := range settingsNav("") {
+		if entry.Page.ID == "mcp" {
+			t.Fatal("standalone MCP entry")
+		}
+	}
+	a := alignmentPreview(t)
+	a.Live.Client = nil
+	a.Settings.Open, a.Settings.Tab = true, "general"
+	a.Settings.Search = "MCP"
+	tt := ui.NewTester(a.View, 1240, 900)
+	click(t, tt, "连接器")
+	if a.Settings.Tab != "mcp" || a.Settings.page().Label != "连接器" {
+		t.Fatal("MCP search missed connector subpage")
+	}
+	click(t, tt, "聊天软件")
+	if a.Settings.Tab != "connectors" {
+		t.Fatal("search prevented tab switch")
+	}
+	click(t, tt, "MCP 服务")
+	if a.Settings.Tab != "mcp" {
+		t.Fatal("MCP subpage missing")
+	}
+}
+
+func TestSettingsWorkspaceSearchAndGroups(t *testing.T) {
+	var groups []string
+	for _, entry := range settingsNav(" ") {
+		switch entry.Page.ID {
+		case "":
+			groups = append(groups, entry.Title)
+		case "agents", "capabilities", "mcp":
+			t.Fatalf("duplicated sidebar link: %s", entry.Page.ID)
+		}
+	}
+	if !reflect.DeepEqual(groups, []string{"基础设置", "AI 与知识", "连接与集成", "权限与自动化"}) {
+		t.Fatal(groups)
+	}
+	for _, test := range []struct{ query, label, tab string }{{"技能市场", "技能", "capabilities"}, {"专家团", "Agent 与专家团", "agents"}} {
+		a := alignmentPreview(t)
+		a.Live.Client = nil
+		a.Settings.Open, a.Settings.Tab, a.Settings.Search = true, "general", test.query
+		a.current().Draft = "保留输入"
+		tt := ui.NewTester(a.View, 900, 640)
+		click(t, tt, test.label)
+		if !a.Settings.CapabilityHub || a.Settings.Tab != test.tab || a.Settings.Search != "" {
+			t.Fatal("workspace route missing", test.tab)
+		}
+		if test.tab == "capabilities" && a.Settings.CapabilityTab != "market" || test.tab == "agents" && a.Settings.Business.ExpertTab != "teams" {
+			t.Fatal("wrong subpage")
+		}
+		click(t, tt, "返回工作区")
+		if a.current().Draft != "保留输入" {
+			t.Fatal("draft lost")
+		}
 	}
 }

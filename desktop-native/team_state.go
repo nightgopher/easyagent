@@ -137,6 +137,9 @@ func (a *preview) teamValid() bool {
 
 // startTeamSession opens a session where the team leader coordinates members.
 func (a *preview) startTeamSession(t nativeTeam) {
+	a.createTeamConversation(t, nil, "")
+}
+func (a *preview) createTeamConversation(t nativeTeam, origin *session, draft string) {
 	if a.Live.configBusy() {
 		a.Live.Error = "正在应用连接配置，请稍后创建会话"
 		return
@@ -152,7 +155,7 @@ func (a *preview) startTeamSession(t nativeTeam) {
 		}
 		a.closeWork()
 		a.Live.Versions["sessions"]++
-		s := &session{ID: a.NextID, RemoteID: id, Title: "新会话", UpdatedAt: sessionActivityTime(object(v)), Application: "business", AgentID: t.LeaderID, TeamID: t.ID, TeamName: t.Name}
+		s := &session{ID: a.NextID, RemoteID: id, Title: "新会话", UpdatedAt: sessionActivityTime(object(v)), Application: "business", AgentID: t.LeaderID, TeamID: t.ID, TeamName: t.Name, Draft: draft}
 		a.NextID++
 		a.Sessions = append([]*session{s}, a.Sessions...)
 		a.Active = s.ID
@@ -160,7 +163,15 @@ func (a *preview) startTeamSession(t nativeTeam) {
 		a.Search = ""
 		a.loadSession(s)
 		a.ReturnToComposer = true
-		a.closeSettings()
+		if origin == nil {
+			a.closeSettings()
+			return
+		}
+		if origin.SelectedTeam && origin.SelectedExpertID == t.ID && origin.Draft == draft {
+			origin.Draft = ""
+			origin.clearRecipient()
+		}
+		a.submitLive()
 	})
 }
 

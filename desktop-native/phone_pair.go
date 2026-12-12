@@ -27,8 +27,9 @@ type phonePairState struct {
 	Pending    *phonePairPending
 }
 type phonePairPending struct {
-	Code  relayPairCode
-	Token string
+	DirectURL string
+	Code      relayPairCode
+	Token     string
 }
 
 func (a *preview) closePairCamera() {
@@ -118,6 +119,11 @@ func (a *preview) capturePairCode() {
 				a.schedulePairCapture(generation, time.Second)
 				return
 			}
+			if strings.HasPrefix(raw, "EA1|") {
+				p.Code = raw
+				a.closePairCamera()
+				return
+			}
 			if _, err = parseRelayPair(raw, time.Now()); err != nil {
 				a.Live.Error = err.Error()
 				a.schedulePairCapture(generation, 2*time.Second)
@@ -138,7 +144,13 @@ func decodePairImage(img image.Image) (string, error) {
 		return "", errors.New("empty image")
 	}
 	hints := map[gozxing.DecodeHintType]interface{}{gozxing.DecodeHintType_TRY_HARDER: true}
+	previous := 0
 	for _, limit := range []int{2048, 1280, 768} {
+		size := min(limit, max(b.Dx(), b.Dy()))
+		if size == previous {
+			continue
+		}
+		previous = size
 		w, h := b.Dx(), b.Dy()
 		if max(w, h) > limit {
 			scale := float64(limit) / float64(max(w, h))
@@ -149,8 +161,17 @@ func decodePairImage(img image.Image) (string, error) {
 		draw.CatmullRom.Scale(frame, frame.Bounds(), img, b, draw.Src, nil)
 		bitmap, err := gozxing.NewBinaryBitmapFromImage(frame)
 		if err == nil {
-			if result, e := qrcode.NewQRCodeReader().Decode(bitmap, hints); e == nil {
+			reader := qrcode.NewQRCodeReader()
+			if result, e := reader.Decode(bitmap, hints); e == nil {
 				return result.GetText(), nil
+			}
+			// A standalone QR image can be sampled directly when automatic
+			// finder-pattern detection fails on the perfectly aligned grid.
+			if w == h {
+				pure := map[gozxing.DecodeHintType]interface{}{gozxing.DecodeHintType_PURE_BARCODE: true}
+				if result, e := reader.Decode(bitmap, pure); e == nil {
+					return result.GetText(), nil
+				}
 			}
 		}
 	}
@@ -164,6 +185,10 @@ func (a *preview) claimPhonePair() {
 	}
 	if p.Pending != nil {
 		a.savePhonePair()
+		return
+	}
+	if raw := strings.TrimSpace(p.Code); strings.HasPrefix(raw, "EA1|") {
+		a.claimDirectCode(raw)
 		return
 	}
 	code, err := parseRelayPair(p.Code, time.Now())
@@ -216,8 +241,14 @@ func (a *preview) savePhonePair() {
 		if len([]rune(host.Name)) > 128 {
 			host.Name = string([]rune(host.Name)[:128])
 		}
-		name, _, err := host.Relay.validate()
-		host.URL = "https://" + name
+		var err error
+		if pending.DirectURL != "" {
+			host.Name, host.URL, host.Relay = "我的电脑 · 直连", pending.DirectURL, nil
+		} else {
+			var name string
+			name, _, err = host.Relay.validate()
+			host.URL = "https://" + name
+		}
 		if err == nil {
 			err = verifiedHostCredential(l.Secrets, host.ID, pending.Token)
 			if err != nil {
@@ -257,7 +288,7 @@ func (a *preview) phonePairView() {
 
 				ui.Box().Style(s.Width(s.Fill), s.Height(240)).Children(func() { ui.WebView(p.Camera).Style(s.Width(s.Fill), s.Height(s.Fill)) })
 				ui.Row().Style(s.Gap(8)).Children(func() {
-					a.note("将电脑二维码放入画面，识别后自动连接。")
+					a.note("将电脑二维码放入画面，识别后按提示连接。")
 					a.action("关闭相机").OnClick(tap(a.closePairCamera))
 				})
 
@@ -265,6 +296,9 @@ func (a *preview) phonePairView() {
 
 				a.primary("打开相机扫码").Disabled(live(func() bool { return l.Loading["host-save"] })).OnClick(tap(a.beginPairCamera))
 
+			})
+			ui.Show(live(func() bool { return strings.HasPrefix(strings.TrimSpace(p.Code), "EA1|") }), func() {
+				a.note("直连使用明文 HTTP。请确认二维码来自自己的电脑，并且当前网络可信。")
 			})
 			a.input("粘贴配对码", &p.Code, "从电脑复制配对码", true)
 			a.action("配对并连接").Disabled(live(func() bool { return l.Loading["host-save"] || strings.TrimSpace(p.Code) == "" })).OnClick(tap(a.claimPhonePair))

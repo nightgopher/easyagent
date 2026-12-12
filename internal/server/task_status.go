@@ -5,11 +5,12 @@ import "net/http"
 // Task cards need the latest public reply and queue state, without replaying
 // the entire transcript (including tool arguments) on every refresh.
 type taskStatusResponse struct {
-	State  string `json:"state"`
-	Reply  string `json:"reply,omitempty"`
-	Error  string `json:"error,omitempty"`
-	Queued int    `json:"queued"`
-	Paused bool   `json:"paused"`
+	Progress string `json:"progress,omitempty"`
+	State    string `json:"state"`
+	Reply    string `json:"reply,omitempty"`
+	Error    string `json:"error,omitempty"`
+	Queued   int    `json:"queued"`
+	Paused   bool   `json:"paused"`
 }
 
 func (s *Server) taskStatus(w http.ResponseWriter, r *http.Request) {
@@ -27,6 +28,7 @@ func (s *Server) taskStatus(w http.ResponseWriter, r *http.Request) {
 	s.runs.mu.Lock()
 	if state := s.runs.sessions[id]; state != nil && state.run != nil {
 		run := state.run
+		status.Progress = taskProgress(run)
 		status.State, status.Error = run.State, run.Error
 		if run.State == "completed" {
 			status.Reply = run.last.Text

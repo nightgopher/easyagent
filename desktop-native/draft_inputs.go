@@ -11,6 +11,7 @@ type draftInputState struct {
 	Attachments []map[string]any `json:"attachments"`
 	Files       []fileReference  `json:"files"`
 	ExpertID    string           `json:"expert_id,omitempty"`
+	Team        bool             `json:"team,omitempty"`
 	ExpertName  string           `json:"expert_name,omitempty"`
 }
 
@@ -24,6 +25,7 @@ func (a *preview) restoreDraftInputs(s *session) {
 	value := a.Live.DraftInputs[a.Live.Config.ActiveHost+"/"+s.RemoteID]
 	s.Attachments = append([]map[string]any{}, value.Attachments[:min(8, len(value.Attachments))]...)
 	s.FileReferences = append([]fileReference{}, value.Files[:min(12, len(value.Files))]...)
+	s.SelectedTeam = value.Team
 	s.SelectedExpertID, s.SelectedExpertName = value.ExpertID, value.ExpertName
 	for i := range s.FileReferences {
 		s.FileReferences[i].Host = a.Live.Config.ActiveHost
@@ -32,7 +34,7 @@ func (a *preview) restoreDraftInputs(s *session) {
 func (a *preview) captureDraftInputs() json.RawMessage {
 	l := a.Live
 	for _, s := range a.Sessions {
-		l.DraftInputs[l.Config.ActiveHost+"/"+s.RemoteID] = draftInputState{Attachments: s.Attachments, Files: s.FileReferences, ExpertID: s.SelectedExpertID, ExpertName: s.SelectedExpertName}
+		l.DraftInputs[l.Config.ActiveHost+"/"+s.RemoteID] = draftInputState{Attachments: s.Attachments, Files: s.FileReferences, ExpertID: s.SelectedExpertID, ExpertName: s.SelectedExpertName, Team: s.SelectedTeam}
 	}
 	data, _ := json.Marshal(l.DraftInputs)
 	return data

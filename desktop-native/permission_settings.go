@@ -9,7 +9,7 @@ func (a *preview) livePermissionSettings() {
 	l := a.Live
 	m := derived(func() map[string]any { return object(l.Data["permissions"]) })
 	a.settingsCard("permissions-default-card", func() {
-		a.heading("默认工具权限")
+		a.settingsTitle("默认工具权限")
 		a.note("保存到当前运行主机，新会话生效。已有会话保留各自的权限选择。")
 		for _, row := range []struct{ key, label, description string }{
 			{"default_mode", "桌面 / 网页 / 移动端", "新会话使用此权限，也可在会话中单独切换。"},

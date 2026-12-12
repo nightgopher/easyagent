@@ -153,32 +153,28 @@ func TestNativeRemoteWorkspaceFormAndCancellation(t *testing.T) {
 	}
 }
 
-func TestNativeNewSessionModeKeepsCurrentProject(t *testing.T) {
-	a, requests := workspacePickerFixture(t)
-	tt := ui.NewTester(a.View, 1240, 820)
-	click(t, tt, "选择模式")
-	if _, ok := tt.Find("知识库"); ok {
-		t.Fatal("retired knowledge agent is still offered")
-	}
-	click(t, tt, "编程")
-	waitNative(t, a, func() bool { return a.current().RemoteID == "chosen-project" })
-	body := <-requests
-	if str(body["application"]) != "" || str(body["cwd"]) != "/demo/easyagent" {
-		t.Fatalf("mode changed current project: %v", body)
-	}
-}
-
-func TestNativeNewSessionMenuDoesNotOfferRetiredKnowledgeAgent(t *testing.T) {
-	a := alignmentPreview(t)
-	a.Live.Client = nil
-	a.Live.Connected = true
-	tt := ui.NewTester(a.View, 1240, 820)
-	click(t, tt, "选择模式")
-	if _, ok := tt.Find("编程"); !ok {
-		t.Fatal("coding session is missing")
-	}
-	if _, ok := tt.Find("知识库"); ok {
-		t.Fatal("retired knowledge agent is still offered")
+func TestNewConversationAlwaysStartsOrdinarySession(t *testing.T) {
+	for _, agent := range []string{"", "writer", desktopStewardID} {
+		t.Run("from-"+agent, func(t *testing.T) {
+			a, requests := workspacePickerFixture(t)
+			old := a.current()
+			old.AgentID = agent
+			want := old.Workspace
+			if agent != "" {
+				old.Application = "business"
+				want = a.Live.workspace()
+			}
+			tt := ui.NewTester(a.View, 1240, 820)
+			if _, ok := tt.Find("选择模式"); ok {
+				t.Fatal("unexpected mode menu")
+			}
+			click(t, tt, "新建对话")
+			waitNative(t, a, func() bool { return a.current().RemoteID == "chosen-project" })
+			body := <-requests
+			if str(body["application"]) != "" || body["agent_id"] != nil || body["team_id"] != nil || str(body["cwd"]) != want || old.Draft != "保留旧会话草稿" || a.current().Draft != "" {
+				t.Fatalf("unexpected new conversation: %v", body)
+			}
+		})
 	}
 }
 

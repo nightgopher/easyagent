@@ -67,7 +67,8 @@ func (s *Server) stewardSession(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(map[string]any{
+	policy, _ := s.readPolicy()
+	_ = json.NewEncoder(w).Encode(map[string]any{"policy": policy,
 		"session_id": latest.ID,
 		"created":    created,
 	})

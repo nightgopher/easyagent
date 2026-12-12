@@ -19,6 +19,7 @@ import (
 )
 
 type feishuBridge struct {
+	activity  func() (bool, time.Time)
 	mu        sync.Mutex
 	cancel    context.CancelFunc
 	gen       int // 当前代；runner 退出时比对，避免旧代退出覆盖新代状态
@@ -44,6 +45,7 @@ func (b *feishuBridge) attach(ctx context.Context, handler *feishu.Handler) {
 	}
 	b.relayCtx = ctx
 	b.imageRoute = handler.CanRelayImages
+	b.activity = handler.ConnectionActivity
 }
 
 // relayer 返回当前可用的转交入口；桥接未运行时返回 nil。
@@ -66,6 +68,13 @@ func (b *feishuBridge) status() map[string]any {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	status := map[string]any{"running": b.running}
+	if b.activity != nil {
+		paired, last := b.activity()
+		status["paired"] = paired
+		if !last.IsZero() {
+			status["last_message"] = last.Format("01-02 15:04")
+		}
+	}
 	if b.running {
 		status["started_at"] = b.startedAt.UTC().Format(time.RFC3339)
 	}
@@ -91,6 +100,7 @@ func (b *feishuBridge) restart(baseURL string, runner func(ctx context.Context, 
 	ctx, cancel := context.WithCancel(context.Background())
 	b.cancel = cancel
 	b.running = true
+	b.activity = nil
 	b.startedAt = time.Now()
 	b.lastError = ""
 	b.mu.Unlock()
@@ -178,4 +188,16 @@ func runFeishuBridgeLocal(ctx context.Context, baseURL string, attach func(conte
 	}
 
 	return gateway.Start(ctx)
+}
+
+func (b *feishuBridge) stop() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.cancel != nil {
+		b.cancel()
+	}
+	b.gen++
+	b.running = false
+	b.cancel = nil
+	b.activity = nil
 }

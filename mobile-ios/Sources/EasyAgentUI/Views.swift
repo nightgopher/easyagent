@@ -59,6 +59,7 @@ struct AddHostSheet: View {
     @State private var scanning = false
     @State private var pairCode = ""
     @State private var claimed: (AgentHost, String)?
+    private var direct: Bool { pairCode.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("EA1|") }
 
     var body: some View {
         NavigationStack {
@@ -66,12 +67,12 @@ struct AddHostSheet: View {
                 Section {
                     Button("扫码配对电脑", systemImage: "qrcode.viewfinder") { pairing = true; scanning = true }
                     Button(pairing ? "填写主机地址" : "粘贴配对码") { pairing.toggle(); errorText = nil }
-                }.disabled(validating)
+                }.disabled(validating || claimed != nil)
                 if pairing {
                     Section("手机远程访问") {
-                        Text("在电脑的设置 → 手机远程访问中生成二维码，无需配置 VPN。")
-                        SecureField("配对码", text: $pairCode).autocorrectionDisabled().disabled(claimed != nil)
-                        Button(claimed == nil ? "配对并连接" : "重试保存", action: pair).disabled(validating || pairCode.isEmpty)
+                        Text(direct ? "直连使用明文 HTTP。请确认二维码来自自己的电脑，并且当前网络可信。" : "在电脑的「设置 → 手机远程访问」中生成一次性二维码。")
+                        SecureField("配对码", text: $pairCode).autocorrectionDisabled().disabled(validating || claimed != nil)
+                        Button(claimed == nil ? (direct ? "确认直连" : "配对并连接") : "重试保存", action: pair).disabled(validating || pairCode.isEmpty)
                     }
                 } else {
                 TextField("名称", text: $name)
@@ -95,7 +96,7 @@ struct AddHostSheet: View {
                 PairScanner { code in
                     scanning = false
                     pairCode = code
-                    pair()
+                    if !code.hasPrefix("EA1|") { pair() }
                 }
             }
         }
@@ -108,7 +109,11 @@ struct AddHostSheet: View {
         Task {
             do {
                 if claimed == nil {
-                    claimed = try await RelayPairCode.parse(pairCode).claim(deviceName: "iPhone / iPad")
+                    if direct {
+                        claimed = try await DirectPair(pairCode.trimmingCharacters(in: .whitespacesAndNewlines)).claim()
+                    } else {
+                        claimed = try await RelayPairCode.parse(pairCode).claim(deviceName: "iPhone / iPad")
+                    }
                 }
                 if let (host, token) = claimed { try await model.savePairedHost(host, token: token) }
                 pairCode = ""; claimed = nil
