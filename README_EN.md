@@ -40,7 +40,7 @@ Local-first, open-source, and backed by a reusable Go SDK.
 - **Native Desktop**: Go / MyGo desktop app with local & remote host switching, slash commands, tool approval, and system keychain credential storage.
 - **Mobile & Feishu Companion**: Native Kotlin / Jetpack Compose Android app for remote host switching and approvals, plus Feishu bot integration with streaming cards and file delivery.
 - **Web Workspace & Terminal TUI**: Full-screen TUI with `/loop` scheduled tasks and resumable browser workspace.
-- **Any Model & Gateway**: Works with OpenAI, Anthropic, Zhipu GLM, or [EasyGateway](https://github.com/nightgopher/easygateway) for multi-model fallback and subscription quota sharing.
+- **Model connections**: Connect directly to OpenAI, Anthropic or Zhipu GLM, or use an OpenAI-compatible endpoint. In Settings → Model Connections, enter your provider’s API key, model ID and endpoint.
 - **MCP & Skills**: Official Go SDK MCP transports (stdio / Streamable HTTP / OAuth) and shared skill market (`~/.agents/skills`).
 
 ## Quickstart
@@ -51,11 +51,11 @@ One-line CLI install (macOS / Linux):
 curl -fsSL https://dl.hwj123hwj.asia/dl/easyagent/install.sh | bash
 ```
 
-Minimal configuration (`EA_*` prefix in `.env` or `~/.easyagent/.env`):
+Configure `~/.easyagent/.env` with your model ID and key. This example uses OpenAI. For a compatible service, use its endpoint, model ID and key together.
 
 ```dotenv
 EA_PROVIDER=openai
-EA_BASE_URL=http://localhost:4001
+EA_BASE_URL=https://api.openai.com/v1
 EA_MODEL=your-model-id
 EA_API_KEY=your-api-key
 ```
