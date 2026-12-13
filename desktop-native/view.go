@@ -94,15 +94,15 @@ type themeChoice struct {
 	wallpaper wallpaperPreferences
 }
 
-// paneKey names what the session pane shows: the client it talks to, and the
-// session. The pane is made anew as either changes, as the view was made again
-// for each change before 1.0.
+// The toolbar, transcript and composer capture a session pointer. Creating a
+// remote session replaces the local draft but reuses its numeric sidebar ID,
+// so key the pane by the object the controls actually bind to.
 type paneKey struct {
 	live    bool
-	session int
+	session *session
 }
 
-func paneKeyOf(a *preview) paneKey { return paneKey{a.Live != nil, a.current().ID} }
+func paneKeyOf(a *preview) paneKey { return paneKey{a.Live != nil, a.current()} }
 
 // focusComposer gives the composer the keyboard focus, if it is shown.
 func (a *preview) focusComposer() {
