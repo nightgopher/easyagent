@@ -83,7 +83,7 @@ func TestWebTransferSentOnce(t *testing.T) {
 			t.Fatal("context retained")
 		}
 	}
-	if msg := <-prompts; !strings.Contains(msg, "第3题") || !strings.HasSuffix(msg, "继续讲解") {
+	if msg := <-prompts; !strings.Contains(msg, "第3题") || !strings.HasPrefix(msg, "网页接续 · 继续讲解") {
 		t.Fatal(msg)
 	}
 	if msg := <-prompts; msg != "下一题" {
@@ -143,5 +143,13 @@ func TestWebTransferHome(t *testing.T) {
 	tt := ui.NewTester(a.View, 900, 640)
 	if !w.transfer.Home || !tt.HasText("选择要继续的对话") || !tt.HasText("考研") || tt.HasText("其他项目") || tt.HasText("无法确认这条对话的链接") {
 		t.Fatal("homepage should show only linked conversations in this project")
+	}
+}
+
+func TestWebTransferStartsWithCurrentRequest(t *testing.T) {
+	c := &webContext{Body: "旧问题 $x^2$"}
+	prompt := c.prompt("继续讲解")
+	if first, _, _ := strings.Cut(prompt, "\n"); first != "网页接续 · 继续讲解" || strings.Count(prompt, "继续讲解") != 1 || !strings.Contains(prompt, "仅作背景") || !strings.Contains(prompt, "LaTeX") {
+		t.Fatal(prompt)
 	}
 }

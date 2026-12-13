@@ -64,7 +64,7 @@ func TestNativeThoughtAccordion(t *testing.T) {
 	tt.Frame()
 
 	// While generating, thought should auto-expand
-	if !thoughtMsg.Expanded {
+	if !tt.HasText(thoughtMsg.Text) {
 		t.Fatal("active thought stream should default to expanded")
 	}
 	if !tt.HasText("正在思考 · 15 字") {
@@ -73,7 +73,7 @@ func TestNativeThoughtAccordion(t *testing.T) {
 
 	// Click to collapse
 	click(t, tt, "收起深度思考")
-	if thoughtMsg.Expanded {
+	if tt.HasText(thoughtMsg.Text) {
 		t.Fatal("clicking thought header should collapse it")
 	}
 
@@ -254,6 +254,23 @@ func TestNativeThoughtFollowsDeltas(t *testing.T) {
 	}
 	click(t, tt, "结束")
 	if !tt.HasText("已深度思考 · 13 字") || !tt.HasText("The next next") {
+		t.Fatal(tt.Texts())
+	}
+}
+
+func TestNativeThoughtEndsBeforeAnswer(t *testing.T) {
+	a := alignmentPreview(t)
+	s := a.current()
+	s.Running = true
+	s.Messages = nil
+	s.event(agentEvent{Type: "thinking_delta", Text: "测试"})
+	tt := ui.NewTester(func() {
+		ui.Button("完成思考").OnClick(tap(func() { s.event(agentEvent{Type: "thinking_end", DurationMS: 1000}) }))
+		a.nativeThought(s, 0, s.Messages[0])
+	}, 700, 480)
+	tt.Frame()
+	click(t, tt, "完成思考")
+	if !tt.HasText("已深度思考 · 2 字") || tt.HasText("测试") {
 		t.Fatal(tt.Texts())
 	}
 }

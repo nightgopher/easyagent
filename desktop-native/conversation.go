@@ -625,31 +625,25 @@ func (a *preview) subagentDetail(m *message) {
 
 func (a *preview) nativeThought(s *session, i int, m *message) {
 	c := ui.Current()
-	isGenerating := derived(func() bool { return s.Running && i == len(s.Messages)-1 })
-	ui.Show(live(func() bool { return isGenerating.Get() && !m.ExpansionTouched }), func() {
-
-		m.Expanded = true
-
-	}, func() {
-		ui.Show(live(func() bool { return !isGenerating.Get() && !m.ExpansionTouched }), func() {
-
-			m.Expanded = false
-
-		})
+	isGenerating := derived(func() bool { return s.Running && m.DurationMS == 0 && i == len(s.Messages)-1 })
+	expanded := derived(func() bool {
+		if m.ExpansionTouched {
+			return m.Expanded
+		}
+		return isGenerating.Get()
 	})
-
 	ui.Column().Style(style.Gap(6), style.MinWidth(0)).Children(func() {
 		head := ui.ButtonBase().Label(live(func() string {
-			if m.Expanded {
+			if expanded.Get() {
 				return "收起深度思考"
 			}
 			return "展开深度思考"
-		})).Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(6, 10), style.Gap(8), style.Radius(6), style.Background(style.Palette.SurfaceHover.Alpha(.3))).Expanded(live(func() bool { return m.Expanded })).OnClick(tap(func() {
-			m.Expanded = !m.Expanded
+		})).Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(6, 10), style.Gap(8), style.Radius(6), style.Background(style.Palette.SurfaceHover.Alpha(.3))).Expanded(expanded.Get).OnClick(tap(func() {
+			m.Expanded = !expanded.Peek()
 			m.ExpansionTouched = true
 		}))
 		head.Children(func() {
-			ui.Show(live(func() bool { return m.Expanded }), func() { icon("chevron-down") }, func() { icon("chevron-right") })
+			ui.Show(expanded.Get, func() { icon("chevron-down") }, func() { icon("chevron-right") })
 			ui.Show(isGenerating.Get, func() {
 				ui.Row().Style(style.TextColor(style.Palette.Accent)).Children(func() { icon("activity") })
 			}, func() {
@@ -671,7 +665,7 @@ func (a *preview) nativeThought(s *session, i int, m *message) {
 				return fmt.Sprintf("已深度思考 · %d 字", words)
 			})).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 		})
-		ui.Show(live(func() bool { return m.Expanded }), func() {
+		ui.Show(expanded.Get, func() {
 			ui.Column().Style(style.Padding(10, 14), style.Background(style.Palette.Surface.Alpha(.35)), style.BorderWidth(1), style.BorderColor(style.Palette.Border.Alpha(.5)), style.Radius(8), style.MinWidth(0)).Children(func() {
 				ui.Show(live(func() bool { return strings.TrimSpace(m.Text) == "" && isGenerating.Get() }), func() {
 

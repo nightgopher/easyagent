@@ -34,9 +34,11 @@ func (a *preview) webChatView() {
 				w.panel = false
 			}
 		}))
-		a.settingsTitle("ChatGPT 网页版").Tooltip("内嵌网页独立登录，可在 ego-lite 中继续")
-		a.note("·")
-		a.text(project).Style(style.MaxLines(1), style.MinWidth(0), style.TextColor(style.Palette.TextMuted)).Tooltip(w.project)
+		a.settingsTitle("ChatGPT 网页版").Style(style.NoShrink(true)).Tooltip("内嵌网页独立登录，可在 ego-lite 中继续")
+		ui.Show(func() bool { return size.Get().Width >= 880 }, func() {
+			a.note("·")
+			a.text(project).Style(style.MaxLines(1), style.MinWidth(0), style.TextColor(style.Palette.TextMuted)).Tooltip(w.project)
+		})
 		ui.Spacer()
 		if w.view != nil {
 			iconButton("refresh", "重新加载网页").OnClick(tap(w.view.Page().Reload))
