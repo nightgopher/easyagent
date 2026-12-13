@@ -30,6 +30,7 @@ type message struct {
 type nativePlanEntry struct{ Content, Status string }
 
 type session struct {
+	WebContext, sentWebContext                   *webContext `json:"-"`
 	TasksCollapsed                               bool
 	TaskRunID, TaskState                         string
 	ReviewPoll                                   time.Time

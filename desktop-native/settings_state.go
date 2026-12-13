@@ -61,7 +61,7 @@ var settingsPages = []settingsPage{
 	{"models", "模型连接", "cpu", "配置对话、任务判断、语音识别、朗读和知识检索使用的模型。", "", 1},
 	{"steward", "个人管家", "sparkle", "设置管家如何处理任务、分派专家和汇报结果。", "下次派单生效", 1},
 	{"memory-knowledge", "记忆与知识", "book", "管理知识库来源、专家记忆和知识发布权限。", "", 1},
-	{"connectors", "连接器", "link", "管理当前主机的聊天软件和 MCP 服务。", "", 2},
+	{"connectors", "连接器", "link", "管理聊天软件、MCP 服务和网页 AI。", "", 2},
 	{"connections", "运行主机", "laptop", "选择执行任务的电脑，管理本机和远程主机。", "", 2},
 	{"remote-access", "手机远程访问", "globe", "同一网络可扫码直连，外出时可通过加密中继访问这台电脑。", "立即生效", 2},
 	{"permissions", "工具权限", "shield", "管理内置工具和默认审批权限。", "新会话生效", 3},
@@ -369,6 +369,9 @@ func (a *preview) closeSettings() {
 	a.ReturnToComposer = !phoneClient
 }
 func (s *settingsState) page() settingsPage {
+	if s.Tab == "web-ai" {
+		return settingsPage{"web-ai", "连接器", "link", "在客户端内使用 ChatGPT，或通过 ego-lite 继续调研。两个入口分别登录。", "", 2}
+	}
 	if s.Tab == "mcp" {
 		return settingsPage{"mcp", "连接器", "link", "为当前主机接入 MCP 服务，管理信任与授权。", "立即生效", 2}
 	}
@@ -395,8 +398,13 @@ func (s *settingsState) page() settingsPage {
 
 const mcpSearchTerms = " mcp 工具 mcp工具 mcp 服务 mcp服务 mcp server 工具服务 stdio sse 扩展 "
 
+const webSearchTerms = "网页 ai 网页调研 chatgpt ego-lite"
+
 func settingsNavTarget(id, search string) string {
 	q := strings.TrimSpace(strings.ToLower(search))
+	if !phoneClient && id == "connectors" && q != "" && strings.Contains(webSearchTerms, q) {
+		return "web-ai"
+	}
 	if id == "connectors" && q != "" && strings.Contains(mcpSearchTerms, q) {
 		return "mcp"
 	}
@@ -440,7 +448,7 @@ func settingsPageMatches(p settingsPage, search string) bool {
 	case "experiments":
 		text += " 屏幕 操控 computer use 桌面控制"
 	case "connectors":
-		text += mcpSearchTerms + " 飞书 feishu im 聊天软件 机器人 lark 桥接 扫码 配对 私聊 接待 飞书配对"
+		text += webSearchTerms + " " + mcpSearchTerms + " 飞书 feishu im 聊天软件 机器人 lark 桥接 扫码 配对 私聊 接待 飞书配对"
 	case "teams":
 		text += " 团队 协作 委派"
 	case "memory-knowledge":

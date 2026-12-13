@@ -18,7 +18,10 @@ const desktopStewardID = "agent-steward"
 // openSteward resolves the steward's single managed session through the
 // server (which also consolidates stray duplicates) and opens it. The
 // steward never gets a second conversation.
-func (a *preview) openSteward() {
+func (a *preview) openSteward() { a.openStewardDraft("") }
+
+func (a *preview) openStewardDraft(draft string) { a.openStewardWithContext(draft, nil) }
+func (a *preview) openStewardWithContext(draft string, web *webContext) {
 	if !a.Live.Connected {
 		return
 	}
@@ -26,7 +29,11 @@ func (a *preview) openSteward() {
 	if origin.RemoteID == "" && origin.AgentID != desktopStewardID && (origin.Draft != "" || len(origin.Attachments) > 0 || len(origin.FileReferences) > 0) {
 		// Persist the original conversation's identity first, without sending its
 		// draft to a model or carrying it into the steward conversation.
-		a.createBoundSession("", origin.Workspace, origin.Application, origin.AgentID, func(*session) { a.openSteward() })
+		a.createBoundSession("", origin.Workspace, origin.Application, origin.AgentID, func(created *session) {
+			if a.current() == created {
+				a.openStewardWithContext(draft, web)
+			}
+		})
 		return
 	}
 	a.operation("steward", "POST", "/agents/steward/session", map[string]any{}, func(v any) {
@@ -46,6 +53,27 @@ func (a *preview) openSteward() {
 		delete(a.Live.ResourceErrors, "steward-attention")
 		a.openSessionSearchHit(sessionSearchHit{SessionID: sessionID})
 		a.current().AgentID = desktopStewardID
+		if web != nil {
+			s := a.current()
+			if s.WebContext != nil {
+				a.Live.Error = "管家已有待发送的上下文，已保留原内容"
+				return
+			}
+			s.WebContext = web
+			s.StewardOverview = false
+			a.ReturnToComposer = true
+		}
+		if draft != "" {
+			s := a.current()
+			s.StewardOverview = false
+			if !strings.HasSuffix(s.Draft, draft) {
+				if s.Draft != "" {
+					s.Draft += "\n\n"
+				}
+				s.Draft += draft
+			}
+			a.ReturnToComposer = true
+		}
 	})
 }
 

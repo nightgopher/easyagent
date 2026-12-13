@@ -67,8 +67,8 @@ func TestNativeThoughtAccordion(t *testing.T) {
 	if !thoughtMsg.Expanded {
 		t.Fatal("active thought stream should default to expanded")
 	}
-	if !tt.HasText("正在思考…") {
-		t.Fatal("active thought stream should display '正在思考…'")
+	if !tt.HasText("正在思考 · 15 字") {
+		t.Fatalf("active thought stream should show progress: %v", tt.Texts())
 	}
 
 	// Click to collapse
@@ -224,5 +224,36 @@ func TestKnowledgeViewParityAndTags(t *testing.T) {
 
 	if !tt.HasText("待优化") || !tt.HasText("1") {
 		t.Fatal("expected health metrics card to show '待优化' count 1")
+	}
+}
+
+func TestNativeThoughtFollowsDeltas(t *testing.T) {
+	a := alignmentPreview(t)
+	s := a.current()
+	s.Running = true
+	s.Messages = nil
+	s.event(agentEvent{Type: "thinking_delta", Text: "The"})
+	tt := ui.NewTester(func() {
+		ui.Button("追加").OnClick(tap(func() { s.event(agentEvent{Type: "thinking_delta", Text: " next"}) }))
+		ui.Button("结束").OnClick(tap(func() { s.Running = false }))
+		a.nativeThought(s, 0, s.Messages[0])
+	}, 700, 480)
+	tt.Frame()
+	if !tt.HasText("The") {
+		t.Fatal(tt.Texts())
+	}
+	click(t, tt, "追加")
+	if !tt.HasText("The next") {
+		t.Fatal(tt.Texts())
+	}
+	click(t, tt, "收起深度思考")
+	click(t, tt, "追加")
+	click(t, tt, "展开深度思考")
+	if !tt.HasText("The next next") {
+		t.Fatal(tt.Texts())
+	}
+	click(t, tt, "结束")
+	if !tt.HasText("已深度思考 · 13 字") || !tt.HasText("The next next") {
+		t.Fatal(tt.Texts())
 	}
 }

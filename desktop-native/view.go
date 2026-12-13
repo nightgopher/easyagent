@@ -177,8 +177,8 @@ func (a *preview) View() {
 			}))
 			chrome.Children(func() { a.chrome() })
 			ui.Show(live(func() bool { return a.Live != nil }), func() { a.liveNotices() })
-			ui.Show(live(func() bool { return a.Settings.Open }), func() {
-				a.settingsView()
+			ui.Show(live(func() bool { return a.Settings.Open || a.hasWebChat() }), func() {
+				ui.Show(live(a.hasWebChat), a.webChatView, a.settingsView)
 			}, func() {
 				ui.Show(live(func() bool { return a.Live != nil }), func() {
 					ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyF, tap(func() {
