@@ -24,7 +24,10 @@ type loginPreset struct {
 	DefaultModel string
 }
 
+const magpiePreset = "Magpie 网关（推荐）"
+
 var loginPresets = []loginPreset{
+	{Name: magpiePreset, Protocol: "openai", ProtocolName: "OpenAI Chat Completions", BaseURL: config.MagpieLocalURL},
 	{Name: "DeepSeek", Protocol: "openai", ProtocolName: "OpenAI Chat Completions", BaseURL: "https://api.deepseek.com/v1", DefaultModel: "deepseek-chat"},
 	{Name: "OpenAI 官方", Protocol: "openai-responses", ProtocolName: "OpenAI Responses", BaseURL: "https://api.openai.com/v1", DefaultModel: "gpt-5.2"},
 	{Name: "Anthropic Claude", Protocol: "anthropic", ProtocolName: "Anthropic Messages", BaseURL: "https://api.anthropic.com", DefaultModel: "claude-sonnet-4-6"},
@@ -177,12 +180,18 @@ func configureAPIKeyProvider(reader *bufio.Reader, out io.Writer, home, label, p
 	}
 
 	modelPrompt := fmt.Sprintf("默认模型 ID [默认 %s]: ", defaultModel)
+	if defaultModel == "" {
+		modelPrompt = "网关中可用的对话模型 ID: "
+	}
 	model, err := promptLine(reader, out, modelPrompt)
 	if err != nil {
 		return err
 	}
 	if model == "" {
 		model = defaultModel
+		if model == "" {
+			return errors.New("模型 ID 不能为空")
+		}
 	}
 
 	basePrompt := fmt.Sprintf("服务地址 Base URL [默认 %s]: ", defaultBase)
@@ -196,7 +205,11 @@ func configureAPIKeyProvider(reader *bufio.Reader, out io.Writer, home, label, p
 	baseURL = strings.TrimRight(baseURL, "/")
 
 	updates := map[string]string{
-		"EA_PROVIDER": protocol,
+		"EA_PROVIDER":      protocol,
+		"EA_MODEL_GATEWAY": "direct",
+	}
+	if label == magpiePreset {
+		updates["EA_MODEL_GATEWAY"] = "magpie"
 	}
 	if protocol == "anthropic" {
 		updates["ANTHROPIC_API_KEY"] = apiKey
@@ -283,7 +296,7 @@ func upsertDotEnv(path string, updates map[string]string) error {
 		out = append(out, line)
 	}
 	// Deterministic key order for newly appended keys.
-	order := []string{"EA_PROVIDER", "OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL"}
+	order := []string{"EA_PROVIDER", "EA_MODEL_GATEWAY", "OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL"}
 	for _, k := range order {
 		if v, ok := updates[k]; ok && !seen[k] {
 			out = append(out, k+"="+v)

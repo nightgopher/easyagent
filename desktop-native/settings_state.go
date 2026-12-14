@@ -31,6 +31,8 @@ const (
 	SettingCopyCmdlineMode             = "沿用命令行配置"
 	SettingCopyDesktopMode             = "在桌面客户端配置"
 	SettingCopyEasyCodeMode            = "EasyCode 飞书登录"
+	SettingCopyMagpieProvider          = "Magpie 网关（推荐）"
+	SettingCopyMagpieBaseURL           = "http://127.0.0.1:3425/v1"
 	SettingCopyOpenAIProvider          = "OpenAI API Key"
 	SettingCopyOpenAIBaseURL           = "https://api.openai.com"
 	SettingCopyOpenAIResponsesProvider = "OpenAI Responses"
@@ -456,7 +458,7 @@ func (s *settingsState) host() demoHost { return s.Hosts[min(s.Host, len(s.Hosts
 func (s *settingsState) applyRemoteProviderSettings(v any) {
 	m := object(v)
 	provider := str(m["provider"])
-	if provider != "openai" && provider != "anthropic" {
+	if provider != "magpie" && provider != "openai-responses" && provider != "openai" && provider != "anthropic" {
 		provider = "openai"
 	}
 	s.RemoteProvider = provider

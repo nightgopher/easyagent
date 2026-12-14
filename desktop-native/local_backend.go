@@ -48,6 +48,7 @@ type modelConfig struct {
 	Thinking, ReasoningEffort, ThinkingBudget, StreamIdleTimeout string
 	Mode, Provider, BaseURL, Model                               string
 	HasKey                                                       bool
+	Magpie                                                       bool `json:",omitempty"`
 	ProfileSecret                                                bool `json:",omitempty"`
 }
 type clientConfig struct {
@@ -272,6 +273,10 @@ func (m *localBackend) start(ctx context.Context, dir string, model modelConfig,
 			return nil, errors.New("已保存的模型配置缺少密钥，请重新填写")
 		}
 		env["EA_PROVIDER"] = model.Provider
+		env["EA_MODEL_GATEWAY"] = "direct"
+		if model.Magpie {
+			env["EA_MODEL_GATEWAY"] = "magpie"
+		}
 		env["EA_THINKING"], env["EA_REASONING_EFFORT"], env["EA_THINKING_BUDGET"], env["EA_STREAM_IDLE_TIMEOUT"] = model.Thinking, model.ReasoningEffort, model.ThinkingBudget, model.StreamIdleTimeout
 		if model.Provider == "anthropic" {
 			env["ANTHROPIC_API_KEY"] = key

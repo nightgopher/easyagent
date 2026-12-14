@@ -144,15 +144,20 @@
           <div class="settings-heading settings-subheading"><div><h2 id="provider-title">模型连接</h2><p>配置模型提供方、接口地址与 API 密钥。保存后新会话立即使用新连接，进行中的会话不受影响；密钥保存在服务端数据目录，不会完整回显。</p></div></div>
           <div class="mcp-editor-options">
             <label for="provider-select">提供方</label>
-            <select id="provider-select" class="settings-input" style="width:160px;max-width:100%"><option value="openai">OpenAI 兼容</option><option value="anthropic">Anthropic</option></select>
+            <select id="provider-select" class="settings-input" style="width:160px;max-width:100%"><option value="magpie">Magpie 网关（推荐）</option><option value="openai">OpenAI 兼容</option><option value="openai-responses">OpenAI Responses</option><option value="anthropic">Anthropic</option></select>
             <label for="provider-base-url">接口地址</label>
             <input id="provider-base-url" class="settings-input" type="text" placeholder="留空保持不变（可选）" style="width:260px;max-width:100%" autocomplete="off">
             <label for="provider-api-key">API 密钥</label>
             <input id="provider-api-key" class="settings-input" type="password" placeholder="留空保持不变" autocomplete="off">
             <label for="provider-model">模型</label>
-            <input id="provider-model" class="settings-input" type="text" placeholder="模型 ID" style="width:200px;max-width:100%" autocomplete="off">
+            <input id="provider-model" class="settings-input" type="text" placeholder="模型 ID" style="width:200px;max-width:100%" autocomplete="off" list="provider-model-list">
+            <datalist id="provider-model-list"></datalist>
             <button id="provider-save" class="btn" type="submit">保存</button>
             <button id="provider-refresh" type="button" class="btn btn-ghost">刷新</button>
+          </div>
+          <div id="magpie-options" hidden>
+            <button class="btn" type="button" id="magpie-check">测试连接并获取模型</button>
+            <p class="settings-hint">从运行 EasyAgent 的主机访问网关。测试只读取模型列表，不保存配置。语音、Jev 与向量服务可沿用主连接，单独配置的服务保持不变。</p>
           </div>
           <p id="provider-status" class="settings-notice" role="status" aria-live="polite"></p>
         </form>
