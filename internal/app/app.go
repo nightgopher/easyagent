@@ -724,7 +724,7 @@ func registerProviders(registry *providers.Registry, cfg config.Config) error {
 		return fmt.Errorf("EA_PROVIDER=anthropic but ANTHROPIC_API_KEY is empty")
 	case "openai":
 		if cfg.Magpie && (cfg.OpenAIAPIKey == "" || cfg.OpenAIModel == "") {
-			return fmt.Errorf("Magpie requires a gateway key and model ID")
+			return fmt.Errorf("missing Magpie gateway key or model ID")
 		}
 		if cfg.OpenAIAPIKey != "" {
 			registry.Register(providers.NewOpenAIProvider(cfg.OpenAIAPIKey, cfg.OpenAIBaseURL, thinking))
