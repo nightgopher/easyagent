@@ -10,7 +10,7 @@ func capabilityPage(tab string) string {
 	switch tab {
 	case "agents", "capabilities":
 		return tab
-	case "connectors", "feishu", "mcp":
+	case "connectors", "feishu", "mcp", "web-ai":
 		return "connectors"
 	}
 	return ""
@@ -45,8 +45,8 @@ func (a *preview) capabilityNavigation() {
 			flatButton(tab.icon, tab.title).Label("能力页："+tab.title).Checked(selected).Style(style.Padding(8, 16), style.When(selected, style.Background(style.Palette.Accent.Alpha(.12)), style.TextColor(style.Palette.Accent))).OnClick(tap(func() {
 				if !selected() {
 					id := tab.id
-					if id == "connectors" && s.LastConnector == "mcp" {
-						id = "mcp"
+					if id == "connectors" && (s.LastConnector == "mcp" || s.LastConnector == "web-ai") {
+						id = s.LastConnector
 					}
 					a.openSettings(id)
 				}
@@ -59,7 +59,11 @@ func (a *preview) capabilityNavigation() {
 func (a *preview) connectorNavigation() {
 	s := &a.Settings
 	ui.Row().Style(style.Gap(6)).Children(func() {
-		for _, tab := range []businessChoice{{"connectors", "聊天软件"}, {"mcp", "MCP 服务"}} {
+		tabs := []businessChoice{{"connectors", "聊天软件"}, {"mcp", "MCP 服务"}}
+		if !phoneClient && a.Live != nil {
+			tabs = append(tabs, businessChoice{"web-ai", "网页 AI"})
+		}
+		for _, tab := range tabs {
 			selected := live(func() bool { return s.Tab == tab.ID || tab.ID == "connectors" && s.Tab == "feishu" })
 			a.action(tab.Label).Style(style.When(selected, style.Background(style.Palette.Accent.Alpha(.12)), style.TextColor(style.Palette.Accent))).OnClick(tap(func() {
 				if s.Tab != tab.ID {

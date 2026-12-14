@@ -52,7 +52,7 @@ func (m nativeModelChoice) detail() string {
 	if m.Provider != "" {
 		parts = append(parts, m.Provider)
 	}
-	if m.ID != m.Name {
+	if m.ID != "" && m.ID != m.Name {
 		parts = append(parts, m.ID)
 	}
 	if m.Window > 0 {
@@ -119,6 +119,55 @@ func (a *preview) modelChoices(query string) []nativeModelChoice {
 	}
 	return out
 }
+
+const egoChatName = "ChatGPT · ego-lite"
+
+func (m nativeModelChoice) listKey() string {
+	if m.ID == "" {
+		return "web:" + m.Name
+	}
+	return "model:" + m.ID
+}
+
+// Web research is a client destination. It must never be sent to the
+// host as a model ID or saved in the API model history.
+func (a *preview) pickerChoices(query string) []nativeModelChoice {
+	choices := a.modelChoices(query)
+	if phoneClient {
+		return choices
+	}
+	q := strings.ToLower(strings.TrimSpace(query))
+	for _, web := range []nativeModelChoice{
+		{Name: "ChatGPT 网页版", Provider: "内嵌窗口 · 独立登录"},
+		{Name: egoChatName, Provider: "在 ego-lite 中打开 · 使用浏览器登录状态"},
+	} {
+		if strings.Contains(strings.ToLower(web.Name)+" 网页调研 web", q) {
+			choices = append(choices, web)
+		}
+	}
+	return choices
+}
+
+func (a *preview) chooseModel(choice nativeModelChoice) {
+	if choice.ID != "" {
+		a.switchLiveModel(choice.ID)
+		return
+	}
+	a.ModelMenu = false
+	a.ModelSearch = ""
+	s := a.current()
+	if choice.Name == egoChatName {
+		draft := strings.TrimSpace(s.Draft)
+		if draft == "" {
+			a.launchResearch(chatHome, "")
+			return
+		}
+		a.requestConfirmation("将草稿填入 ego-lite 的 ChatGPT？", "将在浏览器中打开新对话，仅填入当前文字草稿，发送前可修改。原草稿会保留。", func() { a.launchResearch(chatHome, draft) })
+		return
+	}
+	a.startWebChat(s.Workspace, chatHome, "", s.Draft)
+}
+
 func (a *preview) liveModelPicker(anchor ui.Element) {
 	l, s := a.Live, a.current()
 	a.menuPanel(anchor, &a.ModelMenu, func(panel ui.Element) {
@@ -138,7 +187,7 @@ func (a *preview) liveModelPicker(anchor ui.Element) {
 				return false
 			}
 			a.ModelSearch = k.Text()
-			choices := a.modelChoices(a.ModelSearch)
+			choices := a.pickerChoices(a.ModelSearch)
 			if len(choices) > 0 {
 				if k.Key == ui.KeyUp || k.Key == ui.KeyDown {
 					step := 1
@@ -150,7 +199,7 @@ func (a *preview) liveModelPicker(anchor ui.Element) {
 					return true
 				}
 				if k.Key == ui.KeyEnter {
-					a.switchLiveModel(choices[(l.ModelIndex%len(choices)+len(choices))%len(choices)].ID)
+					a.chooseModel(choices[(l.ModelIndex%len(choices)+len(choices))%len(choices)])
 					return true
 				}
 			}
@@ -160,15 +209,19 @@ func (a *preview) liveModelPicker(anchor ui.Element) {
 			a.note(live(func() string { return l.ResourceErrors["model-list"] }))
 			a.action("重试模型目录").OnClick(tap(a.refreshModels))
 		})
-		choices := derived(func() []nativeModelChoice { return a.modelChoices(a.ModelSearch) })
+		choices := derived(func() []nativeModelChoice { return a.pickerChoices(a.ModelSearch) })
 		ui.Show(live(func() bool { return len(choices.Get()) == 0 && !l.Loading["model-list"] }), func() { a.note("没有匹配的模型") })
-		list := ui.List(choices, func(choice nativeModelChoice) string { return choice.ID }, func(choice nativeModelChoice, row ui.ListRow) {
-			selected := live(func() bool { return s.Model == choice.ID })
-			ui.ButtonBase().Key(choice.ID).Style(
+		list := ui.List(choices, nativeModelChoice.listKey, func(choice nativeModelChoice, row ui.ListRow) {
+			selected := live(func() bool { return choice.ID != "" && s.Model == choice.ID })
+			key := choice.ID
+			if key == "" {
+				key = choice.Name
+			}
+			ui.ButtonBase().Key(choice.listKey()).Style(
 				style.TextColor(style.Palette.Text), style.Width(style.Fill), style.MinWidth(0), style.Padding(8, 10), style.Gap(8), style.Radius(5),
 				style.When(selected, style.Background(style.Palette.Accent.Alpha(.12)), style.TextColor(style.Palette.Accent)),
 				style.When(live(func() bool { return row.Index() == l.ModelIndex }), style.Background(style.Palette.Text.Alpha(.08))),
-			).Checked(selected).Label("选择模型：" + choice.ID).Disabled(live(func() bool { return l.Loading["model/"+s.RemoteID] })).OnClick(tap(func() { a.switchLiveModel(choice.ID) })).Children(func() {
+			).Checked(selected).Label("选择模型：" + key).Disabled(live(func() bool { return l.Loading["model/"+s.RemoteID] })).OnClick(tap(func() { a.chooseModel(choice) })).Children(func() {
 				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 					ui.Text(choice.Name).Style(style.FontSize(12), style.SingleLine(true), style.MinWidth(0))
 					if detail := choice.detail(); detail != "" {

@@ -140,6 +140,12 @@ func TestStewardReusesConversationAndPreservesUnsentDraft(t *testing.T) {
 	if creates.Load() != 1 || a.current().Draft != "管家自己的草稿" || original.Draft == "" {
 		t.Fatal("reopening did not reuse the steward conversation")
 	}
+	a.selectSession(original.ID)
+	a.openStewardDraft("调研摘录")
+	waitNative(t, a, func() bool { return a.current().RemoteID == "steward-1" && !a.Live.Loading["steward"] })
+	if a.current().Draft != "管家自己的草稿\n\n调研摘录" || a.current().Sending || original.Draft != "给编程 Agent 的未发送需求" {
+		t.Fatal("research handoff changed the original draft or sent a message")
+	}
 }
 
 func TestStewardLinksNavigateToArchivedSessionAndRejectInvalidURLs(t *testing.T) {

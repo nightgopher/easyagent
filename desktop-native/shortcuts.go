@@ -317,7 +317,7 @@ func (a *preview) dispatchNativeShortcuts() {
 			if !ok || key == 0 {
 				return
 			}
-			ui.Show(live(func() bool { return a.Settings.CapturingShortcutID == "" && shortcut.match(a) }), func() {
+			ui.Show(live(func() bool { return !a.hasWebChat() && a.Settings.CapturingShortcutID == "" && shortcut.match(a) }), func() {
 				ui.Shortcut(mods, key, tap(func() { shortcut.run(a) }))
 			})
 		})

@@ -393,7 +393,7 @@ func (a *preview) settingsView() {
 									a.text("语言与外观保存在此设备；连接与能力设置仅为演示。").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 								}, func() {
 									switch id := page.Peek().ID; {
-									case id == "steward" || id == "shortcuts" || id == "feishu" || id == "usage":
+									case id == "web-ai" || id == "steward" || id == "shortcuts" || id == "feishu" || id == "usage":
 									case id == "general" || id == "appearance":
 										a.note("语言与外观保存在此设备，修改后立即保存。")
 									case id == "models" && !phoneClient:
@@ -405,7 +405,7 @@ func (a *preview) settingsView() {
 									}
 								})
 							})
-							if s.Tab == "connectors" || s.Tab == "mcp" {
+							if s.Tab == "connectors" || s.Tab == "mcp" || s.Tab == "web-ai" {
 								a.connectorNavigation()
 							}
 							ui.Show(live(func() bool { return a.Live != nil }), func() {

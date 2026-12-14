@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
+	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
 // MyGo keeps the parsed document, selection and syntax tokens on the view.
@@ -40,6 +41,12 @@ func (d *markdownDocument) render(reply any, streaming ...bool) {
 	}
 	if !d.ready {
 		d.ready = true
+		d.options.Extensions = parser.Default | parser.ExtDollarMath
+		d.options.InlineMath = func(tex string, size float32) (markdown.InlineObject, bool) {
+			b, ok := nativeFormula(tex, size*1.12)
+			return b, ok && b.Width <= size*22
+		}
+		d.options.Math = formulaBlock
 		d.options.Theme = &markdown.Theme{FontSize: 14, LineHeight: 1.75, BlockSpacing: .85}
 		d.options.Code = map[string]func(*markdown.CodeBlockView){"mermaid": nativeDiagram}
 		d.options.Reveal = &markdown.Reveal{Unit: markdown.AtOnce, Fade: -1}
@@ -55,7 +62,7 @@ func (d *markdownDocument) render(reply any, streaming ...bool) {
 		}
 	}
 	options := d.options
-	text := live(func() string { return textOf(reply) })
+	text := live(func() string { return mathMarkdown(textOf(reply)) })
 	// Bound rich layout work; the editor virtualizes the complete source.
 	ui.Show(live(func() bool { return !largeRichText(text()) }), func() {
 		if len(streaming) > 0 && streaming[0] {

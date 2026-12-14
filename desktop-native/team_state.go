@@ -168,6 +168,7 @@ func (a *preview) createTeamConversation(t nativeTeam, origin *session, draft st
 			return
 		}
 		if origin.SelectedTeam && origin.SelectedExpertID == t.ID && origin.Draft == draft {
+			s.WebContext, origin.WebContext = origin.WebContext, nil
 			origin.Draft = ""
 			origin.clearRecipient()
 		}
