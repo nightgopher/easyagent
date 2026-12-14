@@ -2,6 +2,18 @@
 
 环境变量示例见 [`.env.example`](../.env.example)，配置实现见 [`sdk/config/config.go`](../sdk/config/config.go)。当前只读取 `EA_*` 名称，不再回退到 `PI_GO_*`；飞书桥接地址 `PI_AGENT_URL` 是仍在使用的独立变量。
 
+## Magpie 网关
+
+Magpie 是可选的 OpenAI Chat Completions 网关预设。首次配置可在网页「模型连接」、桌面端「模型服务」或 `easyagent login` 的 API Key 列表中选择。已有直连配置不会自动迁移。EasyAgent 不会安装或启动网关。
+
+1. 从运行 Core 的主机确认网关地址。本机预填 `http://127.0.0.1:3425/v1`，使用远程主机时请填写它能访问的 HTTPS 地址。浏览器所在设备的回环地址与 Core 可能不同。
+2. 输入该网关签发的模型密钥。网页的「测试连接并获取模型」向网关请求模型目录，不保存设置，不产生对话。目录可用不代表具备推理权限。
+3. 选择网关提供的对话模型 ID 并保存。CLI 需要手动输入 ID。更换地址时请重新填写对应的密钥。
+
+自动化环境可设置 `EA_PROVIDER=magpie`、`MAGPIE_API_KEY`、`EA_MODEL` 和可选的 `MAGPIE_BASE_URL`。此方式不会使用 `OPENAI_API_KEY` 或 `EA_API_KEY` 作为网关密钥。服务端访问令牌单独使用 `EA_SERVER_API_KEY`。已经用 OpenAI 兼容配置接入 Magpie 的部署，可保留原连接并加上 `EA_MODEL_GATEWAY=magpie` 以显示网关预设。
+
+模型请求复用 OpenAI 兼容通道。语音识别、Jev、向量服务在未单独设置连接时按既有规则继承主连接，模型 ID 仍需与网关目录匹配。配置预设不会开启消息观察或修改独立服务的密钥。
+
 ## 加载顺序
 
 核心入口先查找当前目录 `easyagent.yaml`，否则查找 `~/.easyagent/config.yaml`，再应用环境变量，最后应用已解析的命令行运行选项。

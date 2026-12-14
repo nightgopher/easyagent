@@ -11,8 +11,8 @@ import (
 
 func TestLoginPresetDeepSeekWritesEnvAndCLIDefault(t *testing.T) {
 	home := t.TempDir()
-	// Choice 2 = DeepSeek, API key, default model (Enter), default base URL (Enter)
-	in := strings.NewReader("2\nsk-deepseek-123\n\n\n")
+	// Choice 3 = DeepSeek, API key, default model (Enter), default base URL (Enter)
+	in := strings.NewReader("3\nsk-deepseek-123\n\n\n")
 	var out bytes.Buffer
 
 	if err := runLoginCommand(context.Background(), nil, home, in, &out); err != nil {
@@ -46,8 +46,8 @@ func TestLoginPresetDeepSeekWritesEnvAndCLIDefault(t *testing.T) {
 
 func TestLoginCustomOpenAIResponses(t *testing.T) {
 	home := t.TempDir()
-	// Choice 8 = Custom, Protocol 2 = OpenAI Responses, API key, model, custom base URL
-	in := strings.NewReader("8\n2\nsk-resp-key\ngpt-5.2\nhttps://relay.example.com/v1\n")
+	// Choice 9 = Custom, Protocol 2 = OpenAI Responses, API key, model, custom base URL
+	in := strings.NewReader("9\n2\nsk-resp-key\ngpt-5.2\nhttps://relay.example.com/v1\n")
 	var out bytes.Buffer
 
 	if err := runLoginCommand(context.Background(), nil, home, in, &out); err != nil {
@@ -107,5 +107,19 @@ func TestUpsertDotEnvPreservesUnrelatedAndDropsLegacyAliases(t *testing.T) {
 	}
 	if !strings.Contains(got, "OPENAI_API_KEY=sk-new") {
 		t.Fatalf("missing new key:\n%s", got)
+	}
+}
+
+func TestLoginMagpie(t *testing.T) {
+	for _, name := range []string{"EA_PROVIDER", "EA_MODEL_GATEWAY", "OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL"} {
+		t.Setenv(name, "")
+	}
+	home := t.TempDir()
+	var out bytes.Buffer
+	if err := runLoginCommand(context.Background(), nil, home, strings.NewReader("2\nfixture-key\ngateway/chat\n\n"), &out); err != nil {
+		t.Fatal(err)
+	}
+	if os.Getenv("EA_MODEL_GATEWAY") != "magpie" || os.Getenv("OPENAI_BASE_URL") != "http://127.0.0.1:3425/v1" || strings.Contains(out.String(), "fixture-key") {
+		t.Fatal("incorrect Magpie preset")
 	}
 }
