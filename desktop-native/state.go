@@ -31,6 +31,7 @@ type nativePlanEntry struct{ Content, Status string }
 
 type session struct {
 	WebContext, sentWebContext                   *webContext `json:"-"`
+	ExternalAgent, ExternalSessionID             string
 	TasksCollapsed                               bool
 	TaskRunID, TaskState                         string
 	ReviewPoll                                   time.Time

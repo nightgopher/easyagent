@@ -141,28 +141,48 @@ const sidebarBucketThreshold = 8
 
 func (a *preview) liveSidebar() {
 	l := a.Live
-	sidebar := ui.Column().Style(style.Background(style.Palette.Surface)).Style(style.When(live(func() bool { return (phoneClient) }), style.Width(style.Fill))).Style(style.When(live(func() bool { return (true) && !(phoneClient) }), style.Width(260)))
+	sidebar := ui.Column().Style(style.MinHeight(0), style.Height(style.Fill), style.Overflow(style.Clip), style.Background(style.Palette.Surface)).Style(style.When(live(func() bool { return (phoneClient) }), style.Width(style.Fill))).Style(style.When(live(func() bool { return (true) && !(phoneClient) }), style.Width(260)))
 
 	sidebar.Style(style.BorderWidth(0, 1, 0, 0), style.BorderColor(style.Palette.Border)).Children(func() {
-		ui.Column().Style(style.Padding(14), style.Gap(12)).Children(func() {
+		ui.Column().Style(style.Shrink(0), style.Padding(10, 12, 8, 12), style.Gap(8)).Children(func() {
 			ui.Row().Style(style.Gap(6)).Children(func() {
-				flatButton("plus", "新建对话").Tooltip("新建普通对话，可在输入框用 @ 选择专家或专家团").Style(style.Grow(1), style.Height(36), style.Padding(8, 10), style.TextColor(style.Palette.Accent), style.Background(style.Palette.Accent.Alpha(.07)), style.BorderWidth(1), style.BorderColor(style.Palette.Accent.Alpha(.28)), style.Radius(6)).Disabled(live(func() bool { return !l.Connected || l.configBusy() || l.Loading["create-session"] })).OnClick(tap(a.newSession))
+				flatButton("plus", "新建对话").Tooltip("新建普通对话，可在输入框用 @ 选择专家或专家团").Style(style.Grow(1), style.Height(34), style.Padding(6, 10), style.TextColor(style.Palette.Accent), style.Background(style.Palette.Accent.Alpha(.07)), style.BorderWidth(1), style.BorderColor(style.Palette.Accent.Alpha(.28)), style.Radius(6)).Disabled(live(func() bool { return !l.Connected || l.configBusy() || l.Loading["create-session"] })).OnClick(tap(a.newSession))
 				// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 				withoutRing(iconButton("folder", "选择项目目录")).Ref(&l.FolderButton).Disabled(live(func() bool {
 					return !l.Connected || l.configBusy() || l.Loading["create-session"] || l.Loading["folder-picker"]
 				})).OnClick(tap(a.openWorkspacePicker))
+				navLabel := live(func() string {
+					if a.Settings.Preferences.SidebarNavExpanded {
+						return a.tr("收起顶部导航")
+					}
+					return a.tr("展开顶部导航")
+				})
+				ui.ButtonBase().Key("sidebar-nav-toggle").Label(navLabel).Tooltip(navLabel).Style(style.Width(30), style.Height(34), style.Radius(6), style.Align(style.Center), style.Justify(style.Center), style.TextColor(style.Palette.TextMuted), style.Hover(style.Background(style.Palette.SurfaceHover), style.TextColor(style.Palette.Text))).OnClick(tap(func() {
+					a.Settings.Preferences.SidebarNavExpanded = !a.Settings.Preferences.SidebarNavExpanded
+					a.Settings.savePreferences()
+				})).Children(func() {
+					ui.Show(live(func() bool { return a.Settings.Preferences.SidebarNavExpanded }), func() {
+						icon("chevron-up")
+					}, func() {
+						icon("chevron-down")
+					})
+				})
 			})
-			flatButton("user", "管家").Style(style.Justify(style.Start)).Disabled(live(func() bool { return !l.Connected || l.Loading["steward"] || l.Loading["create-session"] })).Tooltip("唯一的常驻对话：统筹目标、创建任务会话、跟踪结果").OnClick(tap(a.openSteward))
-			flatButton("activity", "任务中心").Style(style.Justify(style.Start)).OnClick(tap(func() {
-				a.openWork()
-				if phoneClient {
-					a.Sidebar = false
-				}
-			}))
-			if !phoneClient {
-				flatButton("sparkle", "专家 · 技能 · 连接器").Style(style.Justify(style.Start)).OnClick(tap(func() { a.openCapabilities("") }))
-				flatButton("book", "知识库").Style(style.Justify(style.Start)).OnClick(tap(func() { a.openSettings("memory-knowledge") }))
-			}
+			ui.Show(live(func() bool { return a.Settings.Preferences.SidebarNavExpanded }), func() {
+				ui.Column().Style(style.Gap(6)).Children(func() {
+					flatButton("user", "管家").Style(style.Justify(style.Start), style.Padding(7, 8)).Disabled(live(func() bool { return !l.Connected || l.Loading["steward"] || l.Loading["create-session"] })).Tooltip("唯一的常驻对话：统筹目标、创建任务会话、跟踪结果").OnClick(tap(a.openSteward))
+					flatButton("activity", "任务中心").Style(style.Justify(style.Start), style.Padding(7, 8)).OnClick(tap(func() {
+						a.openWork()
+						if phoneClient {
+							a.Sidebar = false
+						}
+					}))
+					if !phoneClient {
+						flatButton("sparkle", "专家 · 技能 · 连接器").Style(style.Justify(style.Start), style.Padding(7, 8)).OnClick(tap(func() { a.openCapabilities("") }))
+						flatButton("book", "知识库").Style(style.Justify(style.Start), style.Padding(7, 8)).OnClick(tap(func() { a.openSettings("memory-knowledge") }))
+					}
+				})
+			})
 			ui.Row().Style(style.Gap(8)).Children(func() {
 				a.text("对话").Style(style.FontWeight(style.Bold))
 				ui.Spacer()
@@ -222,7 +242,7 @@ func (a *preview) liveSidebar() {
 
 			})
 		})
-		ui.ScrollView().Style(style.Grow(1), style.MinHeight(0), style.Padding(0, 10)).Children(func() {
+		ui.ScrollView().Style(style.Grow(1), style.Basis(0), style.MinHeight(0), style.Padding(0, 10)).Children(func() {
 			ui.Show(live(func() bool { return !(strings.TrimSpace(a.Search) != "") }), func() {
 				a.liveProjectList()
 			}, func() {
@@ -232,7 +252,7 @@ func (a *preview) liveSidebar() {
 
 			})
 		})
-		ui.Column().Style(style.Padding(12), style.Gap(6), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+		ui.Column().Style(style.Shrink(0), style.Padding(10, 12), style.Gap(6), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 			ui.Row().Style(style.Gap(10)).Children(func() {
 				flatButton("settings", "设置").Style(style.Justify(style.Start)).OnClick(tap(func() { a.openSettings("general") }))
 				a.feishuShortcut()
@@ -696,7 +716,7 @@ func (a *preview) liveComposer() {
 
 			})
 			// TODO(mygo 1.0): .Border(style.Palette.Accent.Alpha(.32)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Border(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			box := ui.Column().Label("输入面板").Style(style.Padding(13, 14, 10, 14), style.Gap(6), style.Radius(12), style.Background(composerSurface()), style.BorderWidth(1), style.BorderColor(style.Palette.Accent.Alpha(.32)))
+			box := ui.Column().Label("输入面板").Style(style.Padding(13, 14, 10, 14), style.Gap(6), style.Radius(12), style.Background(live(func() style.Color { return a.composerSurface() })), style.BorderWidth(1), style.BorderColor(style.Palette.Accent.Alpha(.24)))
 			box.Children(func() {
 				ui.Show(live(func() bool { return s.SelectedExpertID != "" }), func() {
 
@@ -957,6 +977,9 @@ func (a *preview) liveComposer() {
 
 					})
 					name := derived(func() string {
+						if s.ExternalAgent != "" {
+							return externalAgentDisplayName(s.ExternalAgent)
+						}
 						name := s.Model
 						if name == "" {
 							name = "选择模型"
@@ -969,6 +992,9 @@ func (a *preview) liveComposer() {
 						l.ModelIndex = 0
 						l.ModelJump = true
 						a.refreshModels()
+						if l.Data["external-agents"] == nil {
+							a.resource("external-agents", "/external-agents")
+						}
 					}))
 					a.liveModelPicker(model)
 					iconButton("file", "先记下来").Disabled(live(func() bool {

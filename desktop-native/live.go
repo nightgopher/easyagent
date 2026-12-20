@@ -252,6 +252,9 @@ func modelFormFromConfig(m modelConfig) modelForm {
 	if strings.TrimRight(m.BaseURL, "/") == SettingCopyVolcBaseURL {
 		f.Provider = SettingCopyVolcProvider
 	}
+	if m.Magpie && m.Provider == "openai" {
+		f.Provider = SettingCopyMagpieProvider
+	}
 	if f.ReasoningEffort == "" {
 		f.ReasoningEffort = "沿用模型默认"
 	}
@@ -1012,6 +1015,10 @@ func (a *preview) submitLive() {
 		a.executeLiveCommand(text)
 		return
 	}
+	if s.ExternalAgent != "" {
+		a.sendExternalAgentPrompt(s, text)
+		return
+	}
 	if s.SelectedExpertID != "" {
 		if len(s.Attachments) > 0 || len(s.FileReferences) > 0 {
 			l.Error = "专家使用独立会话，请先移除附件和文件引用，打开专家对话后重新添加。"
@@ -1214,6 +1221,13 @@ func (a *preview) patchLiveSession(patch map[string]any) {
 }
 func (a *preview) switchLiveModel(name string) {
 	s := a.current()
+	if strings.HasPrefix(name, "ext:") {
+		s.ExternalAgent = strings.TrimPrefix(name, "ext:")
+		a.ModelMenu = false
+		a.ReturnToComposer = true
+		return
+	}
+	s.ExternalAgent = ""
 	if s.RemoteID == "" {
 		s.ModelChosen = true
 		s.Model = name

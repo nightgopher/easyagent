@@ -1,3 +1,4 @@
+import { setupSettings } from './settings-center.js';
 import { copyText } from './clipboard.js';
 // Main application — initializes all modules and page navigation
 
@@ -27,8 +28,17 @@ const ws = new PiWebSocket(baseUrl);
 const chat = new ChatPanel(ws, state);
 const sidebar = new Sidebar(ws, state, onSessionChange);
 const sessionsPage = new SessionsPage(state);
+// Older embedded shells have a model input but no suggestions element.
+const modelInput = document.getElementById('provider-model');
+if (modelInput && !document.getElementById('provider-model-list')) {
+  const list = document.createElement('datalist');
+  list.id = 'provider-model-list';
+  modelInput.setAttribute('list', list.id);
+  modelInput.after(list);
+}
 const settingsPage = new SettingsPage();
 const mcpSettings = new MCPSettings(state);
+const openSettings = setupSettings(state,mcpSettings);
 
 // Connect WebSocket
 ws.connect();
@@ -108,7 +118,7 @@ function switchPage(pageID) {
   const page = pages[pageID];
   if (page && page.activate) page.activate();
   if (pageID !== 'page-settings') settingsPage.deactivate();
-  if (pageID === 'page-settings') mcpSettings.activate();
+  if (pageID === 'page-settings') { openSettings(); mcpSettings.activate(); }
   else mcpSettings.deactivate();
   if (pageID !== 'page-sessions') sessionsPage.deactivate();
 }

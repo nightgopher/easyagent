@@ -726,3 +726,15 @@ func TestModelProfileSaveFailureKeepsOldConfiguration(t *testing.T) {
 		t.Fatal("failed save did not restore prior credential", err)
 	}
 }
+
+func TestMagpieProfileRoundTrip(t *testing.T) {
+	m := modelConfig{Mode: "override", Provider: "openai", Magpie: true, BaseURL: "https://gateway.example/v1", Model: "chat"}
+	f := modelFormFromConfig(m)
+	if modelSource(f) != "magpie" || desktopModelProviderID(f.Provider) != "openai" || f.BaseURL != m.BaseURL {
+		t.Fatal("Magpie profile lost")
+	}
+	m.Magpie = false
+	if modelSource(modelFormFromConfig(m)) == "magpie" {
+		t.Fatal("custom endpoint was relabeled")
+	}
+}

@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -31,6 +32,8 @@ const (
 	SettingCopyCmdlineMode             = "沿用命令行配置"
 	SettingCopyDesktopMode             = "在桌面客户端配置"
 	SettingCopyEasyCodeMode            = "EasyCode 飞书登录"
+	SettingCopyMagpieProvider          = "Magpie 网关（推荐）"
+	SettingCopyMagpieBaseURL           = "http://127.0.0.1:3425/v1"
 	SettingCopyOpenAIProvider          = "OpenAI API Key"
 	SettingCopyOpenAIBaseURL           = "https://api.openai.com"
 	SettingCopyOpenAIResponsesProvider = "OpenAI Responses"
@@ -62,6 +65,7 @@ var settingsPages = []settingsPage{
 	{"steward", "个人管家", "sparkle", "设置管家如何处理任务、分派专家和汇报结果。", "下次派单生效", 1},
 	{"memory-knowledge", "记忆与知识", "book", "管理知识库来源、专家记忆和知识发布权限。", "", 1},
 	{"connectors", "连接器", "link", "管理聊天软件、MCP 服务和网页 AI。", "", 2},
+	{"external-agents", "外部 Agent", "terminal", "把本机的 Claude Code、Codex、Antigravity 等编程 Agent 接进来，支持直接对话或任务外派，并保持会话上下文。", "立即生效", 2},
 	{"connections", "运行主机", "laptop", "选择执行任务的电脑，管理本机和远程主机。", "", 2},
 	{"remote-access", "手机远程访问", "globe", "同一网络可扫码直连，外出时可通过加密中继访问这台电脑。", "立即生效", 2},
 	{"permissions", "工具权限", "shield", "管理内置工具和默认审批权限。", "新会话生效", 3},
@@ -89,6 +93,9 @@ type localPreferences struct {
 	SiliconSpeechHasKey bool                 `json:"silicon_speech_has_key,omitempty"`
 	Language            string               `json:"language"`
 	Theme               string               `json:"theme"`
+	Accent              string               `json:"accent,omitempty"`
+	Zoom                float64              `json:"zoom,omitempty"`
+	SidebarNavExpanded  bool                 `json:"sidebar_nav_expanded,omitempty"`
 	LarkWatchSeconds    string               `json:"lark_watch_seconds,omitempty"`
 	LarkWatchGroups     string               `json:"lark_watch_groups,omitempty"`
 	LarkWatch           bool                 `json:"lark_watch,omitempty"`
@@ -464,7 +471,7 @@ func (s *settingsState) host() demoHost { return s.Hosts[min(s.Host, len(s.Hosts
 func (s *settingsState) applyRemoteProviderSettings(v any) {
 	m := object(v)
 	provider := str(m["provider"])
-	if provider != "openai" && provider != "anthropic" {
+	if provider != "magpie" && provider != "openai-responses" && provider != "openai" && provider != "anthropic" {
 		provider = "openai"
 	}
 	s.RemoteProvider = provider
@@ -639,6 +646,8 @@ func (s *settingsState) loadPreferences(path string) {
 	}
 	prefs := localPreferences{Background: defaultWallpaperPreferences()}
 	if json.Unmarshal(b, &prefs) == nil && (prefs.Theme == "dark" || prefs.Theme == "light" || prefs.Theme == "system") && (prefs.Language == "中文" || prefs.Language == "English") {
+		prefs.Accent = normalizeAccent(prefs.Accent)
+		prefs.Zoom = normalizeZoom(prefs.Zoom)
 		prefs.Background = normalizeWallpaper(prefs.Background)
 		s.Preferences = prefs
 		for id, keys := range prefs.Shortcuts {
@@ -671,12 +680,46 @@ func (s *settingsState) savePreferences() bool {
 	s.Error = ""
 	return true
 }
+func normalizeZoom(z float64) float64 {
+	if z <= 0 || math.IsNaN(z) || math.IsInf(z, 0) {
+		return 1
+	}
+	z = math.Round(z*20) / 20
+	if z < 0.8 {
+		return 0.8
+	}
+	if z > 1.5 {
+		return 1.5
+	}
+	return z
+}
+
+func normalizeAccent(accent string) string {
+	if accent == "mono" {
+		return "mono"
+	}
+	return ""
+}
+
 func previewTheme(base *ui.Theme, prefs localPreferences) ui.Theme {
 	t := *base
 	dark := prefs.Theme == "dark" || (prefs.Theme == "system" && base.Dark)
+	mono := normalizeAccent(prefs.Accent) == "mono"
 	t.Dark = dark
 	t.Radius = 6
-	if dark {
+	switch {
+	case dark && mono:
+		t.Background = style.Hex("#0e1014")
+		t.Surface = style.Hex("#14171c")
+		t.SurfaceHover = style.Hex("#1b1f26")
+		t.SurfacePressed = style.Hex("#1b1f26")
+		t.Text = style.Hex("#f3f5f8")
+		t.TextMuted = style.Hex("#98a0ad")
+		t.Border = style.Hex("#ffffff").Alpha(.09)
+		t.Accent = style.Hex("#e4eaf2")
+		t.AccentText = style.Hex("#0e1116")
+		t.AccentHover = style.Hex("#ffffff")
+	case dark:
 		t.Background = bg
 		t.Surface = elevated
 		t.SurfaceHover = raised
@@ -687,7 +730,18 @@ func previewTheme(base *ui.Theme, prefs localPreferences) ui.Theme {
 		t.Accent = accent
 		t.AccentText = style.Hex("#081a17")
 		t.AccentHover = style.Hex("#6ee7b7")
-	} else {
+	case mono:
+		t.Background = style.Hex("#fafafa")
+		t.Surface = style.Hex("#f2f3f5")
+		t.SurfaceHover = style.Hex("#e9ebee")
+		t.SurfacePressed = style.Hex("#e0e3e7")
+		t.Text = style.Hex("#171a1f")
+		t.TextMuted = style.Hex("#525a66")
+		t.Border = style.Hex("#d8dce2")
+		t.Accent = style.Hex("#1f242d")
+		t.AccentText = style.Hex("#ffffff")
+		t.AccentHover = style.Hex("#343b48")
+	default:
 		t.Background = style.Hex("#f8fbfa")
 		t.Surface = style.Hex("#eef5f2")
 		t.SurfaceHover = style.Hex("#e8f1ed")
@@ -700,14 +754,19 @@ func previewTheme(base *ui.Theme, prefs localPreferences) ui.Theme {
 		t.AccentHover = style.Hex("#09685f")
 	}
 	if prefs.Background.Source != "" && prefs.Background.Strength > 0 {
-		if dark {
+		switch {
+		case dark && mono:
+			t.TextMuted = style.Hex("#cfd5df")
+		case dark:
 			t.TextMuted = style.Hex("#cdd7d3")
-		} else {
+		case mono:
+			t.TextMuted = style.Hex("#2d333b")
+		default:
 			t.TextMuted = style.Hex("#234237")
 		}
 	}
-	t.Selection = t.Accent.Alpha(.24)
-	t.Focus = t.Accent.Alpha(.4)
+	t.Selection = t.Accent.Alpha(.20)
+	t.Focus = t.Accent.Alpha(.36)
 	return t
 }
 
@@ -726,9 +785,25 @@ func (s *settingsState) selectHost(index int) {
 }
 
 var (
-	composerSurfaceColor = style.LightDark(style.Hex("#e7efeb"), style.Hex("#1a2b29"))
-	searchSurfaceColor   = style.LightDark(style.Hex("#e7efeb"), style.Hex("#0e1112"))
+	composerSurfaceColor     = style.LightDark(style.Hex("#e7efeb").Alpha(.82), style.Hex("#1a2b29").Alpha(.78))
+	composerMonoSurfaceColor = style.LightDark(style.Hex("#f2f3f5").Alpha(.82), style.Hex("#12151b").Alpha(.74))
+	searchSurfaceColor       = style.LightDark(style.Hex("#e7efeb"), style.Hex("#0e1112"))
+	searchMonoSurfaceColor   = style.LightDark(style.Hex("#eceef1"), style.Hex("#0b0d11"))
 )
+
+func (a *preview) composerSurface() style.Color {
+	if normalizeAccent(a.Settings.Preferences.Accent) == "mono" {
+		return composerMonoSurfaceColor
+	}
+	return composerSurfaceColor
+}
+
+func (a *preview) searchSurface() style.Color {
+	if normalizeAccent(a.Settings.Preferences.Accent) == "mono" {
+		return searchMonoSurfaceColor
+	}
+	return searchSurfaceColor
+}
 
 func composerSurface() style.Color { return composerSurfaceColor }
 
@@ -776,10 +851,11 @@ func (a *preview) resetPageDefaults(pageID string) {
 			"恢复外观默认设置？",
 			"将重置以下项：\n• 配色主题恢复为「青夜 (dark)」\n• 背景恢复为纯色并移除导入的图片",
 			func() {
-				oldTheme := s.Preferences.Theme
+				oldTheme, oldAccent := s.Preferences.Theme, s.Preferences.Accent
 				s.Preferences.Theme = "dark"
+				s.Preferences.Accent = ""
 				if !a.setWallpaperPreferences(defaultWallpaperPreferences()) {
-					s.Preferences.Theme = oldTheme
+					s.Preferences.Theme, s.Preferences.Accent = oldTheme, oldAccent
 					return
 				}
 				a.Wallpaper.generation++

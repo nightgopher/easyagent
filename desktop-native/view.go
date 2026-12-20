@@ -176,6 +176,21 @@ func (a *preview) View() {
 				return mygostyle.Attr{}
 			}))
 			chrome.Children(func() { a.chrome() })
+			if !phoneClient {
+				setZoom := func(next float64) {
+					z := normalizeZoom(next)
+					a.Settings.Preferences.Zoom = z
+					c.SetZoom(float32(z))
+					a.Settings.savePreferences()
+					c.Toast(fmt.Sprintf("%s %.0f%%", a.tr("界面缩放"), z*100))
+				}
+				if z := normalizeZoom(a.Settings.Preferences.Zoom); z != 1 {
+					c.SetZoom(float32(z))
+				}
+				ui.Shortcut(ui.Cmd, ui.KeyEqual, tap(func() { setZoom(normalizeZoom(a.Settings.Preferences.Zoom) + 0.1) }))
+				ui.Shortcut(ui.Cmd, ui.KeyMinus, tap(func() { setZoom(normalizeZoom(a.Settings.Preferences.Zoom) - 0.1) }))
+				ui.Shortcut(ui.Cmd, ui.Key0, tap(func() { setZoom(1) }))
+			}
 			ui.Show(live(func() bool { return a.Live != nil }), func() { a.liveNotices() })
 			ui.Show(live(func() bool { return a.Settings.Open || a.hasWebChat() }), func() {
 				ui.Show(live(a.hasWebChat), a.webChatView, a.settingsView)
@@ -308,8 +323,8 @@ func (a *preview) sidebar() {
 			}
 			return n
 		})
-		ui.Column().Style(mygostyle.Width(250), mygostyle.Background(mygostyle.Palette.Surface), mygostyle.BorderColor(mygostyle.Palette.Border), mygostyle.BorderWidth(0, 1, 0, 0)).Children(func() {
-			ui.Column().Style(mygostyle.Padding(14), mygostyle.Gap(12)).Children(func() {
+		ui.Column().Style(mygostyle.Width(250), mygostyle.MinHeight(0), mygostyle.Height(mygostyle.Fill), mygostyle.Overflow(mygostyle.Clip), mygostyle.Background(mygostyle.Palette.Surface), mygostyle.BorderColor(mygostyle.Palette.Border), mygostyle.BorderWidth(0, 1, 0, 0)).Children(func() {
+			ui.Column().Style(mygostyle.Shrink(0), mygostyle.Padding(12), mygostyle.Gap(10)).Children(func() {
 				a.text("对话").Style(mygostyle.FontSize(14), mygostyle.FontWeight(mygostyle.Bold))
 				ui.Row().Style(mygostyle.Gap(6)).Children(func() {
 					flatButton("plus", live(func() string { return a.tr("新建会话") })).Style(mygostyle.Grow(1), mygostyle.Padding(8, 10), mygostyle.TextColor(mygostyle.Palette.Accent), mygostyle.Background(mygostyle.Palette.Accent.Alpha(.07)), mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Palette.Accent.Alpha(.28))).OnClick(tap(a.newSession))
@@ -324,7 +339,7 @@ func (a *preview) sidebar() {
 					flatButton("", live(func() string { return a.tr("已归档") })).Style(mygostyle.When(live(func() bool { return a.Archived }), mygostyle.TextColor(mygostyle.Palette.Accent))).OnClick(tap(func() { a.Archived = true }))
 				})
 			})
-			ui.ScrollView().Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Padding(0, 10)).Children(func() {
+			ui.ScrollView().Style(mygostyle.Grow(1), mygostyle.Basis(0), mygostyle.MinHeight(0), mygostyle.Padding(0, 10)).Children(func() {
 				ui.For(projects, func(project string) string { return project }, func(project string) {
 					sessions := derived(func() []*session { return demoSessionsOf(a, project).Get() })
 					ui.Row().Style(mygostyle.Gap(6), mygostyle.Padding(12, 7, 7, 7), mygostyle.TextColor(mygostyle.Palette.TextMuted), mygostyle.FontSize(12)).Children(func() {
@@ -537,7 +552,7 @@ func (a *preview) transcript() {
 											suggestions := ui.Row().Style(mygostyle.Wrap(true), mygostyle.Gap(12), mygostyle.Margin(18, 0, 0, 0))
 											suggestions.Children(func() {
 												for _, suggestion := range []string{"梳理一个想法", "一起看看代码", "排查一个问题"} {
-													ui.ButtonBase().Label(live(func() string { return a.tr(suggestion) })).Style(mygostyle.Gap(8), mygostyle.Radius(6), mygostyle.TextColor(mygostyle.Palette.TextMuted), mygostyle.Padding(8, 12), mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Palette.Border)).Children(func() { a.text(suggestion); icon("arrow-right") }).OnClick(tap(func() {
+													ui.ButtonBase().Label(live(func() string { return a.tr(suggestion) })).Style(mygostyle.Gap(8), mygostyle.Radius(8), mygostyle.TextColor(mygostyle.Palette.Text), mygostyle.Padding(8, 13), mygostyle.Background(mygostyle.Palette.Surface.Alpha(.62)), mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Palette.Border)).Children(func() { a.text(suggestion); icon("arrow-right") }).OnClick(tap(func() {
 														if s.Draft == "" {
 															s.Draft = suggestion
 														}
@@ -643,7 +658,7 @@ func (a *preview) composer() {
 							})
 						})
 					})
-					composerBox := ui.Column().Label("输入面板").Style(mygostyle.Padding(13, 14, 10, 14), mygostyle.Gap(6), mygostyle.Radius(12), mygostyle.Background(composerSurface()), mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Palette.Accent.Alpha(.32)))
+					composerBox := ui.Column().Label("输入面板").Style(mygostyle.Padding(13, 14, 10, 14), mygostyle.Gap(6), mygostyle.Radius(12), mygostyle.Background(live(func() mygostyle.Color { return a.composerSurface() })), mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Palette.Accent.Alpha(.24)))
 					composerBox.Children(func() {
 						area := textAreaBase(&s.Draft).Lines(2, 6)
 						// Enter sends and Tab completes, unless an input method is composing.

@@ -52,7 +52,7 @@ func (m nativeModelChoice) detail() string {
 	if m.Provider != "" {
 		parts = append(parts, m.Provider)
 	}
-	if m.ID != "" && m.ID != m.Name {
+	if m.ID != "" && m.ID != m.Name && !strings.HasPrefix(m.ID, "ext:") {
 		parts = append(parts, m.ID)
 	}
 	if m.Window > 0 {
@@ -115,6 +115,22 @@ func (a *preview) modelChoices(query string) []nativeModelChoice {
 		}
 		if strings.Contains(strings.ToLower(choice.ID+" "+choice.Name+" "+choice.Provider), query) {
 			out = append(out, choice)
+		}
+	}
+	// Append enabled & installed external CLI agents when loaded from the host.
+	if a.Live.Data["external-agents"] != nil {
+		for _, ext := range a.externalAgentsList() {
+			if !ext.Installed || !ext.Enabled {
+				continue
+			}
+			choice := nativeModelChoice{
+				ID:       "ext:" + ext.ID,
+				Name:     ext.Name,
+				Provider: "外部 Agent · " + ext.Binary,
+			}
+			if strings.Contains(strings.ToLower(choice.ID+" "+choice.Name+" "+choice.Provider+" "+ext.Binary), query) {
+				out = append(out, choice)
+			}
 		}
 	}
 	return out
@@ -212,7 +228,12 @@ func (a *preview) liveModelPicker(anchor ui.Element) {
 		choices := derived(func() []nativeModelChoice { return a.pickerChoices(a.ModelSearch) })
 		ui.Show(live(func() bool { return len(choices.Get()) == 0 && !l.Loading["model-list"] }), func() { a.note("没有匹配的模型") })
 		list := ui.List(choices, nativeModelChoice.listKey, func(choice nativeModelChoice, row ui.ListRow) {
-			selected := live(func() bool { return choice.ID != "" && s.Model == choice.ID })
+			selected := live(func() bool {
+				if s.ExternalAgent != "" {
+					return choice.ID == "ext:"+s.ExternalAgent
+				}
+				return choice.ID != "" && s.Model == choice.ID
+			})
 			key := choice.ID
 			if key == "" {
 				key = choice.Name
@@ -259,6 +280,9 @@ func (a *preview) liveModelPicker(anchor ui.Element) {
 		})
 		ui.Show(live(func() bool { return str(object(l.Data["models"])["source"]) == "configured" }), func() { a.note("仅显示已配置模型，连接尚未验证") })
 		a.note(live(func() string { return str(object(l.Data["models"])["notice"]) }))
-		a.action("模型连接设置").Style(style.AlignSelf(style.Start)).OnClick(tap(func() { a.ModelMenu = false; a.openSettings("models") }))
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			a.action("模型连接设置").OnClick(tap(func() { a.ModelMenu = false; a.openSettings("models") }))
+			a.action("外部 Agent 设置").OnClick(tap(func() { a.ModelMenu = false; a.openSettings("external-agents") }))
+		})
 	}, ui.Placement{Side: ui.SideTop, Align: style.Start, Offset: 8})
 }
