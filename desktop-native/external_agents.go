@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -84,6 +86,10 @@ func (a *preview) externalAgentsList() []nativeExternalAgentStatus {
 	return items
 }
 
+func externalAgentCardKey(item nativeExternalAgentStatus) string {
+	return fmt.Sprintf("%s:%v:%v:%s:%s:%d", item.ID, item.Installed, item.Enabled, item.AuthStatus, item.Version, item.SessionCount)
+}
+
 func (a *preview) externalAgentsSettings() {
 	c := ui.Current()
 	a.note("把本机的其他编程 Agent 接进来：可以直接用它们协作对话，也可以让 EasyAgent 把任务外派给它们并保持上下文。它们使用各自的账号和额度。")
@@ -95,10 +101,8 @@ func (a *preview) externalAgentsSettings() {
 			}
 		}))
 	})
-	items := a.externalAgentsList()
 	ui.Column().Style(style.Gap(12), style.Width(style.Fill)).Children(func() {
-		for _, item := range items {
-			agentItem := item
+		ui.For(live(func() []nativeExternalAgentStatus { return a.externalAgentsList() }), externalAgentCardKey, func(agentItem nativeExternalAgentStatus) {
 			a.settingsCard("ext-agent-"+agentItem.ID, func() {
 				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12), style.Wrap(true)).Children(func() {
 					ui.Column().Style(style.Grow(1), style.MinWidth(220), style.Gap(4)).Children(func() {
@@ -119,19 +123,26 @@ func (a *preview) externalAgentsSettings() {
 								hint = agentItem.AuthDetail + " · " + hint
 							}
 							a.text(hint).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+							ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+								a.action("检查登录状态").Key("check-" + agentItem.ID).OnClick(tap(func() {
+									if a.Live != nil {
+										a.operation("ext-agent-check-"+agentItem.ID, "POST", "/external-agents/"+agentItem.ID+"/check", nil, func(any) {
+											a.resource("external-agents", "/external-agents")
+											c.Toast(a.tr("检查完成"))
+										})
+									}
+								}))
+							})
 						} else {
 							a.text("安装命令：" + agentItem.InstallHint).Style(style.Font("monospace"), style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 						}
 					})
-					ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
+					ui.Row().Style(style.Gap(10), style.Align(style.Center), style.Wrap(true)).Children(func() {
 						if agentItem.Installed {
 							ui.Text("已安装").Style(style.FontSize(11), style.TextColor(style.Palette.Accent), style.Padding(3, 8), style.Radius(6), style.Background(style.Palette.Accent.Alpha(.12)))
-							toggleLabel := "启用"
-							if agentItem.Enabled {
-								toggleLabel = "已启用"
-							}
-							a.action(toggleLabel).Key("toggle-" + agentItem.ID).OnClick(tap(func() {
-								next := !agentItem.Enabled
+							enabled := ui.NewSignal(agentItem.Enabled)
+							ui.Switch(enabled, "启用").Key("switch-" + agentItem.ID).Label("启用 " + agentItem.Name).OnChange(tap(func() {
+								next := enabled.Peek()
 								if a.Live != nil {
 									a.operation("ext-agent-toggle-"+agentItem.ID, "PUT", "/external-agents/"+agentItem.ID, map[string]any{"enabled": next}, func(any) {
 										a.resource("external-agents", "/external-agents")
@@ -139,20 +150,8 @@ func (a *preview) externalAgentsSettings() {
 									})
 								}
 							}))
-							a.action("检查登录状态").Key("check-" + agentItem.ID).OnClick(tap(func() {
-								if a.Live != nil {
-									a.operation("ext-agent-check-"+agentItem.ID, "POST", "/external-agents/"+agentItem.ID+"/check", nil, func(any) {
-										a.resource("external-agents", "/external-agents")
-										c.Toast(a.tr("检查完成"))
-									})
-								}
-							}))
 							a.primary("开始对话").Key("start-" + agentItem.ID).Disabled(!agentItem.Enabled).OnClick(tap(func() {
-								a.closeSettings()
-								if cur := a.current(); cur != nil && cur.Draft == "" {
-									cur.Draft = fmt.Sprintf("请调用外部 Agent（%s）协助处理：", agentItem.ID)
-								}
-								a.ReturnToComposer = true
+								a.startExternalAgentChat(agentItem.ID)
 							}))
 						} else {
 							ui.Text("未安装").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.Padding(3, 8), style.Radius(6), style.Background(style.Palette.Background))
@@ -167,6 +166,125 @@ func (a *preview) externalAgentsSettings() {
 					})
 				})
 			})
-		}
+		})
 	})
+}
+
+func externalAgentDisplayName(id string) string {
+	switch strings.ToLower(strings.TrimSpace(id)) {
+	case "claude":
+		return "Claude Code"
+	case "codex":
+		return "Codex"
+	case "agy":
+		return "Antigravity"
+	case "opencode":
+		return "OpenCode"
+	default:
+		return id
+	}
+}
+
+func (a *preview) startExternalAgentChat(agentID string) {
+	a.closeSettings()
+	cur := a.current()
+	if cur != nil && len(cur.Messages) > 0 && cur.ExternalAgent != agentID {
+		a.newSession()
+		cur = a.current()
+	}
+	if cur != nil {
+		cur.ExternalAgent = agentID
+		cur.ExternalSessionID = ""
+	}
+	a.ReturnToComposer = true
+}
+
+func externalAgentContextSummary(messages []*message) string {
+	var lines []string
+	start := max(0, len(messages)-6)
+	for _, m := range messages[start:] {
+		if m == nil || m.Tool != "" || strings.TrimSpace(m.Text) == "" {
+			continue
+		}
+		role := "Assistant"
+		if m.User {
+			role = "User"
+		}
+		text := strings.TrimSpace(m.Text)
+		if len(text) > 400 {
+			text = text[:400] + "…"
+		}
+		lines = append(lines, role+": "+text)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (a *preview) sendExternalAgentPrompt(s *session, text string) {
+	if s == nil || s.ExternalAgent == "" || a.Live == nil {
+		return
+	}
+	agentID := s.ExternalAgent
+	handoff := ""
+	if s.ExternalSessionID == "" && len(s.Messages) > 0 {
+		handoff = externalAgentContextSummary(s.Messages)
+	}
+	sessionKey := s.RemoteID
+	if sessionKey == "" {
+		sessionKey = fmt.Sprintf("desktop-%d", s.ID)
+	}
+	if s.Title == "" || s.Title == "新会话" {
+		title := strings.TrimSpace(text)
+		if runes := []rune(title); len(runes) > 24 {
+			title = string(runes[:24]) + "…"
+		}
+		if title != "" {
+			s.Title = title
+		}
+	}
+	s.Draft = ""
+	s.Messages = append(s.Messages, &message{User: true, Text: text})
+	reply := &message{Text: fmt.Sprintf("正在通过 %s 处理…", externalAgentDisplayName(agentID)), WaitingSince: time.Now()}
+	s.Messages = append(s.Messages, reply)
+	s.Running = true
+	s.Sending = true
+
+	payload := map[string]any{
+		"prompt":          text,
+		"workspace":       s.Workspace,
+		"session_key":     sessionKey,
+		"context_summary": handoff,
+	}
+	if s.ExternalSessionID != "" {
+		payload["native_session_id"] = s.ExternalSessionID
+	}
+	l := a.Live
+	epoch, ctx, b := l.epoch, l.hostCtx, l.Client
+	go func() {
+		var v any
+		var err error
+		if b == nil {
+			err = fmt.Errorf("尚未连接运行主机")
+		} else {
+			err = b.request(ctx, "POST", "/external-agents/"+agentID+"/run", payload, &v)
+		}
+		a.post(epoch, func() {
+			reply.WaitingSince = time.Time{}
+			s.Running = false
+			s.Sending = false
+			if err != nil {
+				a.reportLiveError(err)
+				reply.Text = "外部 Agent 调用失败：" + err.Error()
+				return
+			}
+			obj := object(v)
+			out := strings.TrimSpace(str(obj["output"]))
+			if out == "" {
+				out = "（外部 Agent 未返回文本输出）"
+			}
+			if sid := str(obj["native_session_id"]); sid != "" {
+				s.ExternalSessionID = sid
+			}
+			reply.Text = out
+		})
+	}()
 }
