@@ -235,6 +235,8 @@ func (a *preview) liveSettingsPage() {
 		a.stewardSettings()
 	case "connectors":
 		a.connectorSettings()
+	case "external-agents":
+		a.externalAgentsSettings()
 	case "workflows":
 		a.liveWorkflowSettings()
 	case "hooks":

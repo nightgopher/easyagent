@@ -84,6 +84,10 @@ func (a *preview) externalAgentsList() []nativeExternalAgentStatus {
 	return items
 }
 
+func externalAgentCardKey(item nativeExternalAgentStatus) string {
+	return fmt.Sprintf("%s:%v:%v:%s:%s:%d", item.ID, item.Installed, item.Enabled, item.AuthStatus, item.Version, item.SessionCount)
+}
+
 func (a *preview) externalAgentsSettings() {
 	c := ui.Current()
 	a.note("把本机的其他编程 Agent 接进来：可以直接用它们协作对话，也可以让 EasyAgent 把任务外派给它们并保持上下文。它们使用各自的账号和额度。")
@@ -95,10 +99,8 @@ func (a *preview) externalAgentsSettings() {
 			}
 		}))
 	})
-	items := a.externalAgentsList()
 	ui.Column().Style(style.Gap(12), style.Width(style.Fill)).Children(func() {
-		for _, item := range items {
-			agentItem := item
+		ui.For(live(func() []nativeExternalAgentStatus { return a.externalAgentsList() }), externalAgentCardKey, func(agentItem nativeExternalAgentStatus) {
 			a.settingsCard("ext-agent-"+agentItem.ID, func() {
 				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12), style.Wrap(true)).Children(func() {
 					ui.Column().Style(style.Grow(1), style.MinWidth(220), style.Gap(4)).Children(func() {
@@ -119,31 +121,30 @@ func (a *preview) externalAgentsSettings() {
 								hint = agentItem.AuthDetail + " · " + hint
 							}
 							a.text(hint).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+							ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+								a.action("检查登录状态").Key("check-" + agentItem.ID).OnClick(tap(func() {
+									if a.Live != nil {
+										a.operation("ext-agent-check-"+agentItem.ID, "POST", "/external-agents/"+agentItem.ID+"/check", nil, func(any) {
+											a.resource("external-agents", "/external-agents")
+											c.Toast(a.tr("检查完成"))
+										})
+									}
+								}))
+							})
 						} else {
 							a.text("安装命令：" + agentItem.InstallHint).Style(style.Font("monospace"), style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 						}
 					})
-					ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
+					ui.Row().Style(style.Gap(10), style.Align(style.Center), style.Wrap(true)).Children(func() {
 						if agentItem.Installed {
 							ui.Text("已安装").Style(style.FontSize(11), style.TextColor(style.Palette.Accent), style.Padding(3, 8), style.Radius(6), style.Background(style.Palette.Accent.Alpha(.12)))
-							toggleLabel := "启用"
-							if agentItem.Enabled {
-								toggleLabel = "已启用"
-							}
-							a.action(toggleLabel).Key("toggle-" + agentItem.ID).OnClick(tap(func() {
-								next := !agentItem.Enabled
+							enabled := ui.NewSignal(agentItem.Enabled)
+							ui.Switch(enabled, "启用").Key("switch-" + agentItem.ID).Label("启用 " + agentItem.Name).OnChange(tap(func() {
+								next := enabled.Peek()
 								if a.Live != nil {
 									a.operation("ext-agent-toggle-"+agentItem.ID, "PUT", "/external-agents/"+agentItem.ID, map[string]any{"enabled": next}, func(any) {
 										a.resource("external-agents", "/external-agents")
 										c.Toast(a.tr("已保存"))
-									})
-								}
-							}))
-							a.action("检查登录状态").Key("check-" + agentItem.ID).OnClick(tap(func() {
-								if a.Live != nil {
-									a.operation("ext-agent-check-"+agentItem.ID, "POST", "/external-agents/"+agentItem.ID+"/check", nil, func(any) {
-										a.resource("external-agents", "/external-agents")
-										c.Toast(a.tr("检查完成"))
 									})
 								}
 							}))
@@ -167,6 +168,6 @@ func (a *preview) externalAgentsSettings() {
 					})
 				})
 			})
-		}
+		})
 	})
 }
