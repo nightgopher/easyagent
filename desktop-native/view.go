@@ -308,8 +308,8 @@ func (a *preview) sidebar() {
 			}
 			return n
 		})
-		ui.Column().Style(mygostyle.Width(250), mygostyle.Background(mygostyle.Palette.Surface), mygostyle.BorderColor(mygostyle.Palette.Border), mygostyle.BorderWidth(0, 1, 0, 0)).Children(func() {
-			ui.Column().Style(mygostyle.Padding(14), mygostyle.Gap(12)).Children(func() {
+		ui.Column().Style(mygostyle.Width(250), mygostyle.MinHeight(0), mygostyle.Height(mygostyle.Fill), mygostyle.Overflow(mygostyle.Clip), mygostyle.Background(mygostyle.Palette.Surface), mygostyle.BorderColor(mygostyle.Palette.Border), mygostyle.BorderWidth(0, 1, 0, 0)).Children(func() {
+			ui.Column().Style(mygostyle.Shrink(0), mygostyle.Padding(12), mygostyle.Gap(10)).Children(func() {
 				a.text("对话").Style(mygostyle.FontSize(14), mygostyle.FontWeight(mygostyle.Bold))
 				ui.Row().Style(mygostyle.Gap(6)).Children(func() {
 					flatButton("plus", live(func() string { return a.tr("新建会话") })).Style(mygostyle.Grow(1), mygostyle.Padding(8, 10), mygostyle.TextColor(mygostyle.Palette.Accent), mygostyle.Background(mygostyle.Palette.Accent.Alpha(.07)), mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Palette.Accent.Alpha(.28))).OnClick(tap(a.newSession))
@@ -324,7 +324,7 @@ func (a *preview) sidebar() {
 					flatButton("", live(func() string { return a.tr("已归档") })).Style(mygostyle.When(live(func() bool { return a.Archived }), mygostyle.TextColor(mygostyle.Palette.Accent))).OnClick(tap(func() { a.Archived = true }))
 				})
 			})
-			ui.ScrollView().Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Padding(0, 10)).Children(func() {
+			ui.ScrollView().Style(mygostyle.Grow(1), mygostyle.Basis(0), mygostyle.MinHeight(0), mygostyle.Padding(0, 10)).Children(func() {
 				ui.For(projects, func(project string) string { return project }, func(project string) {
 					sessions := derived(func() []*session { return demoSessionsOf(a, project).Get() })
 					ui.Row().Style(mygostyle.Gap(6), mygostyle.Padding(12, 7, 7, 7), mygostyle.TextColor(mygostyle.Palette.TextMuted), mygostyle.FontSize(12)).Children(func() {

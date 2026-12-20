@@ -1,10 +1,35 @@
 package main
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 )
+
+func TestLiveSidebarFooterNeverClippedWithManySessions(t *testing.T) {
+	a := alignmentPreview(t)
+	a.Sessions = nil
+	for i := 0; i < 30; i++ {
+		ws := fmt.Sprintf("/tmp/project-%d", i%3)
+		a.Sessions = append(a.Sessions, &session{
+			ID:        i + 1,
+			RemoteID:  fmt.Sprintf("sess-%d", i+1),
+			Title:     fmt.Sprintf("会话 %d", i+1),
+			Workspace: ws,
+			Project:   ws,
+		})
+	}
+	a.Active = 1
+	tt := ui.NewTester(a.View, 1240, 820)
+	r, ok := tt.Find("设置")
+	if !ok {
+		t.Fatal("sidebar settings footer button missing")
+	}
+	if r.Y+r.H > 820 || r.H < 20 {
+		t.Fatalf("sidebar settings footer clipped or squeezed: %+v", r)
+	}
+}
 
 func TestLiveExternalAgentsSettingsRendersCards(t *testing.T) {
 	a := alignmentPreview(t)
