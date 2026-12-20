@@ -155,7 +155,7 @@ func (a *preview) View() {
 			a.Live.Workbench.ReviewLayoutSet = false
 		}
 	})
-	ui.Box().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.Background(mygostyle.Palette.Background)).Children(func() {
+	ui.Box().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.Background(mygostyle.Palette.Background)).ObserveInput(a.riceInput).Children(func() {
 		a.wallpaperLayer()
 		// MyGo paints absolute siblings last, in declaration order. Keep both
 		// layers absolute so the image stays behind opaque content surfaces.
@@ -504,7 +504,7 @@ func (a *preview) transcript() {
 		}
 		// The frame holds the scroll view and, over its foot, the way back to the latest.
 		frame := ui.Column().Style(mygostyle.Grow(1), mygostyle.MinHeight(0))
-		frame.Children(func() {
+		frame.ObserveInput(func(ev ui.InputEvent) { a.riceClick(frame, ev) }).Children(func() {
 			ui.ScrollView().Key(s.ID).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.MinHeight(0)).TrackScroll(s.Scroll.get()).Children(func() {
 				ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MaxWidth(816), mygostyle.MinWidth(0), mygostyle.Margin(0, mygostyle.AutoMargin), mygostyle.Padding(28, 20, 12, 20), mygostyle.Gap(24)).Selectable().Children(func() {
 					ui.Show(live(func() bool {
