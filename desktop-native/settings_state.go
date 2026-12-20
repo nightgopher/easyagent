@@ -225,7 +225,7 @@ type settingsState struct {
 // real deployment; live pages read from the connected host instead.
 func newSettings() settingsState {
 	return settingsState{
-		Tab: "general", HostFeishu: map[string]feishuDemoState{}, ProjectTrustByWorkspace: map[string]bool{}, Preferences: localPreferences{Language: "中文", Theme: "dark", Background: defaultWallpaperPreferences()},
+		Tab: "general", HostFeishu: map[string]feishuDemoState{}, ProjectTrustByWorkspace: map[string]bool{}, Preferences: localPreferences{Language: "中文", Theme: "dark", Zoom: 1, Background: defaultWallpaperPreferences()},
 		Hosts:     []demoHost{{"local", localHostName(), "", true}, {"mini", "迷你主机", "http://192.0.2.10:8080", false}},
 		hostForm:  hostForm{EditHost: "迷你主机", HostName: "迷你主机", HostURL: "http://192.0.2.10:8080"},
 		modelForm: modelForm{Mode: "沿用命令行配置", Provider: "OpenAI 兼容服务 / 网关", BaseURL: "http://localhost:4001", Model: "coding"},

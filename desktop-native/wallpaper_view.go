@@ -1,11 +1,17 @@
 package main
 
 import (
+	_ "embed"
 	"fmt"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
+
+//go:embed wallpapers/rice_preview.webp
+var riceThumbnail []byte
+
+var ricePreview = packagedWallpaper(riceThumbnail)
 
 func (a *preview) wallpaperSettings() {
 	w := &a.Wallpaper
@@ -36,6 +42,9 @@ func (a *preview) wallpaperSettings() {
 		remountOn(live(func() *ui.Bitmap { return w.Custom }), func() {
 			a.wallpaperChoice("custom", "本地图片", w.Custom, w.Custom == nil)
 		})
+	})
+	ui.Show(live(func() bool { return p.Get().Source == riceSource }), func() {
+		a.note("点击聊天区的小肥鱼喂她一口。她会跟着当前任务思考、加速吃饭，空闲三分钟后打盹。")
 	})
 	ui.Row().Style(s.Gap(10), s.Wrap(true), s.Align(s.Center)).Children(func() {
 		label := live(func() string {
@@ -95,7 +104,7 @@ func (a *preview) wallpaperSettings() {
 
 func (a *preview) wallpaperChoice(id, label string, bitmap *ui.Bitmap, choose bool) {
 	selected := derived(func() bool { return a.Settings.Preferences.Background.Source == id })
-	e := ui.ButtonBase().Key("wallpaper/"+id).Label(live(func() string { return a.tr(label) })).Style(s.Basis(104), s.Grow(1), s.MinWidth(0), s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(8), s.Padding(6), s.Radius(8), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Checked(selected.Get).Disabled(live(func() bool { return a.Wallpaper.pending != nil })).OnClick(tap(func() {
+	e := ui.ButtonBase().Key("wallpaper/"+id).Label(live(func() string { return a.tr(label) })).Style(s.Basis(100), s.Grow(1), s.MinWidth(0), s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(8), s.Padding(6), s.Radius(8), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Checked(selected.Get).Disabled(live(func() bool { return a.Wallpaper.pending != nil })).OnClick(tap(func() {
 		if choose {
 			a.pickWallpaper()
 			return
@@ -108,6 +117,9 @@ func (a *preview) wallpaperChoice(id, label string, bitmap *ui.Bitmap, choose bo
 	e.Children(func() {
 		ui.Box().Style(s.Width(s.Fill), s.Height(76), s.Radius(4), s.Overflow(s.Clip), s.Background(s.Palette.Background)).PassThrough(true).Children(func() {
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if id == riceSource {
+				bitmap = ricePreview
+			}
 			if bitmap != nil {
 				ui.Image(bitmap).Fit(ui.Cover).Style(s.Position(s.Absolute), s.Width(s.Fill), s.Height(s.Fill)).PassThrough(true)
 			} else if id == "custom" {

@@ -35,6 +35,8 @@ var deepseekFishChibiWallpaper []byte
 
 // Decode packaged assets once, never during a frame. Custom images are decoded
 // off the UI thread and retained across host, session and theme changes too.
+var chibiImage = packagedWallpaper(deepseekFishChibiWallpaper)
+
 var wallpaperPresets = []struct {
 	ID, Label string
 	Image     *ui.Bitmap
@@ -43,7 +45,8 @@ var wallpaperPresets = []struct {
 	{"mist", "山间薄雾", packagedWallpaper(mistWallpaper)},
 	{"dusk", "暮色海面", packagedWallpaper(duskWallpaper)},
 	{"deepseek_fish", "大肥鱼", packagedWallpaper(deepseekFishWallpaper)},
-	{"deepseek_fish_chibi", "小肥鱼", packagedWallpaper(deepseekFishChibiWallpaper)},
+	{"deepseek_fish_chibi", "小肥鱼", chibiImage},
+	{riceSource, "小肥鱼干饭", chibiImage},
 }
 
 func packagedWallpaper(data []byte) *ui.Bitmap {
@@ -68,7 +71,7 @@ func defaultWallpaperPreferences() wallpaperPreferences {
 
 func normalizeWallpaper(p wallpaperPreferences) wallpaperPreferences {
 	switch p.Source {
-	case "", "mist", "dusk", "deepseek_fish", "deepseek_fish_chibi", "custom":
+	case "", "mist", "dusk", "deepseek_fish", "deepseek_fish_chibi", riceSource, "custom":
 	default:
 		p.Source = ""
 	}
@@ -98,6 +101,8 @@ func validWallpaperFile(name string) bool {
 }
 
 type wallpaperState struct {
+	riceLayer  ui.Element
+	rice       riceAnimation
 	Custom     *ui.Bitmap
 	Error      string
 	pending    <-chan wallpaperResult
@@ -209,6 +214,7 @@ func (a *preview) pickWallpaper() {
 // Wallpaper work is device-local, so it must not use liveState's host epoch.
 // Switching servers while the picker is open cannot discard its result.
 func (a *preview) wallpaperTick() bool {
+	a.riceTick()
 	w := &a.Wallpaper
 	select {
 	case r := <-w.pending:
@@ -315,7 +321,7 @@ func (a *preview) wallpaperLayer() {
 			}
 			return nil
 		})
-		ui.Image(image).Fit(ui.Cover).Style(
+		ui.Box().Style(
 			style.Position(style.Absolute),
 			style.Width(style.Fill),
 			style.Height(style.Fill),
@@ -323,7 +329,13 @@ func (a *preview) wallpaperLayer() {
 				strength := float32(normalizeWallpaper(a.Settings.Preferences.Background).Strength)
 				return min(float32(1.0), strength/55.0)
 			})),
-		).Blur(live(func() float64 { return a.Settings.Preferences.Background.Blur })).PassThrough(true)
+		).Blur(live(func() float64 { return a.Settings.Preferences.Background.Blur })).PassThrough(true).Children(func() {
+			ui.Show(live(func() bool { return a.Settings.Preferences.Background.Source == riceSource }), func() {
+				a.Wallpaper.riceLayer = ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).PassThrough(true).Draw(a.drawRice)
+			}, func() {
+				ui.Image(image).Fit(ui.Cover).Style(style.Width(style.Fill), style.Height(style.Fill)).PassThrough(true)
+			})
+		})
 		ui.Box().Style(
 			style.Position(style.Absolute),
 			style.Width(style.Fill),
