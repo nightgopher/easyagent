@@ -89,3 +89,27 @@ func TestLiveExternalAgentsSettingsRendersCards(t *testing.T) {
 		}
 	}
 }
+
+func TestDirectExternalAgentSelectionAndComposerBadge(t *testing.T) {
+	a := alignmentPreview(t)
+	a.Live.Data["external-agents"] = map[string]any{
+		"agents": demoExternalAgents,
+	}
+	a.startExternalAgentChat("agy")
+	cur := a.current()
+	if cur.ExternalAgent != "agy" {
+		t.Fatalf("expected ExternalAgent=agy, got %q", cur.ExternalAgent)
+	}
+	if cur.Draft != "" {
+		t.Fatalf("startExternalAgentChat must not inject prompt text, got %q", cur.Draft)
+	}
+	tt := ui.NewTester(a.View, 1240, 820)
+	if !tt.HasText("Antigravity") {
+		t.Fatal("composer model selector did not display Antigravity")
+	}
+	// Switching back to a normal model clears ExternalAgent.
+	a.switchLiveModel("glm-5.3")
+	if cur.ExternalAgent != "" {
+		t.Fatalf("expected ExternalAgent cleared, got %q", cur.ExternalAgent)
+	}
+}

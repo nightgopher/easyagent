@@ -972,6 +972,9 @@ func (a *preview) liveComposer() {
 
 					})
 					name := derived(func() string {
+						if s.ExternalAgent != "" {
+							return externalAgentDisplayName(s.ExternalAgent)
+						}
 						name := s.Model
 						if name == "" {
 							name = "选择模型"
@@ -984,6 +987,9 @@ func (a *preview) liveComposer() {
 						l.ModelIndex = 0
 						l.ModelJump = true
 						a.refreshModels()
+						if l.Data["external-agents"] == nil {
+							a.resource("external-agents", "/external-agents")
+						}
 					}))
 					a.liveModelPicker(model)
 					iconButton("file", "先记下来").Disabled(live(func() bool {
