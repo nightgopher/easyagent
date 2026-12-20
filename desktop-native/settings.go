@@ -450,6 +450,8 @@ func (a *preview) settingsView() {
 									a.skillSettings()
 								case "connectors":
 									a.connectorSettings()
+								case "external-agents":
+									a.externalAgentsSettings()
 								case "feishu":
 									a.feishuSettings()
 								}
