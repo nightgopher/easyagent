@@ -14,6 +14,7 @@ import (
 	"github.com/nightgopher/easyagent/internal/codex"
 	"github.com/nightgopher/easyagent/internal/command"
 	"github.com/nightgopher/easyagent/internal/dynamicflow"
+	"github.com/nightgopher/easyagent/internal/extagent"
 	"github.com/nightgopher/easyagent/internal/easycode"
 	"github.com/nightgopher/easyagent/internal/profile"
 	"github.com/nightgopher/easyagent/internal/scheduler"
@@ -35,6 +36,7 @@ import (
 // but does NOT carry session-specific behavior — that belongs to AgentSession.
 type App struct {
 	flows             *dynamicflow.Manager
+	extAgents         *extagent.Manager
 	workflowConfirmMu sync.Mutex
 	mcpState          mcpState
 	skillMarket       *skillMarketState
@@ -155,6 +157,7 @@ func New(opts AppOptions) (*App, error) {
 		return nil, err
 	}
 	result.flows = flows
+	result.extAgents = extagent.NewManager(cfg.DataDir)
 	result.initMCP()
 	result.skillMarket = initSkillMarket(cfg)
 	result.expertMarket = initExpertMarket(cfg)

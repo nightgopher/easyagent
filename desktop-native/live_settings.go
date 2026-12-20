@@ -143,6 +143,8 @@ func (a *preview) loadSettingsPage() {
 		}
 	case "feishu":
 		a.resource("feishu", "/settings/feishu")
+	case "external-agents":
+		a.resource("external-agents", "/external-agents")
 		a.resource("permissions", "/settings/permissions")
 	case "skillMarket":
 		a.searchMarket()

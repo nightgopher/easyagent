@@ -62,6 +62,7 @@ var settingsPages = []settingsPage{
 	{"steward", "个人管家", "sparkle", "设置管家如何处理任务、分派专家和汇报结果。", "下次派单生效", 1},
 	{"memory-knowledge", "记忆与知识", "book", "管理知识库来源、专家记忆和知识发布权限。", "", 1},
 	{"connectors", "连接器", "link", "管理当前主机的聊天软件和 MCP 服务。", "", 2},
+	{"external-agents", "外部 Agent", "terminal", "把本机的 Claude Code、Codex、Antigravity 等编程 Agent 接进来，支持直接对话或任务外派，并保持会话上下文。", "立即生效", 2},
 	{"connections", "运行主机", "laptop", "选择执行任务的电脑，管理本机和远程主机。", "", 2},
 	{"remote-access", "手机远程访问", "globe", "同一网络可扫码直连，外出时可通过加密中继访问这台电脑。", "立即生效", 2},
 	{"permissions", "工具权限", "shield", "管理内置工具和默认审批权限。", "新会话生效", 3},

@@ -54,6 +54,7 @@ func (a workflowApplication) BuildTools(opts runtime.ToolBuildOptions) []agent.T
 	for _, name := range []string{"create_workflow", "get_workflow"} {
 		opts.ExtensionTools = append(opts.ExtensionTools, &workflowTool{app: a.app, name: name, parent: opts.SessionID})
 	}
+	opts.ExtensionTools = append(opts.ExtensionTools, &externalAgentTool{app: a.app, parent: opts.SessionID, workspace: opts.Workspace})
 	return a.Application.BuildTools(opts) // original allow/block filters apply to all three tools
 }
 
