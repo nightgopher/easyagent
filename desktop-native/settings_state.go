@@ -93,6 +93,7 @@ type localPreferences struct {
 	Language            string               `json:"language"`
 	Theme               string               `json:"theme"`
 	Accent              string               `json:"accent,omitempty"`
+	SidebarNavExpanded  bool                 `json:"sidebar_nav_expanded,omitempty"`
 	LarkWatchSeconds    string               `json:"lark_watch_seconds,omitempty"`
 	LarkWatchGroups     string               `json:"lark_watch_groups,omitempty"`
 	LarkWatch           bool                 `json:"lark_watch,omitempty"`

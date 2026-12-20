@@ -89,6 +89,7 @@ func TestConversationHubTabs(t *testing.T) {
 	a.Live.Client = nil
 	a.current().Draft = "保留输入"
 	tt := ui.NewTester(a.View, 1240, 820)
+	click(t, tt, "展开顶部导航")
 	click(t, tt, "专家 · 技能 · 连接器")
 	if a.Settings.Tab != "agents" {
 		t.Fatal(a.Settings.Tab)

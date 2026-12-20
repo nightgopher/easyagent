@@ -22,12 +22,23 @@ func TestLiveSidebarFooterNeverClippedWithManySessions(t *testing.T) {
 	}
 	a.Active = 1
 	tt := ui.NewTester(a.View, 1240, 820)
+	if tt.HasText("任务中心") {
+		t.Fatal("sidebar top nav should be collapsed by default")
+	}
 	r, ok := tt.Find("设置")
 	if !ok {
 		t.Fatal("sidebar settings footer button missing")
 	}
 	if r.Y+r.H > 820 || r.H < 20 {
 		t.Fatalf("sidebar settings footer clipped or squeezed: %+v", r)
+	}
+	click(t, tt, "展开顶部导航")
+	if !tt.HasText("任务中心") {
+		t.Fatal("sidebar top nav did not expand")
+	}
+	click(t, tt, "收起顶部导航")
+	if tt.HasText("任务中心") {
+		t.Fatal("sidebar top nav did not collapse")
 	}
 }
 

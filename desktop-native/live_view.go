@@ -151,19 +151,37 @@ func (a *preview) liveSidebar() {
 				withoutRing(iconButton("folder", "选择项目目录")).Ref(&l.FolderButton).Disabled(live(func() bool {
 					return !l.Connected || l.configBusy() || l.Loading["create-session"] || l.Loading["folder-picker"]
 				})).OnClick(tap(a.openWorkspacePicker))
-			})
-			ui.Column().Style(style.Gap(2)).Children(func() {
-				flatButton("user", "管家").Style(style.Justify(style.Start), style.Padding(5, 8)).Disabled(live(func() bool { return !l.Connected || l.Loading["steward"] || l.Loading["create-session"] })).Tooltip("唯一的常驻对话：统筹目标、创建任务会话、跟踪结果").OnClick(tap(a.openSteward))
-				flatButton("activity", "任务中心").Style(style.Justify(style.Start), style.Padding(5, 8)).OnClick(tap(func() {
-					a.openWork()
-					if phoneClient {
-						a.Sidebar = false
+				navLabel := live(func() string {
+					if a.Settings.Preferences.SidebarNavExpanded {
+						return a.tr("收起顶部导航")
 					}
-				}))
-				if !phoneClient {
-					flatButton("sparkle", "专家 · 技能 · 连接器").Style(style.Justify(style.Start), style.Padding(5, 8)).OnClick(tap(func() { a.openCapabilities("") }))
-					flatButton("book", "知识库").Style(style.Justify(style.Start), style.Padding(5, 8)).OnClick(tap(func() { a.openSettings("memory-knowledge") }))
-				}
+					return a.tr("展开顶部导航")
+				})
+				ui.ButtonBase().Key("sidebar-nav-toggle").Label(navLabel).Tooltip(navLabel).Style(style.Width(30), style.Height(34), style.Radius(6), style.Align(style.Center), style.Justify(style.Center), style.TextColor(style.Palette.TextMuted), style.Hover(style.Background(style.Palette.SurfaceHover), style.TextColor(style.Palette.Text))).OnClick(tap(func() {
+					a.Settings.Preferences.SidebarNavExpanded = !a.Settings.Preferences.SidebarNavExpanded
+					a.Settings.savePreferences()
+				})).Children(func() {
+					ui.Show(live(func() bool { return a.Settings.Preferences.SidebarNavExpanded }), func() {
+						icon("chevron-up")
+					}, func() {
+						icon("chevron-down")
+					})
+				})
+			})
+			ui.Show(live(func() bool { return a.Settings.Preferences.SidebarNavExpanded }), func() {
+				ui.Column().Style(style.Gap(2)).Children(func() {
+					flatButton("user", "管家").Style(style.Justify(style.Start), style.Padding(5, 8)).Disabled(live(func() bool { return !l.Connected || l.Loading["steward"] || l.Loading["create-session"] })).Tooltip("唯一的常驻对话：统筹目标、创建任务会话、跟踪结果").OnClick(tap(a.openSteward))
+					flatButton("activity", "任务中心").Style(style.Justify(style.Start), style.Padding(5, 8)).OnClick(tap(func() {
+						a.openWork()
+						if phoneClient {
+							a.Sidebar = false
+						}
+					}))
+					if !phoneClient {
+						flatButton("sparkle", "专家 · 技能 · 连接器").Style(style.Justify(style.Start), style.Padding(5, 8)).OnClick(tap(func() { a.openCapabilities("") }))
+						flatButton("book", "知识库").Style(style.Justify(style.Start), style.Padding(5, 8)).OnClick(tap(func() { a.openSettings("memory-knowledge") }))
+					}
+				})
 			})
 			ui.Row().Style(style.Gap(8)).Children(func() {
 				a.text("对话").Style(style.FontWeight(style.Bold))
