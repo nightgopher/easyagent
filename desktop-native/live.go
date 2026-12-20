@@ -248,6 +248,9 @@ func modelFormFromConfig(m modelConfig) modelForm {
 	if strings.TrimRight(m.BaseURL, "/") == SettingCopyVolcBaseURL {
 		f.Provider = SettingCopyVolcProvider
 	}
+	if m.Magpie && m.Provider == "openai" {
+		f.Provider = SettingCopyMagpieProvider
+	}
 	if f.ReasoningEffort == "" {
 		f.ReasoningEffort = "沿用模型默认"
 	}

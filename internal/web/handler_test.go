@@ -26,7 +26,11 @@ func TestWebUI_ServesConsolePages(t *testing.T) {
 	}
 
 	// 新增模块可访问
-	for _, path := range []string{"/js/api.js", "/js/sessions.js", "/js/app.js"} {
+	for _, path := range []string{
+		"/js/api.js", "/js/sessions.js", "/js/app.js",
+		"/js/settings-center.js", "/js/settings-elements.js",
+		"/js/settings-workspace.js", "/css/settings-center.css",
+	} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, req)

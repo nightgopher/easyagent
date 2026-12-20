@@ -185,7 +185,12 @@ func (a *preview) remoteProviderSettings() {
 		return
 	}
 	ui.Show(live(func() bool { return !(l.Data["provider-settings"] == nil) }), func() {
-		a.dropdown("提供方", &s.RemoteProvider, []string{"openai", "anthropic"})
+		a.dropdown("提供方", &s.RemoteProvider, []string{"magpie", "openai", "openai-responses", "anthropic"}).OnChange(tap(func() {
+			s.RemoteAPIKey = ""
+			if s.RemoteProvider == "magpie" && s.RemoteBaseURL == "" {
+				s.RemoteBaseURL = SettingCopyMagpieBaseURL
+			}
+		}))
 		a.input("接口地址", &s.RemoteBaseURL, "留空保持不变（可选）", false)
 		a.input("API 密钥", &s.RemoteAPIKey, "留空保持不变", true)
 		a.input("模型", &s.RemoteModel, "模型 ID", false)
@@ -534,14 +539,19 @@ func (a *preview) liveModelSettings() {
 								ui.Column().Key(index).Style(style.Basis(220), style.Grow(1), style.MinWidth(180)).Children(func() {
 									switch index {
 									case 0:
-										a.dropdown("模型服务", &s.Provider, []string{"OpenAI 兼容服务 / 网关", SettingCopyOpenAIResponsesProvider, "Anthropic", SettingCopyDeepSeekProvider, SettingCopyOpenAIProvider, SettingCopyZhipuProvider, SettingCopyVolcProvider}).OnChange(tap(func() {
+										a.dropdown("模型服务", &s.Provider, []string{SettingCopyMagpieProvider, "OpenAI 兼容服务 / 网关", SettingCopyOpenAIResponsesProvider, "Anthropic", SettingCopyDeepSeekProvider, SettingCopyOpenAIProvider, SettingCopyZhipuProvider, SettingCopyVolcProvider}).OnChange(tap(func() {
 
 											s.APIKey = ""
 											a.clearModelCheck()
+											if s.Provider == SettingCopyMagpieProvider {
+												s.BaseURL = SettingCopyMagpieBaseURL
+												s.Model = ""
+												return
+											}
 											// 切到预设服务时把仍是各家默认占位的地址替换为对应端点，已有自定义地址不动
 											if s.Provider == SettingCopyZhipuProvider || s.Provider == SettingCopyVolcProvider || s.Provider == SettingCopyOpenAIProvider || s.Provider == SettingCopyOpenAIResponsesProvider || s.Provider == SettingCopyDeepSeekProvider {
 												switch s.BaseURL {
-												case "", "http://localhost:4001", "https://api.anthropic.com", SettingCopyZhipuBaseURL, SettingCopyVolcBaseURL, SettingCopyOpenAIBaseURL, SettingCopyDeepSeekBaseURL:
+												case "", SettingCopyMagpieBaseURL, "http://localhost:4001", "https://api.anthropic.com", SettingCopyZhipuBaseURL, SettingCopyVolcBaseURL, SettingCopyOpenAIBaseURL, SettingCopyDeepSeekBaseURL:
 													switch s.Provider {
 													case SettingCopyZhipuProvider:
 														s.BaseURL = SettingCopyZhipuBaseURL
@@ -558,6 +568,8 @@ func (a *preview) liveModelSettings() {
 									case 1:
 										placeholder := live(func() string {
 											switch s.Provider {
+											case SettingCopyMagpieProvider:
+												return SettingCopyMagpieBaseURL
 											case "Anthropic":
 												return "https://api.anthropic.com"
 											case SettingCopyZhipuProvider:
@@ -708,6 +720,8 @@ func modelSource(form modelForm) string {
 		return "inherit"
 	}
 	switch form.Provider {
+	case SettingCopyMagpieProvider:
+		return "magpie"
 	case SettingCopyDeepSeekProvider:
 		return "deepseek"
 	case SettingCopyOpenAIProvider:
@@ -773,6 +787,8 @@ func (a *preview) selectModelSource(source string) {
 		default:
 			provider, base := "OpenAI 兼容服务 / 网关", ""
 			switch source {
+			case "magpie":
+				provider, base = SettingCopyMagpieProvider, SettingCopyMagpieBaseURL
 			case "deepseek":
 				provider, base = SettingCopyDeepSeekProvider, SettingCopyDeepSeekBaseURL
 			case "openai":
@@ -785,6 +801,9 @@ func (a *preview) selectModelSource(source string) {
 			candidate := modelConfig{Mode: "override", Provider: "openai", BaseURL: base}
 			if p, ok := availableModelProfiles(l.Config)[modelProfileID(candidate)]; base != "" && ok && sameModelCredentialTarget(p, candidate) {
 				s.modelForm = modelFormFromConfig(p)
+				if source == "magpie" {
+					s.Provider = SettingCopyMagpieProvider
+				}
 			} else if modelSource(l.SavedModelForm) == source {
 				s.modelForm = l.SavedModelForm
 			} else {
@@ -819,7 +838,7 @@ func (a *preview) modelSourceSelector(busy func() bool) {
 			entries [][2]string
 		}{
 			{"账号登录", [][2]string{{"chatgpt", "ChatGPT 订阅登录"}, {"easycode", "EasyCode 飞书登录"}}},
-			{"API 与 Coding Plan", [][2]string{{"deepseek", SettingCopyDeepSeekProvider}, {"openai", SettingCopyOpenAIProvider}, {"zhipu", SettingCopyZhipuProvider}, {"volc", SettingCopyVolcProvider}, {"custom", "其他服务"}, {"inherit", "沿用命令行配置"}}},
+			{"API 与 Coding Plan", [][2]string{{"magpie", SettingCopyMagpieProvider}, {"deepseek", SettingCopyDeepSeekProvider}, {"openai", SettingCopyOpenAIProvider}, {"zhipu", SettingCopyZhipuProvider}, {"volc", SettingCopyVolcProvider}, {"custom", "其他服务"}, {"inherit", "沿用命令行配置"}}},
 		}
 	}), func(slot indexed[struct {
 		title   string
@@ -919,7 +938,7 @@ func (a *preview) modelCandidateWithModel(model string) (modelConfig, string, er
 	cfg := modelConfig{Mode: "inherit"}
 	if s.Mode == "在桌面客户端配置" {
 		provider := desktopModelProviderID(s.Provider)
-		cfg = modelConfig{Thinking: thinkingMode(s.Thinking), ReasoningEffort: reasoningEffort(s.ReasoningEffort), ThinkingBudget: s.ThinkingBudget, StreamIdleTimeout: s.StreamIdleTimeout, Mode: "override", Provider: provider, BaseURL: s.BaseURL, Model: model, HasKey: true}
+		cfg = modelConfig{Magpie: s.Provider == SettingCopyMagpieProvider, Thinking: thinkingMode(s.Thinking), ReasoningEffort: reasoningEffort(s.ReasoningEffort), ThinkingBudget: s.ThinkingBudget, StreamIdleTimeout: s.StreamIdleTimeout, Mode: "override", Provider: provider, BaseURL: s.BaseURL, Model: model, HasKey: true}
 	}
 	cfg, err := validatedModel(cfg)
 	key := strings.TrimSpace(s.APIKey)
