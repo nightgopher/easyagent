@@ -192,7 +192,7 @@ func TestWallpaperControlsRenderingAndPersistence(t *testing.T) {
 				a.Settings.Preferences.Language = language
 				a.openSettings("appearance")
 				tt := ui.NewTester(a.View, float32(width), 1000)
-				for _, label := range []string{"纯色", "山间薄雾", "暮色海面", "本地图片", "选择图片"} {
+				for _, label := range []string{"纯色", "山间薄雾", "暮色海面", "大肥鱼", "小肥鱼", "本地图片", "选择图片"} {
 					r, ok := tt.Find(a.tr(label))
 					if !ok || r.W < 60 || r.X < 240 || r.X+r.W > float32(width) {
 						t.Fatalf("wallpaper control overflows: %s %+v", label, r)
@@ -347,17 +347,19 @@ func TestWallpaperTextContrastAtMaximumStrength(t *testing.T) {
 		return l
 	}
 	for _, mode := range []string{"dark", "light"} {
-		prefs := localPreferences{Theme: mode, Background: wallpaperPreferences{Source: "mist", Strength: 100}}
-		theme := previewTheme(&ui.Theme{}, prefs)
-		worst := style.Hex("#000000")
-		if theme.Dark {
-			worst = style.Hex("#ffffff")
-		}
-		background := theme.Background.Mix(worst, wallpaperOpacity(prefs.Background))
-		for _, text := range []style.Color{theme.Text, theme.TextMuted} {
-			a, b := luminance(background), luminance(text)
-			if contrast := (max(a, b) + .05) / (min(a, b) + .05); contrast < 4.5 {
-				t.Errorf("%s contrast %.2f falls below 4.5:1", mode, contrast)
+		for _, accentChoice := range []string{"", "mono"} {
+			prefs := localPreferences{Theme: mode, Accent: accentChoice, Background: wallpaperPreferences{Source: "mist", Strength: 100}}
+			theme := previewTheme(&ui.Theme{}, prefs)
+			worst := style.Hex("#000000")
+			if theme.Dark {
+				worst = style.Hex("#ffffff")
+			}
+			background := theme.Background.Mix(worst, wallpaperOpacity(prefs.Background))
+			for _, text := range []style.Color{theme.Text, theme.TextMuted} {
+				a, b := luminance(background), luminance(text)
+				if contrast := (max(a, b) + .05) / (min(a, b) + .05); contrast < 4.5 {
+					t.Errorf("%s/%s contrast %.2f falls below 4.5:1", mode, accentChoice, contrast)
+				}
 			}
 		}
 	}

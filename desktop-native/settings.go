@@ -677,18 +677,59 @@ func (a *preview) appearanceSettings() {
 					}
 				})).Children(func() {
 					dark := option.id != "light"
-					background, side, color := style.Hex("#f8fbfa"), style.Hex("#eef5f2"), style.Hex("#087f78")
-					if dark {
-						background, side, color = bg, elevated, accent
-					}
-					ui.Row().Style(style.Width(style.Fill), style.Height(64), style.Radius(6), style.Overflow(style.Clip), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Background(background), style.Align(style.Stretch)).Children(func() {
-						if option.id == "system" {
-							ui.Box().Style(style.Position(style.Absolute), style.ZIndex(1), style.Right(0), style.Top(0), style.Bottom(0), style.Width(style.Percent(50)), style.Background(style.Hex("#f8fbfa")))
+					previewBg := live(func() style.Color {
+						mono := normalizeAccent(s.Preferences.Accent) == "mono"
+						if dark {
+							if mono {
+								return style.Hex("#0e1014")
+							}
+							return bg
 						}
-						ui.Box().Style(style.Width(style.Percent(28)), style.Background(side))
+						if mono {
+							return style.Hex("#fafafa")
+						}
+						return style.Hex("#f8fbfa")
+					})
+					previewSide := live(func() style.Color {
+						mono := normalizeAccent(s.Preferences.Accent) == "mono"
+						if dark {
+							if mono {
+								return style.Hex("#14171c")
+							}
+							return elevated
+						}
+						if mono {
+							return style.Hex("#f2f3f5")
+						}
+						return style.Hex("#eef5f2")
+					})
+					previewAccent := live(func() style.Color {
+						mono := normalizeAccent(s.Preferences.Accent) == "mono"
+						if dark {
+							if mono {
+								return style.Hex("#e4eaf2")
+							}
+							return accent
+						}
+						if mono {
+							return style.Hex("#1f242d")
+						}
+						return style.Hex("#087f78")
+					})
+					previewLightHalf := live(func() style.Color {
+						if normalizeAccent(s.Preferences.Accent) == "mono" {
+							return style.Hex("#fafafa")
+						}
+						return style.Hex("#f8fbfa")
+					})
+					ui.Row().Style(style.Width(style.Fill), style.Height(64), style.Radius(6), style.Overflow(style.Clip), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Background(previewBg), style.Align(style.Stretch)).Children(func() {
+						if option.id == "system" {
+							ui.Box().Style(style.Position(style.Absolute), style.ZIndex(1), style.Right(0), style.Top(0), style.Bottom(0), style.Width(style.Percent(50)), style.Background(previewLightHalf))
+						}
+						ui.Box().Style(style.Width(style.Percent(28)), style.Background(previewSide))
 						ui.Column().Style(style.Grow(1), style.Padding(12, 10), style.Gap(8)).Children(func() {
 							ui.Box().Style(style.Height(4), style.Width(style.Percent(78)), style.Radius(2), style.Background(muted))
-							ui.Box().Style(style.Height(4), style.Width(style.Percent(50)), style.Radius(2), style.Background(color))
+							ui.Box().Style(style.Height(4), style.Width(style.Percent(50)), style.Radius(2), style.Background(previewAccent))
 						})
 					})
 					ui.Row().Children(func() {
@@ -702,12 +743,36 @@ func (a *preview) appearanceSettings() {
 				})
 			}
 		})
-		a.action("恢复默认主题").Style(style.AlignSelf(style.Start)).Disabled(live(func() bool { return s.Preferences.Theme == "dark" })).OnClick(tap(func() {
-			s.Preferences.Theme = "dark"
-			if s.savePreferences() {
-				c.Toast(a.tr("已保存"))
+		ui.Row().Style(style.Gap(10), style.Align(style.Center), style.Wrap(true)).Children(func() {
+			a.text("主题色系").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+			for _, option := range []struct {
+				id, label string
+				swatch    style.Color
+			}{
+				{"", "青绿", accent},
+				{"mono", "月白", style.Hex("#e4eaf2")},
+			} {
+				opt := option
+				selected := derived(func() bool { return normalizeAccent(s.Preferences.Accent) == opt.id })
+				ui.ButtonBase().Key("accent/" + opt.id).Label(live(func() string { return a.tr(opt.label) })).Style(style.Gap(7), style.Padding(5, 10), style.Radius(6), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.When(selected, style.BorderColor(style.Palette.Accent), style.Background(style.Palette.Accent.Alpha(.12)))).Checked(selected).OnClick(tap(func() {
+					s.Preferences.Accent = opt.id
+					if s.savePreferences() {
+						c.Toast(a.tr("已保存"))
+					}
+				})).Children(func() {
+					ui.Box().Style(style.Width(10), style.Height(10), style.Radius(5), style.Background(opt.swatch))
+					a.text(opt.label).Style(style.FontSize(12), style.TextColor(style.Palette.Text))
+				})
 			}
-		}))
+			ui.Spacer()
+			a.action("恢复默认主题").Disabled(live(func() bool { return s.Preferences.Theme == "dark" && normalizeAccent(s.Preferences.Accent) == "" })).OnClick(tap(func() {
+				s.Preferences.Theme = "dark"
+				s.Preferences.Accent = ""
+				if s.savePreferences() {
+					c.Toast(a.tr("已保存"))
+				}
+			}))
+		})
 	})
 	a.wallpaperSettings()
 }
