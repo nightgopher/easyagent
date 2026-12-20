@@ -382,72 +382,60 @@ func (a *App) SetProviderConnection(provider, baseURL, apiKey, model string) (co
 	if provider == "" {
 		provider = a.cfg.Provider
 	}
+	magpie := provider == "magpie"
+	if magpie {
+		if apiKey == "" && a.cfg.Provider != "openai" {
+			return config.Config{}, fmt.Errorf("请填写网关密钥")
+		}
+		provider = "openai"
+	}
+	next := a.cfg
+	next.Provider = provider
+	urlPtr, keyPtr, modelPtr := &next.OpenAIBaseURL, &next.OpenAIAPIKey, &next.OpenAIModel
 	switch provider {
-	case "openai", "openai-responses", "anthropic":
+	case "openai", "openai-responses":
+		next.Magpie = magpie
+	case "anthropic":
+		urlPtr, keyPtr, modelPtr = &next.AnthropicBaseURL, &next.AnthropicAPIKey, &next.AnthropicModel
 	case "deepv", "codex":
 		return config.Config{}, fmt.Errorf("provider %q 的连接由登录账号管理，请使用对应的登录入口", provider)
 	default:
-		return config.Config{}, fmt.Errorf("unknown provider %q (supported: openai, openai-responses, anthropic)", provider)
+		return config.Config{}, fmt.Errorf("unknown provider %q", provider)
 	}
-	currentURL := a.cfg.OpenAIBaseURL
-	if provider == "anthropic" {
-		currentURL = a.cfg.AnthropicBaseURL
+	if baseURL != "" {
+		if strings.TrimSuffix(baseURL, "/") != strings.TrimSuffix(*urlPtr, "/") && apiKey == "" {
+			return config.Config{}, fmt.Errorf("changing the provider endpoint requires its API key")
+		}
+		*urlPtr = strings.TrimSuffix(baseURL, "/")
 	}
-	if baseURL != "" && strings.TrimSuffix(baseURL, "/") != strings.TrimSuffix(currentURL, "/") && apiKey == "" {
-		return config.Config{}, fmt.Errorf("changing the provider endpoint requires its API key")
+	if apiKey != "" {
+		*keyPtr = apiKey
 	}
-	thinking := providers.ThinkingOptions{Mode: a.cfg.ThinkingMode, BudgetTokens: a.cfg.ThinkingBudget, Effort: a.cfg.ReasoningEffort}
+	if model != "" {
+		*modelPtr = model
+	}
+	if *keyPtr == "" {
+		return config.Config{}, fmt.Errorf("API key 不能为空")
+	}
+	if magpie && (model == "" || *urlPtr == "") {
+		return config.Config{}, fmt.Errorf("请填写 Magpie 地址和模型 ID")
+	}
+	thinking := providers.ThinkingOptions{Mode: next.ThinkingMode, BudgetTokens: next.ThinkingBudget, Effort: next.ReasoningEffort}
 	if err := thinking.Validate(provider); err != nil {
 		return config.Config{}, err
 	}
+	if err := config.SaveModelConnection(next.DataDir, provider, *urlPtr, apiKey, *modelPtr, magpie); err != nil {
+		return config.Config{}, err
+	}
 	switch provider {
-	case "openai", "openai-responses":
-		if baseURL != "" {
-			a.cfg.OpenAIBaseURL = strings.TrimSuffix(baseURL, "/")
-		}
-		if apiKey != "" {
-			a.cfg.OpenAIAPIKey = apiKey
-		}
-		if model != "" {
-			a.cfg.OpenAIModel = model
-		}
-		if a.cfg.OpenAIAPIKey == "" {
-			return config.Config{}, fmt.Errorf("API key 不能为空")
-		}
-		if provider == "openai-responses" {
-			a.registry.Register(providers.NewOpenAIResponsesProvider(a.cfg.OpenAIAPIKey, a.cfg.OpenAIBaseURL, thinking))
-		} else {
-			a.registry.Register(providers.NewOpenAIProvider(a.cfg.OpenAIAPIKey, a.cfg.OpenAIBaseURL, thinking))
-		}
 	case "anthropic":
-		if baseURL != "" {
-			a.cfg.AnthropicBaseURL = strings.TrimSuffix(baseURL, "/")
-		}
-		if apiKey != "" {
-			a.cfg.AnthropicAPIKey = apiKey
-		}
-		if model != "" {
-			a.cfg.AnthropicModel = model
-		}
-		if a.cfg.AnthropicAPIKey == "" {
-			return config.Config{}, fmt.Errorf("API key 不能为空")
-		}
-		a.registry.Register(providers.NewAnthropicProvider(a.cfg.AnthropicAPIKey, a.cfg.AnthropicBaseURL, thinking))
+		a.registry.Register(providers.NewAnthropicProvider(*keyPtr, *urlPtr, thinking))
+	case "openai-responses":
+		a.registry.Register(providers.NewOpenAIResponsesProvider(*keyPtr, *urlPtr, thinking))
+	default:
+		a.registry.Register(providers.NewOpenAIProvider(*keyPtr, *urlPtr, thinking))
 	}
-	if apiKey != "" {
-		savedURL := a.cfg.OpenAIBaseURL
-		if provider == "anthropic" {
-			savedURL = a.cfg.AnthropicBaseURL
-		}
-		if err := config.SaveRuntimeOverrideProviderConnection(a.cfg.DataDir, provider, savedURL, apiKey); err != nil {
-			return config.Config{}, err
-		}
-	}
-	if model != "" {
-		if err := config.SaveRuntimeOverrideDefaultModel(a.cfg.DataDir, provider, model); err != nil {
-			return config.Config{}, err
-		}
-	}
+	a.cfg = next
 	return a.cfg, nil
 }
 
@@ -735,6 +723,9 @@ func registerProviders(registry *providers.Registry, cfg config.Config) error {
 		}
 		return fmt.Errorf("EA_PROVIDER=anthropic but ANTHROPIC_API_KEY is empty")
 	case "openai":
+		if cfg.Magpie && (cfg.OpenAIAPIKey == "" || cfg.OpenAIModel == "") {
+			return fmt.Errorf("missing Magpie gateway key or model ID")
+		}
 		if cfg.OpenAIAPIKey != "" {
 			registry.Register(providers.NewOpenAIProvider(cfg.OpenAIAPIKey, cfg.OpenAIBaseURL, thinking))
 			slog.Info("registered openai provider", "model", cfg.OpenAIModel, "base_url", cfg.OpenAIBaseURL)

@@ -78,12 +78,8 @@ func (a *preview) selectOnboardingPath(path string) {
 		}
 	case "api-key":
 		s.Mode = SettingCopyDesktopMode
-		if strings.TrimSpace(s.BaseURL) == "" || (s.Provider != SettingCopyDeepSeekProvider && s.Provider != SettingCopyOpenAIProvider && s.Provider != SettingCopyOpenAIResponsesProvider && s.Provider != "Anthropic" && s.Provider != "OpenAI 兼容服务 / 网关") {
-			s.Provider = SettingCopyDeepSeekProvider
-			s.BaseURL = SettingCopyDeepSeekBaseURL
-			if strings.TrimSpace(s.Model) == "" {
-				s.Model = "deepseek-chat"
-			}
+		if s.Provider != SettingCopyMagpieProvider && (strings.TrimSpace(s.BaseURL) == "" || s.Provider == SettingCopyZhipuProvider || s.Provider == SettingCopyVolcProvider || s.BaseURL == "http://localhost:4001") {
+			s.Provider, s.BaseURL, s.APIKey, s.Model = SettingCopyMagpieProvider, SettingCopyMagpieBaseURL, "", ""
 		}
 	}
 }
@@ -192,11 +188,14 @@ func (a *preview) modelOnboardingWizard() {
 					})
 
 				case "api-key":
-					a.dropdown("模型服务", &s.Provider, []string{SettingCopyDeepSeekProvider, SettingCopyOpenAIProvider, SettingCopyOpenAIResponsesProvider, "Anthropic", "OpenAI 兼容服务 / 网关"}).OnChange(tap(func() {
+					a.dropdown("模型服务", &s.Provider, []string{SettingCopyMagpieProvider, SettingCopyDeepSeekProvider, SettingCopyOpenAIProvider, SettingCopyOpenAIResponsesProvider, "Anthropic", "OpenAI 兼容服务 / 网关"}).OnChange(tap(func() {
 
 						s.APIKey = ""
 						a.clearModelCheck()
 						switch s.Provider {
+						case SettingCopyMagpieProvider:
+							s.BaseURL = SettingCopyMagpieBaseURL
+							s.Model = ""
 						case SettingCopyDeepSeekProvider:
 							s.BaseURL = SettingCopyDeepSeekBaseURL
 							if strings.TrimSpace(s.Model) == "" {

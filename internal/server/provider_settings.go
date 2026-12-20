@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/nightgopher/easyagent/sdk/config"
 )
@@ -11,15 +12,21 @@ import (
 // API 密钥与默认模型。密钥不完整回显，仅返回脱敏提示。
 
 type providerSettingsResponse struct {
-	Provider     string `json:"provider"`
-	Model        string `json:"model"`
-	BaseURL      string `json:"base_url"`
-	APIKeySet    bool   `json:"api_key_set"`
-	APIKeyHint   string `json:"api_key_hint,omitempty"`
+	Provider   string `json:"provider"`
+	Model      string `json:"model"`
+	BaseURL    string `json:"base_url"`
+	APIKeySet  bool   `json:"api_key_set"`
+	APIKeyHint string `json:"api_key_hint,omitempty"`
 }
 
 func providerSettingsFromConfig(cfg config.Config) providerSettingsResponse {
 	resp := providerSettingsResponse{Provider: cfg.Provider}
+	if cfg.Provider == "" {
+		return resp
+	}
+	if cfg.Provider == "openai" && cfg.Magpie {
+		resp.Provider = "magpie"
+	}
 	switch cfg.Provider {
 	case "anthropic":
 		resp.Model = cfg.AnthropicModel
@@ -54,6 +61,10 @@ func (s *Server) updateProviderSettings(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	if req.Provider == "magpie" && !allowedGatewayURL(req.BaseURL, s.app.Config()) {
+		writeError(w, 400, "请使用 HTTPS 或本机回环地址")
+		return
+	}
 	cfg, err := s.app.SetProviderConnection(req.Provider, req.BaseURL, req.APIKey, req.Model)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -81,4 +92,35 @@ func maskSecret(key string) string {
 		return "…"
 	}
 	return key[:4] + "…" + key[len(key)-4:]
+}
+
+// Existing private gateways may already use HTTP on a trusted network.
+func allowedGatewayURL(base string, cfg config.Config) bool {
+	return base != "" && (validModelServiceURL(base) || (cfg.Provider == "openai" && base == cfg.OpenAIBaseURL))
+}
+
+// Check the catalog only. Do not save a draft or send a prompt.
+func (s *Server) previewGatewayModels(w http.ResponseWriter, r *http.Request) {
+	var req updateProviderSettingsRequest
+	if !decodeAgentJSON(w, r, &req) {
+		return
+	}
+	cfg := s.app.Config()
+	if !allowedGatewayURL(req.BaseURL, cfg) {
+		writeError(w, 400, "请使用 HTTPS 或本机回环地址")
+		return
+	}
+	if req.APIKey == "" && cfg.Provider == "openai" && strings.TrimSuffix(req.BaseURL, "/") == strings.TrimSuffix(cfg.OpenAIBaseURL, "/") {
+		req.APIKey = cfg.OpenAIAPIKey
+	}
+	if req.APIKey == "" {
+		writeError(w, 400, "请填写此网关的密钥")
+		return
+	}
+	models, err := s.fetchGatewayModels(r.Context(), req.BaseURL, req.APIKey)
+	if err != nil {
+		writeError(w, 502, err.Error())
+		return
+	}
+	writeJSON(w, ModelsResponse{Models: models, Source: "gateway"})
 }
