@@ -169,17 +169,17 @@ func (a *preview) liveSidebar() {
 				})
 			})
 			ui.Show(live(func() bool { return a.Settings.Preferences.SidebarNavExpanded }), func() {
-				ui.Column().Style(style.Gap(2)).Children(func() {
-					flatButton("user", "管家").Style(style.Justify(style.Start), style.Padding(5, 8)).Disabled(live(func() bool { return !l.Connected || l.Loading["steward"] || l.Loading["create-session"] })).Tooltip("唯一的常驻对话：统筹目标、创建任务会话、跟踪结果").OnClick(tap(a.openSteward))
-					flatButton("activity", "任务中心").Style(style.Justify(style.Start), style.Padding(5, 8)).OnClick(tap(func() {
+				ui.Column().Style(style.Gap(6)).Children(func() {
+					flatButton("user", "管家").Style(style.Justify(style.Start), style.Padding(7, 8)).Disabled(live(func() bool { return !l.Connected || l.Loading["steward"] || l.Loading["create-session"] })).Tooltip("唯一的常驻对话：统筹目标、创建任务会话、跟踪结果").OnClick(tap(a.openSteward))
+					flatButton("activity", "任务中心").Style(style.Justify(style.Start), style.Padding(7, 8)).OnClick(tap(func() {
 						a.openWork()
 						if phoneClient {
 							a.Sidebar = false
 						}
 					}))
 					if !phoneClient {
-						flatButton("sparkle", "专家 · 技能 · 连接器").Style(style.Justify(style.Start), style.Padding(5, 8)).OnClick(tap(func() { a.openCapabilities("") }))
-						flatButton("book", "知识库").Style(style.Justify(style.Start), style.Padding(5, 8)).OnClick(tap(func() { a.openSettings("memory-knowledge") }))
+						flatButton("sparkle", "专家 · 技能 · 连接器").Style(style.Justify(style.Start), style.Padding(7, 8)).OnClick(tap(func() { a.openCapabilities("") }))
+						flatButton("book", "知识库").Style(style.Justify(style.Start), style.Padding(7, 8)).OnClick(tap(func() { a.openSettings("memory-knowledge") }))
 					}
 				})
 			})
