@@ -302,7 +302,7 @@ func (m *Manager) loadConfig() {
 	if path == "" {
 		return
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- app-owned config path under dataDir
 	if err != nil {
 		return
 	}
@@ -325,7 +325,7 @@ func (m *Manager) loadSessions() {
 	if path == "" {
 		return
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- app-owned config path under dataDir
 	if err != nil {
 		return
 	}
@@ -378,7 +378,7 @@ func defaultLookPath(binary string) (string, error) {
 }
 
 func defaultExecCmd(ctx context.Context, binary string, args []string, dir string) ([]byte, []byte, error) {
-	cmd := exec.CommandContext(ctx, binary, args...)
+	cmd := exec.CommandContext(ctx, binary, args...) // #nosec G204 -- binary is resolved from the fixed external-agent catalog
 	if dir != "" {
 		cmd.Dir = dir
 	}
