@@ -176,6 +176,21 @@ func (a *preview) View() {
 				return mygostyle.Attr{}
 			}))
 			chrome.Children(func() { a.chrome() })
+			if !phoneClient {
+				setZoom := func(next float64) {
+					z := normalizeZoom(next)
+					a.Settings.Preferences.Zoom = z
+					c.SetZoom(float32(z))
+					a.Settings.savePreferences()
+					c.Toast(fmt.Sprintf("%s %.0f%%", a.tr("界面缩放"), z*100))
+				}
+				if z := normalizeZoom(a.Settings.Preferences.Zoom); z != 1 {
+					c.SetZoom(float32(z))
+				}
+				ui.Shortcut(ui.Cmd, ui.KeyEqual, tap(func() { setZoom(normalizeZoom(a.Settings.Preferences.Zoom) + 0.1) }))
+				ui.Shortcut(ui.Cmd, ui.KeyMinus, tap(func() { setZoom(normalizeZoom(a.Settings.Preferences.Zoom) - 0.1) }))
+				ui.Shortcut(ui.Cmd, ui.Key0, tap(func() { setZoom(1) }))
+			}
 			ui.Show(live(func() bool { return a.Live != nil }), func() { a.liveNotices() })
 			ui.Show(live(func() bool { return a.Settings.Open }), func() {
 				a.settingsView()

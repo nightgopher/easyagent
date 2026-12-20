@@ -113,3 +113,22 @@ func TestDirectExternalAgentSelectionAndComposerBadge(t *testing.T) {
 		t.Fatalf("expected ExternalAgent cleared, got %q", cur.ExternalAgent)
 	}
 }
+
+func TestWindowZoomShortcutsAndPersistence(t *testing.T) {
+	a := newPreview()
+	a.Settings.Path = t.TempDir() + "/preferences.json"
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Key(ui.Cmd, ui.KeyEqual)
+	if got := normalizeZoom(a.Settings.Preferences.Zoom); got != 1.1 {
+		t.Fatalf("expected zoom 1.1 after Cmd+=, got %v", got)
+	}
+	reloaded := newSettings()
+	reloaded.loadPreferences(a.Settings.Path)
+	if reloaded.Preferences.Zoom != 1.1 {
+		t.Fatalf("expected persisted zoom 1.1, got %v", reloaded.Preferences.Zoom)
+	}
+	tt.Key(ui.Cmd, ui.Key0)
+	if got := normalizeZoom(a.Settings.Preferences.Zoom); got != 1.0 {
+		t.Fatalf("expected zoom 1.0 after Cmd+0, got %v", got)
+	}
+}

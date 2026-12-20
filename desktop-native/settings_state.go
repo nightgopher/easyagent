@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -93,6 +94,7 @@ type localPreferences struct {
 	Language            string               `json:"language"`
 	Theme               string               `json:"theme"`
 	Accent              string               `json:"accent,omitempty"`
+	Zoom                float64              `json:"zoom,omitempty"`
 	SidebarNavExpanded  bool                 `json:"sidebar_nav_expanded,omitempty"`
 	LarkWatchSeconds    string               `json:"lark_watch_seconds,omitempty"`
 	LarkWatchGroups     string               `json:"lark_watch_groups,omitempty"`
@@ -637,6 +639,7 @@ func (s *settingsState) loadPreferences(path string) {
 	prefs := localPreferences{Background: defaultWallpaperPreferences()}
 	if json.Unmarshal(b, &prefs) == nil && (prefs.Theme == "dark" || prefs.Theme == "light" || prefs.Theme == "system") && (prefs.Language == "中文" || prefs.Language == "English") {
 		prefs.Accent = normalizeAccent(prefs.Accent)
+		prefs.Zoom = normalizeZoom(prefs.Zoom)
 		prefs.Background = normalizeWallpaper(prefs.Background)
 		s.Preferences = prefs
 		for id, keys := range prefs.Shortcuts {
@@ -669,6 +672,20 @@ func (s *settingsState) savePreferences() bool {
 	s.Error = ""
 	return true
 }
+func normalizeZoom(z float64) float64 {
+	if z <= 0 || math.IsNaN(z) || math.IsInf(z, 0) {
+		return 1
+	}
+	z = math.Round(z*20) / 20
+	if z < 0.8 {
+		return 0.8
+	}
+	if z > 1.5 {
+		return 1.5
+	}
+	return z
+}
+
 func normalizeAccent(accent string) string {
 	if accent == "mono" {
 		return "mono"
