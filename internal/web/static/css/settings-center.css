@@ -1,0 +1,76 @@
+:root[data-theme=light] {
+  color-scheme:light;
+  --bg-base:#fafcfb;--bg-primary:#fff;--bg-secondary:#f1f6f5;--bg-tertiary:#e7efed;
+  --bg-hover:#dfece9;--text-primary:#18312f;--text-secondary:#445e5b;--text-tertiary:#556e6a;
+  --accent:#096d63;--accent-strong:#075f57;--accent-hover:#07574f;--accent-dim:#d9efeb;
+  --text-inverse:#fff;--border:#c8d9d5;--border-subtle:#dce7e4;--border-strong:#739993;
+  --green:#137261;--yellow:#86550d;--red:#ae3434;--primary:var(--accent);
+}
+[data-theme=light] :is(.topnav,.sidebar,.tool-group,.input-container){background:var(--bg-secondary)}
+[data-theme=light] :is(.user-bubble,.new-session-btn:hover){background:var(--accent-dim)}
+#page-settings{display:grid;grid-template-columns:var(--sidebar-width) minmax(0,1fr);overflow:hidden;min-height:0;grid-template-rows:minmax(0,1fr)}
+.pref-rail,.pref-scroll{overflow:auto;scrollbar-width:thin;scrollbar-color:var(--border) transparent}
+.pref-rail{padding:6px 16px 32px;background:var(--bg-secondary);border-right:1px solid var(--border-subtle)}
+.pref-rail h3{font-size:12px;font-weight:500;color:var(--text-tertiary);margin:22px 14px 7px}
+.pref-rail button{display:flex;align-items:center;gap:12px;width:100%;padding:9px 14px;border:none;border-radius:9px;color:var(--text-secondary);background:none;text-align:left}
+.pref-rail button:hover{background:var(--bg-hover)}
+.pref-rail button[aria-current=page]{color:var(--accent);background:var(--accent-dim);font-weight:600}
+.pref-rail svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
+.pref-rail .pref-mobile{display:none}
+.pref-heading,.pref-row{display:flex;align-items:center;gap:16px}
+.pref-heading{margin-bottom:24px;border-bottom:1px solid var(--border);padding-bottom:18px;justify-content:space-between}
+.pref-heading h1{font-size:25px;letter-spacing:-.03em;font-weight:600}
+.pref-tag,.pref-row button[aria-checked=true]{font-size:12px;padding:5px 10px;border-radius:7px;color:var(--accent);background:var(--accent-dim);border:0;white-space:nowrap}
+.pref-row{padding:17px 0;border-bottom:1px solid var(--border-subtle);justify-content:space-between}
+.pref-row>div{min-width:0;overflow-wrap:anywhere}
+.pref-row strong{font-size:15px;font-weight:550}
+.pref-row p{font-size:13px;color:var(--text-secondary);margin-top:4px;white-space:pre-wrap}
+.pref-row .btn,.pref-row select{width:auto;flex:none}
+.pref-row progress{accent-color:var(--accent);width:24%;flex:none;height:9px}
+.pref-scroll .settings-layout{max-width:884px;padding:40px clamp(24px,5vw,64px) 72px;overflow-wrap:anywhere}
+.pref-scroll .settings-section{padding:0 0 20px;margin-bottom:22px}
+.pref-scroll :is(#provider-title,#model-services-title,#settings-feishu>.settings-heading h2,#settings-mcp>.settings-heading h2){display:none}
+.pref-scroll .settings-heading p{margin:0;line-height:1.8;font-size:13px}
+.pref-scroll .settings-heading button{flex:none}
+.pref-scroll .settings-input{min-width:0;background:var(--bg-secondary);padding:10px 12px}
+.pref-scroll .settings-input:focus{outline:2px solid var(--accent);outline-offset:1px}
+#provider-form .mcp-editor-options,#model-services-fields .mcp-editor-options{display:grid;grid-template-columns:132px minmax(0,1fr);gap:20px 14px;align-items:center;margin:28px 0 20px}
+#provider-form .settings-input{width:100%!important}
+#provider-form label,#model-services-fields label{margin:0}
+.pref-actions{grid-column:2;display:flex;gap:10px;margin-top:8px}
+#provider-save,#model-services-save{background:var(--accent);color:var(--text-inverse);font-weight:600;padding:9px 20px}
+#model-services-fields{border:none;min-width:0}
+#model-services-fields h3,.pref-scroll h3{font-size:15px;margin:22px 0 12px}
+#model-services-fields .mcp-editor-options label:not([for]){grid-column:2}
+.pref-scroll label:has(>.settings-input){display:block;font-size:13px;margin:18px 0 8px;color:var(--text-secondary)}
+.pref-scroll label>.settings-input{margin-top:7px;color:var(--text-primary)}
+.pref-editor textarea{min-height:140px;resize:vertical}
+.pref-check{display:flex;align-items:center;gap:8px;margin:14px 0}
+.pref-scroll input[type=checkbox]{accent-color:var(--accent);width:16px;height:16px}
+.usage-grid,.theme-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:22px 0}
+.usage-grid>div,.theme-choices button{background:var(--bg-secondary);border:1px solid var(--border-subtle);padding:17px;border-radius:12px;min-width:0}
+.usage-grid span{font-size:12px;color:var(--text-secondary)}
+.usage-grid strong{display:block;margin-top:6px;font-size:clamp(16px,1.8vw,23px);font-variant-numeric:tabular-nums}
+.theme-choices button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+.theme-choices button:before{content:"";display:block;aspect-ratio:1.8;border-radius:7px;background:linear-gradient(90deg,#233c3b 27%,#101b1c 27%);margin-bottom:14px;border:1px solid var(--border)}
+.theme-choices .theme-light:before{background:linear-gradient(90deg,#e0eae8 27%,white 27%)}
+.theme-choices .theme-system:before{background:linear-gradient(115deg,#203c39 50%,#f1f6f5 50%)}
+@media(max-width:760px){
+  #page-settings{grid-template-columns:100%;grid-template-rows:auto minmax(0,1fr)}
+  .pref-rail{padding:10px 16px;border-right:0;border-bottom:1px solid var(--border)}
+  .pref-rail :is(button,h3){display:none}
+  .pref-rail .pref-mobile{display:block;font-size:16px;padding:8px 12px}
+  .pref-scroll .settings-layout{padding:20px 18px 50px}
+  .pref-heading{margin-bottom:16px;padding-bottom:12px}
+  .pref-heading h1{font-size:21px}
+  #provider-form .mcp-editor-options,#model-services-fields .mcp-editor-options{display:flex;flex-direction:column;align-items:stretch;gap:8px;margin-top:12px}
+  #provider-form label,#model-services-fields label{margin-top:8px}
+  #provider-refresh{margin:0;align-self:stretch}
+  .usage-grid{grid-template-columns:1fr;gap:6px}
+  .usage-grid>div{display:flex;align-items:center;justify-content:space-between;padding:10px 14px}
+  .usage-grid strong{margin:0}
+  .theme-choices{gap:6px}
+  .theme-choices button{padding:8px;font-size:13px}
+  .pref-scroll .settings-heading{flex-wrap:wrap;gap:8px}
+}
+.pref-scroll .mcp-editor-options input.settings-input{width:100%;height:auto;min-height:44px;margin:0}
