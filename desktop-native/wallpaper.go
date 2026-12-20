@@ -27,6 +27,12 @@ var mistWallpaper []byte
 //go:embed wallpapers/dusk.webp
 var duskWallpaper []byte
 
+//go:embed wallpapers/deepseek_fish.webp
+var deepseekFishWallpaper []byte
+
+//go:embed wallpapers/deepseek_fish_chibi.webp
+var deepseekFishChibiWallpaper []byte
+
 // Decode packaged assets once, never during a frame. Custom images are decoded
 // off the UI thread and retained across host, session and theme changes too.
 var wallpaperPresets = []struct {
@@ -36,6 +42,8 @@ var wallpaperPresets = []struct {
 	{"", "纯色", nil},
 	{"mist", "山间薄雾", packagedWallpaper(mistWallpaper)},
 	{"dusk", "暮色海面", packagedWallpaper(duskWallpaper)},
+	{"deepseek_fish", "大肥鱼", packagedWallpaper(deepseekFishWallpaper)},
+	{"deepseek_fish_chibi", "小肥鱼", packagedWallpaper(deepseekFishChibiWallpaper)},
 }
 
 func packagedWallpaper(data []byte) *ui.Bitmap {
@@ -60,7 +68,7 @@ func defaultWallpaperPreferences() wallpaperPreferences {
 
 func normalizeWallpaper(p wallpaperPreferences) wallpaperPreferences {
 	switch p.Source {
-	case "", "mist", "dusk", "custom":
+	case "", "mist", "dusk", "deepseek_fish", "deepseek_fish_chibi", "custom":
 	default:
 		p.Source = ""
 	}
@@ -307,6 +315,59 @@ func (a *preview) wallpaperLayer() {
 			}
 			return nil
 		})
-		ui.Image(image).Fit(ui.Cover).Style(style.Position(style.Absolute), style.Width(style.Fill), style.Height(style.Fill), style.Opacity(live(func() float32 { return wallpaperOpacity(a.Settings.Preferences.Background) }))).Blur(live(func() float64 { return a.Settings.Preferences.Background.Blur })).PassThrough(true)
+		ui.Image(image).Fit(ui.Cover).Style(
+			style.Position(style.Absolute),
+			style.Width(style.Fill),
+			style.Height(style.Fill),
+			style.Opacity(live(func() float32 {
+				strength := float32(normalizeWallpaper(a.Settings.Preferences.Background).Strength)
+				return min(float32(1.0), strength/55.0)
+			})),
+		).Blur(live(func() float64 { return a.Settings.Preferences.Background.Blur })).PassThrough(true)
+		ui.Box().Style(
+			style.Position(style.Absolute),
+			style.Width(style.Fill),
+			style.Height(style.Fill),
+		).PassThrough(true).Draw(func(painter *ui.Painter, r ui.Rect) {
+			p := a.Settings.Preferences.Background
+			strength := float32(normalizeWallpaper(p).Strength)
+			theme := previewTheme(ui.DarkTheme(), a.Settings.Preferences)
+			if a.Settings.Preferences.Theme == "light" {
+				theme = previewTheme(ui.LightTheme(), a.Settings.Preferences)
+			}
+			base := theme.Background
+			if theme.Dark {
+				rightScrim := float32(0.05) + (1-min(1, strength/100))*0.20
+				painter.FillGradient(r, ui.LinearGradient{
+					Angle: 90,
+					Stops: []ui.GradientStop{
+						{Color: base.Alpha(.86), At: 0},
+						{Color: base.Alpha(.50), At: .38},
+						{Color: base.Alpha(rightScrim), At: .74},
+						{Color: base.Alpha(rightScrim + .10), At: 1},
+					},
+				}, 0)
+				painter.FillGradient(r, ui.LinearGradient{
+					Angle: 180,
+					Stops: []ui.GradientStop{
+						{Color: base.Alpha(.18), At: 0},
+						{Color: style.Transparent, At: .22},
+						{Color: style.Transparent, At: .68},
+						{Color: base.Alpha(.52), At: 1},
+					},
+				}, 0)
+			} else {
+				painter.FillGradient(r, ui.LinearGradient{
+					Angle: 90,
+					Stops: []ui.GradientStop{
+						{Color: base.Alpha(.86), At: 0},
+						{Color: base.Alpha(.60), At: .45},
+						{Color: base.Alpha(.22), At: .85},
+						{Color: base.Alpha(.34), At: 1},
+					},
+				}, 0)
+			}
+			a.drawWallpaperAmbientShader(painter, r, theme.Dark, p)
+		})
 	})
 }

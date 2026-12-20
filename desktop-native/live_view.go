@@ -692,7 +692,7 @@ func (a *preview) liveComposer() {
 
 			})
 			// TODO(mygo 1.0): .Border(style.Palette.Accent.Alpha(.32)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Border(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			box := ui.Column().Label("输入面板").Style(style.Padding(13, 14, 10, 14), style.Gap(6), style.Radius(12), style.Background(composerSurface()), style.BorderWidth(1), style.BorderColor(style.Palette.Accent.Alpha(.32)))
+			box := ui.Column().Label("输入面板").Style(style.Padding(13, 14, 10, 14), style.Gap(6), style.Radius(12), style.Background(live(func() style.Color { return a.composerSurface() })), style.BorderWidth(1), style.BorderColor(style.Palette.Accent.Alpha(.24)))
 			box.Children(func() {
 				ui.Show(live(func() bool { return s.SelectedExpertID != "" }), func() {
 

@@ -93,21 +93,50 @@ export class ProviderSettings {
     this.pending = false;
     document.getElementById('provider-form').onsubmit = event => { event.preventDefault(); this.save(); };
     this.refresh.onclick = () => this.update();
+    this.options = document.getElementById('magpie-options');
+    this.check = document.getElementById('magpie-check');
+    this.generation = 0;
+    this.check.onclick = () => this.loadModelOptions(true);
+    this.provider.onchange = () => {
+      this.options.hidden = this.provider.value !== 'magpie';
+      this.apiKey.value = '';
+      this.apiKey.placeholder = '输入此服务的 API 密钥';
+      this.baseURL.value = this.options.hidden ? '' : 'http://127.0.0.1:3425/v1';
+      this.model.value = '';
+      this.invalidate();
+    };
+    this.baseURL.oninput = () => {
+      this.apiKey.value = '';
+      this.apiKey.placeholder = '请输入新地址对应的密钥';
+      this.invalidate();
+    };
+    this.apiKey.oninput = () => this.invalidate();
+  }
+  invalidate() {
+    this.generation++;
+    this.modelList.replaceChildren();
+    this.status.textContent = '';
+    this.status.classList.remove('is-error');
   }
   fill(data) {
-    const known = ['openai', 'anthropic'].includes(data?.provider);
-    this.provider.value = known ? data.provider : 'openai';
-    if (!known) this.provider.disabled = true; else this.provider.disabled = false;
-    this.baseURL.value = data?.base_url || '';
-    this.baseURL.placeholder = data?.base_url ? '留空保持不变（可选）' : '未设置（使用默认地址）';
-    this.model.value = data?.model || '';
+    this.invalidate();
+    const provider = data.provider || 'magpie';
+    this.provider.value = provider;
+    if (!this.provider.value) {
+      this.provider.add(new Option(provider + '（账号管理）',provider));
+      this.provider.value = provider;
+    }
+    this.options.hidden = provider !== 'magpie';
+    this.baseURL.value = data.provider ? data.base_url || '' : 'http://127.0.0.1:3425/v1';
+    this.model.value = data.provider ? data.model || '' : '';
     this.apiKey.value = '';
-    this.apiKey.placeholder = data?.api_key_set ? `已保存（${data.api_key_hint}）；留空保留现有密钥` : '输入 API 密钥';
+    this.apiKey.placeholder = data.provider && data.api_key_set ? '已保存，留空保留现有密钥' : '输入 API 密钥';
   }
   async update() {
     if (this.pending) return;
     this.pending = true;
     this.saveButton.disabled = this.refresh.disabled = true;
+    this.invalidate();
     this.status.textContent = '正在读取…';
     this.status.classList.remove('is-error');
     try {
@@ -123,24 +152,43 @@ export class ProviderSettings {
       this.saveButton.disabled = false;
     }
   }
-  // loadModelOptions 拉取 /models 目录填充下拉建议；失败时保持纯手输。
-  async loadModelOptions() {
+  async loadModelOptions(test = false) {
+    const generation = ++this.generation;
+    if (test) {
+      this.status.textContent = '正在读取网关模型…';
+      this.status.classList.remove('is-error');
+      this.check.disabled = true;
+    }
     try {
-      const data = await api.get('/models');
-      const models = Array.isArray(data?.models) ? data.models : [];
-      this.modelList.innerHTML = models.map(m => {
-        const id = m.id || m.name || '';
-        const tag = m.supports_images ? '（支持图像）' : '';
-        return `<option value="${id}">${id}${tag}</option>`;
-      }).join('');
-    } catch {
-      this.modelList.innerHTML = '';
+      const data = test ? await api.post('/settings/provider/models', {
+        base_url: this.baseURL.value.trim(), api_key: this.apiKey.value.trim(),
+      }) : await api.get('/models');
+      if (generation !== this.generation) return;
+      const catalog = new Map((data.models || []).filter(m => m.id).map(m => [m.id, m]));
+      const ids = [...catalog.keys()];
+      this.modelList.replaceChildren(...ids.map(id => {
+        const item = catalog.get(id);
+        return new Option(item.supports_images ? id + '（支持图像）' : id, id);
+      }));
+      if (test) {
+        if (!ids.length) throw Error('网关未返回可用模型，请检查授权范围。');
+        this.status.textContent = '已连接，获取到 ' + ids.length + ' 个模型。请在模型栏选择对话模型。';
+        this.model.focus();
+      }
+    } catch (error) {
+      if (test && generation === this.generation) {
+        this.status.textContent = '测试失败 · ' + error.message;
+        this.status.classList.add('is-error');
+      }
+    } finally {
+      if (test) this.check.disabled = false;
     }
   }
   async save() {
     if (this.pending) return;
     this.pending = true;
-    this.saveButton.disabled = true;
+    this.invalidate();
+    this.saveButton.disabled = this.refresh.disabled = this.check.disabled = true;
     this.status.textContent = '正在保存…';
     this.status.classList.remove('is-error');
     try {
@@ -150,13 +198,14 @@ export class ProviderSettings {
         api_key: this.apiKey.value.trim(),
         model: this.model.value.trim(),
       }));
+      void this.loadModelOptions();
       this.status.textContent = '已保存。新会话将使用新连接；进行中的会话仍使用原连接。';
     } catch (error) {
       this.status.textContent = `保存失败：${error.message}`;
       this.status.classList.add('is-error');
     } finally {
       this.pending = false;
-      this.saveButton.disabled = false;
+      this.saveButton.disabled = this.refresh.disabled = this.check.disabled = false;
       this.apiKey.value = '';
     }
   }

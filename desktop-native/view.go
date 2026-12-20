@@ -537,7 +537,7 @@ func (a *preview) transcript() {
 											suggestions := ui.Row().Style(mygostyle.Wrap(true), mygostyle.Gap(12), mygostyle.Margin(18, 0, 0, 0))
 											suggestions.Children(func() {
 												for _, suggestion := range []string{"梳理一个想法", "一起看看代码", "排查一个问题"} {
-													ui.ButtonBase().Label(live(func() string { return a.tr(suggestion) })).Style(mygostyle.Gap(8), mygostyle.Radius(6), mygostyle.TextColor(mygostyle.Palette.TextMuted), mygostyle.Padding(8, 12), mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Palette.Border)).Children(func() { a.text(suggestion); icon("arrow-right") }).OnClick(tap(func() {
+													ui.ButtonBase().Label(live(func() string { return a.tr(suggestion) })).Style(mygostyle.Gap(8), mygostyle.Radius(8), mygostyle.TextColor(mygostyle.Palette.Text), mygostyle.Padding(8, 13), mygostyle.Background(mygostyle.Palette.Surface.Alpha(.62)), mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Palette.Border)).Children(func() { a.text(suggestion); icon("arrow-right") }).OnClick(tap(func() {
 														if s.Draft == "" {
 															s.Draft = suggestion
 														}
@@ -643,7 +643,7 @@ func (a *preview) composer() {
 							})
 						})
 					})
-					composerBox := ui.Column().Label("输入面板").Style(mygostyle.Padding(13, 14, 10, 14), mygostyle.Gap(6), mygostyle.Radius(12), mygostyle.Background(composerSurface()), mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Palette.Accent.Alpha(.32)))
+					composerBox := ui.Column().Label("输入面板").Style(mygostyle.Padding(13, 14, 10, 14), mygostyle.Gap(6), mygostyle.Radius(12), mygostyle.Background(live(func() mygostyle.Color { return a.composerSurface() })), mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Palette.Accent.Alpha(.24)))
 					composerBox.Children(func() {
 						area := textAreaBase(&s.Draft).Lines(2, 6)
 						// Enter sends and Tab completes, unless an input method is composing.

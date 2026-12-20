@@ -221,6 +221,7 @@ func (s *Server) Handler() http.Handler {
 	restMux.HandleFunc("PUT /settings/steward", s.stewardSettings)
 	restMux.HandleFunc("GET /settings/provider", s.getProviderSettings)
 	restMux.HandleFunc("PUT /settings/provider", s.updateProviderSettings)
+	restMux.HandleFunc("POST /settings/provider/models", s.previewGatewayModels)
 	restMux.HandleFunc("GET /settings/model-services", s.modelServicesSettings)
 	restMux.HandleFunc("PUT /settings/model-services", s.modelServicesSettings)
 	restMux.HandleFunc("GET /sessions/{id}/review", s.delegationReview)

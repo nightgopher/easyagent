@@ -74,6 +74,7 @@ type Config struct {
 	OpenAIAPIKey  string
 	OpenAIModel   string
 	OpenAIBaseURL string
+	Magpie        bool // OpenAI-compatible connection explicitly selected as Magpie.
 
 	// Codex (ChatGPT OAuth subscription)
 	CodexModel string
@@ -344,6 +345,17 @@ func (c *Config) LoadFromEnv() {
 		c.OpenAIBaseURL = sanitizeConfigString(v)
 	} else if v := os.Getenv("OPENAI_BASE_URL"); v != "" {
 		c.OpenAIBaseURL = sanitizeConfigString(v)
+	}
+
+	// A Magpie preset must never pick up a direct provider's credentials.
+	if c.Provider == "magpie" {
+		c.Provider = "openai"
+		c.Magpie = true
+		c.OpenAIBaseURL = sanitizeConfigString(getEnv("MAGPIE_BASE_URL", MagpieLocalURL))
+		c.OpenAIAPIKey = sanitizeConfigString(getEnv("MAGPIE_API_KEY", ""))
+		c.OpenAIModel = sanitizeConfigString(getEnv("EA_MODEL", ""))
+	} else if v := getEnv("EA_MODEL_GATEWAY", ""); v != "" {
+		c.Magpie = v == "magpie" && c.Provider == "openai"
 	}
 
 	// Codex (ChatGPT OAuth subscription)
@@ -751,7 +763,10 @@ func (c *Config) LoadFromYAML(path string) error {
 // machine-written overlay stored in <dataDir>/settings.json; this overlay is applied after
 // boot-time env and yaml sources so saved runtime changes survive restarts.
 
+const MagpieLocalURL = "http://127.0.0.1:3425/v1"
+
 type runtimeOverrides struct {
+	Magpie                 *bool             `json:"magpie,omitempty"`
 	DefaultAccessMode      *string           `json:"default_access_mode,omitempty"`
 	ChannelAccessModes     map[string]string `json:"channel_access_modes,omitempty"`
 	ToolSearchMode         *string           `json:"tool_search_mode,omitempty"`
@@ -807,6 +822,9 @@ func (c *Config) LoadRuntimeOverrides(dataDir string) {
 		c.ComputerApprovalPolicy = *o.ComputerApprovalPolicy
 	}
 	c.ApprovedApps = o.ApprovedApps
+	if o.Magpie != nil {
+		c.Magpie = *o.Magpie
+	}
 	// Only restore complete pairs; an old partial override must not be mixed
 	// with credentials from another source.
 	if o.OpenAIBaseURL != nil && o.OpenAIAPIKey != nil && *o.OpenAIBaseURL != "" && *o.OpenAIAPIKey != "" {
@@ -989,6 +1007,25 @@ func SaveRuntimeOverrideDefaultModel(dataDir, provider, model string) error {
 		o.DefaultModel = &model
 		if provider != "" {
 			o.DefaultProvider = &provider
+		}
+	})
+}
+
+// SaveModelConnection commits the preset, model and optional credential pair together.
+// Never copy an inherited key to disk when the user changes only the model.
+func SaveModelConnection(dir, provider, base, key, model string, magpie bool) error {
+	return mutateRuntimeOverrides(dir, func(o *runtimeOverrides) {
+		o.DefaultProvider, o.DefaultModel = &provider, &model
+		if provider != "anthropic" {
+			o.Magpie = &magpie
+		}
+		if key == "" {
+			return
+		}
+		if provider == "anthropic" {
+			o.AnthropicBaseURL, o.AnthropicAPIKey = &base, &key
+		} else {
+			o.OpenAIBaseURL, o.OpenAIAPIKey = &base, &key
 		}
 	})
 }
