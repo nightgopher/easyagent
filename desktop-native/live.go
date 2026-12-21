@@ -23,6 +23,7 @@ type liveResult struct {
 }
 
 type liveState struct {
+	Research                                                               researchState
 	WorkflowNext                                                           time.Time
 	WorkflowSelected                                                       string
 	ShowWorkflowSessions                                                   bool
@@ -150,6 +151,9 @@ func newConnectedPreview(dir string) *preview {
 	}
 	l.hostCtx = ctx
 	l.Store = &nativeStore{dir: dir}
+	if !phoneClient {
+		l.Research.load(dir)
+	}
 	l.HiddenProjects = map[string]bool{}
 	if data, err := os.ReadFile(filepath.Join(dir, "hidden-projects.json")); err == nil {
 		if json.Unmarshal(data, &l.HiddenProjects) != nil || l.HiddenProjects == nil {
@@ -633,6 +637,10 @@ func (a *preview) receive(e envelope) {
 			}
 			s.Sending = false
 			s.PendingRequest = ""
+			if s.sentWebContext != nil && s.sentWebContext == s.WebContext {
+				s.WebContext = nil
+			}
+			s.sentWebContext = nil
 		}
 		if e.Type == "error" && e.RequestID == s.PendingRequest {
 			s.Sending = false
@@ -915,6 +923,7 @@ func (a *preview) createBoundSession(draft, workspace, application, agentID stri
 		if initial {
 			s.ID = origin.ID
 			s.Draft = origin.Draft
+			s.WebContext = origin.WebContext
 			s.Attachments = origin.Attachments
 			s.FileReferences = origin.FileReferences
 			s.SelectedTeam = origin.SelectedTeam
@@ -1039,6 +1048,7 @@ func (a *preview) submitLive() {
 		}
 		a.createBoundSession(original, "", "business", id, func(target *session) {
 			if s.Draft == original && s.SelectedExpertID == id && !s.SelectedTeam {
+				target.WebContext, s.WebContext = s.WebContext, nil
 				s.Draft = ""
 				s.clearRecipient()
 			}
@@ -1052,14 +1062,22 @@ func (a *preview) submitLive() {
 	if strings.HasPrefix(text, "/") && a.executeLiveCommand(text) {
 		return
 	}
-	a.sendLivePrompt(s, text, s.Draft, s.Attachments)
+	a.sendPromptWithContext(s, text, s.Draft, s.Attachments, s.WebContext)
 }
 func (a *preview) sendLivePrompt(s *session, text, original string, attachments []map[string]any, providedInputs ...map[string]any) {
+	a.sendPromptWithContext(s, text, original, attachments, nil, providedInputs...)
+}
+func (a *preview) sendPromptWithContext(s *session, text, original string, attachments []map[string]any, web *webContext, providedInputs ...map[string]any) {
 	l := a.Live
 	if !l.Connected || l.configBusy() || s.Sending || s.Archived {
 		l.Error = "当前无法提交，草稿已保留"
 		return
 	}
+	if web != s.sentWebContext {
+		s.PendingRequest = ""
+	}
+	s.sentWebContext = web
+	text = web.prompt(text)
 	inputs := promptInputMap(s, attachments)
 	if len(providedInputs) > 0 && providedInputs[0] != nil {
 		inputs = providedInputs[0]
@@ -1079,6 +1097,10 @@ func (a *preview) sendLivePrompt(s *session, text, original string, attachments 
 				s.FileReferences = nil
 			}
 			s.PendingRequest = ""
+			if s.sentWebContext != nil && s.sentWebContext == s.WebContext {
+				s.WebContext = nil
+			}
+			s.sentWebContext = nil
 		})
 		return
 	}

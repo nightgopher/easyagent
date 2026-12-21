@@ -233,6 +233,8 @@ func (a *preview) liveSettingsPage() {
 		a.shortcutSettings()
 	case "steward":
 		a.stewardSettings()
+	case "web-ai":
+		a.researchPanel()
 	case "connectors":
 		a.connectorSettings()
 	case "external-agents":

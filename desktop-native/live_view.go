@@ -60,7 +60,7 @@ func (a *preview) liveChrome() {
 		b := bar.Get()
 		return style.Pad(1, max(b.Right, 14)+6, 0, max(b.Left, 76)+6)
 	}), style.Gap(10), style.Align(style.Center), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).DragWindow().Children(func() {
-		ui.Show(live(func() bool { return !a.Settings.Open }), func() {
+		ui.Show(live(func() bool { return !a.Settings.Open && !a.hasWebChat() }), func() {
 
 			iconButton("panel", "切换会话侧栏").OnClick(tap(func() {
 				if a.Workbench && size.Get().Width < 1100 {
@@ -75,7 +75,7 @@ func (a *preview) liveChrome() {
 		ui.Text("ea·").Label("品牌标记").Style(style.Top(-3), style.FontSize(24), style.FontWeight(600), style.LineHeight(1), style.TextColor(style.Palette.Accent))
 		ui.Text("EasyAgent").Label("应用名称").Style(style.Top(-1), style.FontSize(13), style.FontWeight(600), style.LineHeight(1))
 		ui.Box().Label("标题栏分隔线").Style(style.Height(18), style.Width(1), style.Background(style.Palette.Border), style.Margin(0, 4))
-		host := ui.ButtonBase().Label(live(func() string { return a.Settings.host().Name })).Style(style.Gap(8), style.Padding(6, 8), style.Radius(6), style.FontSize(12), style.TextColor(style.Palette.Text), style.MaxWidth(180), style.MinWidth(60)).Disabled(live(func() bool { return l.Connecting })).OnClick(tap(func() { a.toggleMenu(&a.HostMenu) })).Style(style.Hover(style.Background(style.Palette.SurfaceHover)))
+		host := ui.ButtonBase().Label(live(func() string { return a.Settings.host().Name })).Style(style.Gap(8), style.Padding(6, 8), style.Radius(6), style.FontSize(12), style.TextColor(style.Palette.Text), style.MaxWidth(180), style.MinWidth(60)).Disabled(live(func() bool { return l.Connecting || a.hasWebChat() })).OnClick(tap(func() { a.toggleMenu(&a.HostMenu) })).Style(style.Hover(style.Background(style.Palette.SurfaceHover)))
 
 		host.Children(func() {
 			ui.Text("●").Style(style.FontSize(9), style.TextColor(live(func() style.Color {
@@ -116,7 +116,7 @@ func (a *preview) liveChrome() {
 		ui.Text(caption.Get).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 
 		ui.Spacer()
-		ui.Show(live(func() bool { return !a.Settings.Open }), func() {
+		ui.Show(live(func() bool { return !a.Settings.Open && !a.hasWebChat() }), func() {
 
 			iconButton("terminal", "打开终端").OnClick(tap(a.toggleTerminal))
 			iconButton("panel-right", "切换工作台").OnClick(tap(func() {
@@ -358,6 +358,9 @@ func (a *preview) liveProjectList() {
 			}
 		})
 		ui.Show(live(func() bool { return !collapsed() }), func() {
+			if !phoneClient && !group.empty {
+				a.researchSidebar(group.name)
+			}
 			steward := derived(func() *session {
 				for _, item := range group.sessions {
 					if item.AgentID == desktopStewardID && !item.Archived {
@@ -630,6 +633,7 @@ func (a *preview) liveComposer() {
 	compactPhone := phoneClient && sizeWindow.Peek().Width > sizeWindow.Peek().Height
 	ui.Column().Style(style.Padding(8, 20, 14, 20)).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.MaxWidth(776), style.MinWidth(0), style.Margin(0, style.AutoMargin), style.Gap(9)).Children(func() {
+			a.webContextChip(s)
 			ui.Show(live(func() bool { return len(s.Confirmations) > 0 }), func() {
 
 				a.liveApproval(s)
@@ -903,6 +907,7 @@ func (a *preview) liveComposer() {
 						return !l.Connected || s.Archived || s.Sending || l.Loading["create-session"] || l.Loading["attachments/"+s.RemoteID]
 					})).OnClick(tap(a.pickAttachments))
 					if !phoneClient {
+						flatButton("globe", "网页调研").Tooltip("将问题带到 ChatGPT 网页版").OnClick(tap(func() { a.startWebChat(s.Workspace, chatHome, "", s.Draft) }))
 						flatButton("", "@ 专家").Label("选择专家或专家团").Tooltip("搜索专家或专家团").Disabled(live(func() bool { return !l.Connected || s.Archived || s.Sending })).OnClick(tap(func() {
 							a.SlashMenu = false
 							s.ExpertPicker = true

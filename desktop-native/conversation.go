@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -508,7 +509,7 @@ func (a *preview) nativeTool(m *message) {
 			})
 			ui.Text(live(func() string { return m.Status })).Style(style.FontSize(10), style.TextColor(color))
 		})
-		ui.Show(live(func() bool { return !(!m.Expanded) }), func() {
+		ui.Show(live(func() bool { return m.Expanded }), func() {
 			ui.Column().Style(style.Padding(8, 10), style.Gap(8), style.MinWidth(0)).Children(func() {
 				ui.Show(live(func() bool { return m.Args != nil }), func() {
 
@@ -624,51 +625,47 @@ func (a *preview) subagentDetail(m *message) {
 
 func (a *preview) nativeThought(s *session, i int, m *message) {
 	c := ui.Current()
-	isGenerating := derived(func() bool { return s.Running && i == len(s.Messages)-1 })
-	ui.Show(live(func() bool { return isGenerating.Get() && !m.ExpansionTouched }), func() {
-
-		m.Expanded = true
-
-	}, func() {
-		ui.Show(live(func() bool { return !isGenerating.Get() && !m.ExpansionTouched }), func() {
-
-			m.Expanded = false
-
-		})
-	})
-
-	ui.Column().Style(style.Gap(6), style.MinWidth(0)).Children(func() {
-		label := "展开深度思考"
-		if m.Expanded {
-			label = "收起深度思考"
+	isGenerating := derived(func() bool { return s.Running && m.DurationMS == 0 && i == len(s.Messages)-1 })
+	expanded := derived(func() bool {
+		if m.ExpansionTouched {
+			return m.Expanded
 		}
-		// TODO(mygo 1.0): .Background(style.Palette.SurfaceHover.Alpha(.3)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		head := ui.ButtonBase().Label(label).Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(6, 10), style.Gap(8), style.Radius(6), style.Background(style.Palette.SurfaceHover.Alpha(.3))).Expanded(live(func() bool { return m.Expanded })).OnClick(tap(func() {
-			m.Expanded = !m.Expanded
+		return isGenerating.Get()
+	})
+	ui.Column().Style(style.Gap(6), style.MinWidth(0)).Children(func() {
+		head := ui.ButtonBase().Label(live(func() string {
+			if expanded.Get() {
+				return "收起深度思考"
+			}
+			return "展开深度思考"
+		})).Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(6, 10), style.Gap(8), style.Radius(6), style.Background(style.Palette.SurfaceHover.Alpha(.3))).Expanded(expanded.Get).OnClick(tap(func() {
+			m.Expanded = !expanded.Peek()
 			m.ExpansionTouched = true
 		}))
 		head.Children(func() {
-			glyph := "chevron-right"
-			if m.Expanded {
-				glyph = "chevron-down"
-			}
-			icon(glyph)
-			iconGlyph := "sparkle"
-			iconColor := style.Palette.TextMuted
-			statusText := "深度思考"
-			if isGenerating.Peek() {
-				iconGlyph = "activity"
-				iconColor = style.Palette.Accent
-				statusText = "正在思考…"
-			} else if words := len([]rune(strings.TrimSpace(m.Text))); words > 0 {
-				statusText = fmt.Sprintf("已深度思考 · %d 字", words)
-			}
-			ui.Row().Style(style.TextColor(iconColor)).Children(func() { icon(iconGlyph) })
+			ui.Show(expanded.Get, func() { icon("chevron-down") }, func() { icon("chevron-right") })
+			ui.Show(isGenerating.Get, func() {
+				ui.Row().Style(style.TextColor(style.Palette.Accent)).Children(func() { icon("activity") })
+			}, func() {
+				ui.Row().Style(style.TextColor(style.Palette.TextMuted)).Children(func() { icon("sparkle") })
+			})
 			ui.Text("思考过程").Style(style.FontSize(12), style.FontWeight(500))
 			ui.Spacer()
-			ui.Text(statusText).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+			ui.Text(live(func() string {
+				words := utf8.RuneCountInString(strings.TrimSpace(m.Text))
+				if isGenerating.Get() {
+					if words == 0 {
+						return "正在思考…"
+					}
+					return fmt.Sprintf("正在思考 · %d 字", words)
+				}
+				if words == 0 {
+					return "深度思考"
+				}
+				return fmt.Sprintf("已深度思考 · %d 字", words)
+			})).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 		})
-		ui.Show(live(func() bool { return !(!m.Expanded) }), func() {
+		ui.Show(expanded.Get, func() {
 			ui.Column().Style(style.Padding(10, 14), style.Background(style.Palette.Surface.Alpha(.35)), style.BorderWidth(1), style.BorderColor(style.Palette.Border.Alpha(.5)), style.Radius(8), style.MinWidth(0)).Children(func() {
 				ui.Show(live(func() bool { return strings.TrimSpace(m.Text) == "" && isGenerating.Get() }), func() {
 
@@ -676,7 +673,8 @@ func (a *preview) nativeThought(s *session, i int, m *message) {
 
 				}, func() {
 
-					a.renderSessionMarkdown(&m.Markdown, m.Text, s, "", isGenerating.Peek())
+					text := live(func() string { return m.Text })
+					ui.Show(isGenerating.Get, func() { a.renderSessionMarkdown(&m.Markdown, text, s, "", true) }, func() { a.renderSessionMarkdown(&m.Markdown, text, s, "", false) })
 
 				})
 				ui.Show(live(func() bool { return !isGenerating.Get() && strings.TrimSpace(m.Text) != "" }), func() {
