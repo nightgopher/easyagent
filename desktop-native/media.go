@@ -63,7 +63,7 @@ func (a *preview) pickAttachments() {
 	})
 }
 func (a *preview) attachNativeFiles(s *session, paths []string) {
-	if len(paths) == 0 || !a.Live.Connected || s.Archived || s.Sending || a.Live.Loading["queue-add/"+s.RemoteID] {
+	if len(paths) == 0 || a.rejectExternalInput(s) || !a.Live.Connected || s.Archived || s.Sending || a.Live.Loading["queue-add/"+s.RemoteID] {
 		return
 	}
 	if s.RemoteID == "" {

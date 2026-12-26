@@ -73,6 +73,7 @@ func TestResearchPanel(t *testing.T) {
 		t.Fatal("missing search")
 	}
 	tt := ui.NewTester(a.View, 900, 680)
+	click(t, tt, "添加与工具")
 	click(t, tt, "网页调研")
 	if !a.hasWebChat() || a.Live.Research.Chat.question != s.Draft || s.Sending {
 		t.Fatal("chat must preserve draft")

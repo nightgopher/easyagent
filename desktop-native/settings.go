@@ -239,38 +239,42 @@ func (a *preview) dirtySuffix() string {
 	return ""
 }
 
-// settingsNavEntry is a line of the settings sidebar: a group's title, or a
-// page under it.
+// The first page of each section is its landing page. Search always links
+// straight to the matching page, including the capability hub.
 type settingsNavEntry struct {
-	Title string
-	Page  settingsPage // zero for a group's title
+	Page            settingsPage
+	Section, Nested bool
 }
 
 func (e settingsNavEntry) key() string {
-	if e.Page.ID == "" {
-		return "group:" + e.Title
+	if e.Section {
+		return "group:" + e.Page.Group
+	}
+	if e.Nested {
+		return "child:" + e.Page.ID
 	}
 	return "page:" + e.Page.ID
 }
 
-// settingsNav lists the pages matching search under their groups' titles, in
-// the order of settingsPages; nothing matches when it returns nothing.
-func settingsNav(search string) []settingsNavEntry {
+func settingsNav(search, activeGroup string) []settingsNavEntry {
 	var entries []settingsNavEntry
-	for group, title := range []string{"基础设置", "AI 与知识", "连接与集成", "权限与自动化", "工作区"} {
-		if group == workspaceSearchGroup && strings.TrimSpace(search) == "" {
+	var previous string
+	for _, p := range settingsPages {
+		if strings.TrimSpace(search) != "" {
+			if settingsPageMatches(p, search) {
+				entries = append(entries, settingsNavEntry{Page: p})
+			}
 			continue
 		}
-		shown := 0
-		for _, p := range settingsPages {
-			if p.Group != group || !settingsPageMatches(p, search) {
-				continue
-			}
-			if shown == 0 {
-				entries = append(entries, settingsNavEntry{Title: title})
-			}
-			shown++
-			entries = append(entries, settingsNavEntry{Title: title, Page: p})
+		if p.Group == workspaceSearchGroup {
+			continue
+		}
+		if p.Group != previous {
+			entries = append(entries, settingsNavEntry{Page: p, Section: true})
+			previous = p.Group
+		}
+		if p.Group == activeGroup && p.Group != p.Label {
+			entries = append(entries, settingsNavEntry{Page: p, Nested: true})
 		}
 	}
 	return entries
@@ -294,7 +298,7 @@ func (a *preview) settingsView() {
 		return p
 	})
 	compactNav := live(func() bool { return size.Get().Height < 740 })
-	nav := derived(func() []settingsNavEntry { return settingsNav(s.Search) })
+	nav := derived(func() []settingsNavEntry { return settingsNav(s.Search, page.Get().Group) })
 	ui.Show(live(func() bool { return !(phoneClient && a.MobileSettingsMenu) }), func() {
 		ui.Row().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
 			if !phoneClient {
@@ -304,17 +308,38 @@ func (a *preview) settingsView() {
 						textInput(&s.Search).Placeholder(live(func() string { return a.tr("搜索设置…") })).Style(style.NoShrink(true), style.FontSize(12), style.Padding(7, 9), style.Background(searchSurface()), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Label(live(func() string { return a.tr("搜索设置") }))
 						ui.ScrollView().Style(style.Grow(1), style.MinHeight(0), style.Padding(4, 0, 14, 0)).Children(func() {
 							ui.For(nav, settingsNavEntry.key, func(entry settingsNavEntry) {
-								if entry.Page.ID == "" {
-									a.text(entry.Title).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted.Alpha(.86)), style.Padding(14, 10, 4, 10))
-									return
-								}
 								p := entry.Page
-								selected := live(func() bool { return s.Tab == p.ID || (capabilityPage(s.Tab) == "connectors" && p.ID == "connectors") })
-								ui.ButtonBase().Key(p.ID).Label(live(func() string { return a.tr(p.Label) })).Style(style.Height(36), style.When(compactNav, style.Height(32)),
+								label := p.Label
+								if entry.Section {
+									label = p.Group
+								}
+								selected := live(func() bool {
+									if entry.Section {
+										return page.Get().Group == p.Group
+									}
+									return s.Tab == p.ID || capabilityPage(s.Tab) == "connectors" && p.ID == "connectors"
+								})
+								ui.ButtonBase().Key(entry.key()).Label(live(func() string { return a.tr(label) })).Style(style.Height(36), style.When(compactNav, style.Height(32)),
 									style.Justify(style.Start), style.Gap(9), style.Padding(6, 10), style.Radius(6),
-									style.TextColor(style.Palette.TextMuted), style.FontSize(14), style.When(selected, style.Background(style.Palette.Accent.Alpha(.12)), style.TextColor(style.Palette.Accent)), style.When(live(func() bool { return !selected() }), style.Hover(style.Background(style.Palette.SurfaceHover), style.TextColor(style.Palette.Text)))).Checked(selected).OnClick(tap(func() { a.openSettings(settingsNavTarget(p.ID, s.Search)) })).Children(func() {
-									icon(p.Icon)
-									a.text(p.Label).Style(style.SingleLine(true))
+									style.TextColor(style.Palette.TextMuted), style.FontSize(14),
+									style.When(entry.Nested, style.Margin(0, 0, 0, 24), style.FontSize(13)),
+									style.When(selected, style.TextColor(style.Palette.Accent)),
+									style.When(func() bool { return !entry.Nested && selected() }, style.Background(style.Palette.Accent.Alpha(.12))),
+									style.When(func() bool { return !selected() }, style.Hover(style.Background(style.Palette.SurfaceHover), style.TextColor(style.Palette.Text))),
+								).Checked(selected).OnClick(tap(func() {
+									target := settingsNavTarget(p.ID, s.Search)
+									if s.Tab != target {
+										a.openSettings(target)
+									}
+								})).Children(func() {
+									if !entry.Nested {
+										icon(p.Icon)
+									}
+									a.text(label).Style(style.SingleLine(true))
+									if entry.Section && p.Label != p.Group {
+										ui.Spacer()
+										ui.Show(selected, func() { icon("chevron-down") }, func() { icon("chevron-right") })
+									}
 								})
 							})
 							ui.Show(live(func() bool { return len(nav.Get()) == 0 }), func() { a.note("没有匹配的设置分区。") })
@@ -397,7 +422,9 @@ func (a *preview) settingsView() {
 									case id == "general" || id == "appearance":
 										a.note("语言与外观保存在此设备，修改后立即保存。")
 									case id == "models" && !phoneClient:
-										a.note("对话、识别和向量模型属于运行主机；朗读由当前设备提供。各项生效方式以对应说明为准。")
+										ui.Show(live(func() bool { return !a.shouldShowModelOnboarding() }), func() {
+											a.note("对话、识别和向量模型属于运行主机；朗读由当前设备提供。各项生效方式以对应说明为准。")
+										})
 									case id == "permissions":
 										a.note("权限配置应用于当前主机，选择后自动保存。")
 									case id != "connectors" && id != "capabilities" && id != "mcp" && id != "remote-access" && id != "workflows" && !(phoneClient && id == "connections"):
@@ -598,7 +625,7 @@ func (a *preview) generalSettings() {
 	if phoneClient {
 		a.shortcutSettings()
 	} else {
-		flatButton("arrow-right", "自定义快捷键").OnClick(tap(func() { a.openSettings("shortcuts") }))
+		flatButton("arrow-right", live(func() string { return a.tr("自定义快捷键") })).OnClick(tap(func() { a.openSettings("shortcuts") }))
 	}
 }
 func (a *preview) shortcutSettings() {
@@ -756,7 +783,7 @@ func (a *preview) appearanceSettings() {
 			} {
 				opt := option
 				selected := derived(func() bool { return normalizeAccent(s.Preferences.Accent) == opt.id })
-				ui.ButtonBase().Key("accent/" + opt.id).Label(live(func() string { return a.tr(opt.label) })).Style(style.Gap(7), style.Padding(5, 10), style.Radius(6), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.When(selected, style.BorderColor(style.Palette.Accent), style.Background(style.Palette.Accent.Alpha(.12)))).Checked(selected).OnClick(tap(func() {
+				ui.ButtonBase().Key("accent/"+opt.id).Label(live(func() string { return a.tr(opt.label) })).Style(style.Gap(7), style.Padding(5, 10), style.Radius(6), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.When(selected, style.BorderColor(style.Palette.Accent), style.Background(style.Palette.Accent.Alpha(.12)))).Checked(selected).OnClick(tap(func() {
 					s.Preferences.Accent = opt.id
 					if s.savePreferences() {
 						c.Toast(a.tr("已保存"))

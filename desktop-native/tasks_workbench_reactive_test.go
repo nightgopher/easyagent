@@ -13,14 +13,14 @@ func TestTasksWorkbenchUpdatesWhileOpen(t *testing.T) {
 	s.Messages = nil
 	tt := ui.NewTester(a.tasksWorkbench, 500, 600)
 	tt.Frame()
-	if !tt.HasText("暂无工具任务。") {
+	if !tt.HasText("还没有执行步骤。") {
 		t.Fatal("empty tool list missing")
 	}
 	m := &message{Kind: "tool", CallID: "one", Tool: "read", Status: "执行中"}
 	s.Messages = append(s.Messages, m)
 	touch()
 	tt.Frame()
-	if !tt.HasText("执行中 1 · 共 1 项") || !tt.HasText("read") || tt.HasText("暂无工具任务。") {
+	if !tt.HasText("执行中 1 · 共 1 项") || !tt.HasText("read") || tt.HasText("还没有执行步骤。") {
 		t.Fatal("new tool task did not appear")
 	}
 	m.Status = "完成"

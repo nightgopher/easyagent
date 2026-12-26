@@ -14,6 +14,28 @@ func tempStore(t *testing.T) *Store {
 	return NewStore(filepath.Join(dir, "user_profile.json"))
 }
 
+func TestEditFactRollsBackWhenSavingFails(t *testing.T) {
+	s := tempStore(t)
+	s.Record(CategoryGeneral, "语言", "中文", "agent")
+	original := s.GetFacts(CategoryGeneral)[0]
+	// Block the atomic write without relying on file permissions.
+	if err := os.Mkdir(s.filePath+".tmp", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	correction := "中英文"
+	for _, value := range []*string{&correction, nil} {
+		if err := s.EditFact(CategoryGeneral, original.Key, original.Updated, value); err == nil || err == ErrFactChanged {
+			t.Fatalf("expected a storage error, got %v", err)
+		}
+		for _, store := range []*Store{s, NewStore(s.filePath)} {
+			facts := store.GetFacts(CategoryGeneral)
+			if len(facts) != 1 || facts[0].Value != original.Value || facts[0].Source != original.Source || !facts[0].Updated.Equal(original.Updated) {
+				t.Fatalf("failed edit changed the original fact: %+v", facts)
+			}
+		}
+	}
+}
+
 func TestRecordAndSummary(t *testing.T) {
 	s := tempStore(t)
 

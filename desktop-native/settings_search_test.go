@@ -8,6 +8,16 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestSettingsSearchMatchesVisibleEnglishNames(t *testing.T) {
+	for _, p := range settingsPages {
+		for _, label := range []string{english[p.Label], english[p.Group]} {
+			if label != "" && !settingsPageMatches(p, label) {
+				t.Errorf("searching for %q should include %s", label, p.ID)
+			}
+		}
+	}
+}
+
 func TestSettingsSidebarSearch(t *testing.T) {
 	models := false
 	for _, p := range settingsPages {
@@ -73,7 +83,7 @@ func TestSettingsRestoreIndividualDefaults(t *testing.T) {
 	a.openSettings("general")
 	touch()
 	tt.Frame()
-	click(t, tt, "恢复默认语言")
+	click(t, tt, a.tr("恢复默认语言"))
 	if s.Preferences.Language != "中文" || s.Preferences.WorkbenchWidth != 500 {
 		t.Fatal("restoring the language must preserve other preferences")
 	}
@@ -106,7 +116,7 @@ func TestConnectorOpensFeishuAndRemembersShortcut(t *testing.T) {
 }
 
 func TestMCPOnlyUnderConnectors(t *testing.T) {
-	for _, entry := range settingsNav("") {
+	for _, entry := range settingsNav("", "") {
 		if entry.Page.ID == "mcp" {
 			t.Fatal("standalone MCP entry")
 		}
@@ -132,18 +142,19 @@ func TestMCPOnlyUnderConnectors(t *testing.T) {
 
 func TestSettingsWorkspaceSearchAndGroups(t *testing.T) {
 	var groups []string
-	for _, entry := range settingsNav(" ") {
+	for _, entry := range settingsNav(" ", "") {
+		if entry.Section {
+			groups = append(groups, entry.Page.Group)
+		}
 		switch entry.Page.ID {
-		case "":
-			groups = append(groups, entry.Title)
 		case "agents", "capabilities", "mcp":
 			t.Fatalf("duplicated sidebar link: %s", entry.Page.ID)
 		}
 	}
-	if !reflect.DeepEqual(groups, []string{"基础设置", "AI 与知识", "连接与集成", "权限与自动化"}) {
+	if !reflect.DeepEqual(groups, []string{"常规与用量", "外观", "对话助手", "个人管家", "记忆与资料", "连接与设备", "权限", "高级"}) {
 		t.Fatal(groups)
 	}
-	for _, test := range []struct{ query, label, tab string }{{"技能市场", "技能", "capabilities"}, {"专家团", "Agent 与专家团", "agents"}} {
+	for _, test := range []struct{ query, label, tab string }{{"技能市场", "技能", "capabilities"}, {"专家团", "专家与专家团", "agents"}} {
 		a := alignmentPreview(t)
 		a.Live.Client = nil
 		a.Settings.Open, a.Settings.Tab, a.Settings.Search = true, "general", test.query

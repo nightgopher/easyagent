@@ -31,11 +31,15 @@ func (a *preview) deliveryEndpoint(s *session, m *message) string {
 		return ""
 	}
 	path := str(m.Details["path"])
-	if !fs.ValidPath(path) || path == "." || strings.Contains(path, `\`) || !filepath.IsLocal(filepath.FromSlash(path)) || strings.IndexFunc(path, unicode.IsControl) >= 0 {
+	if !validDeliveryPath(path) {
 		l.Error = "交付文件不是有效的工作区相对路径"
 		return ""
 	}
 	return a.workspacePath("download", path, source.sessionID)
+}
+
+func validDeliveryPath(path string) bool {
+	return fs.ValidPath(path) && path != "." && !strings.Contains(path, `\`) && filepath.IsLocal(filepath.FromSlash(path)) && strings.IndexFunc(path, unicode.IsControl) < 0
 }
 
 func previewableDelivery(path string) bool {
@@ -55,6 +59,10 @@ func (a *preview) previewDeliveredFile(s *session, m *message) {
 		m.Text, m.Expanded = "", false
 		return
 	}
+	a.previewDelivery(endpoint, func(text string) { m.Text, m.Expanded = text, true })
+}
+
+func (a *preview) previewDelivery(endpoint string, show func(string)) {
 	a.run("delivery-preview", func(ctx context.Context, b *backendClient) (any, error) {
 		var data []byte
 		if err := b.request(ctx, http.MethodGet, endpoint, nil, &data); err != nil {
@@ -70,7 +78,7 @@ func (a *preview) previewDeliveredFile(s *session, m *message) {
 			}
 		}
 		return text, nil
-	}, func(v any) { m.Text, m.Expanded = str(v), true })
+	}, func(v any) { show(str(v)) })
 }
 
 func (a *preview) saveDeliveredFile(s *session, m *message, choose func(mygo.SaveDialogOptions) (string, error)) {
@@ -78,9 +86,13 @@ func (a *preview) saveDeliveredFile(s *session, m *message, choose func(mygo.Sav
 	if endpoint == "" {
 		return
 	}
+	a.saveDelivery(endpoint, str(m.Details["path"]), choose)
+}
+
+func (a *preview) saveDelivery(endpoint, path string, choose func(mygo.SaveDialogOptions) (string, error)) {
 	// Only the basename is suggested locally. The attachment never supplies a
 	// URL, credentials or destination; even scripts are just saved as bytes.
-	name := filepath.Base(str(m.Details["path"]))
+	name := filepath.Base(path)
 	if strings.HasPrefix(name, ".") {
 		name = "download-" + name
 	}

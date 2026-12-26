@@ -35,7 +35,7 @@ func TestFirstRunModelNoticeAndSettingsEntry(t *testing.T) {
 		t.Fatalf("missing setup notice: %q", a.Live.Notice)
 	}
 	tt := ui.NewTester(a.View, 1240, 820)
-	click(t, tt, "配置模型")
+	click(t, tt, "选择对话方式")
 	if !a.Settings.Open || a.Settings.Tab != "models" {
 		t.Fatal("setup entry did not open model settings")
 	}

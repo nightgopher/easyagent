@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
@@ -236,7 +237,31 @@ func (a *preview) conversationMessages(s *session) {
 		}
 		if unit.kind == "tools" || unit.kind == "process" {
 			a.stewardTaskCards(s, unit.start, unit.end)
+			if s.AgentID != "" {
+				for i := unit.start; i < unit.end && i < len(s.Messages); i++ {
+					if s.Messages[i].Tool == "memory_save" {
+						a.memoryReceipt(s, s.Messages[i])
+					}
+				}
+			}
 		}
+	})
+}
+
+func (a *preview) memoryReceipt(s *session, m *message) {
+	ui.Show(live(func() bool { return m.Status == "完成" }), func() {
+		var memory nativeAgentMemory
+		if json.Unmarshal([]byte(m.Result), &memory) != nil || memory.ID == "" || memory.Key == "" || memory.AgentID != s.AgentID {
+			return
+		}
+		ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
+			owner := a.businessAgentName(s.AgentID)
+			if s.AgentID == desktopStewardID {
+				owner = a.tr("管家")
+			}
+			a.note(fmt.Sprintf(a.tr("%s已记住 · %s"), owner, memory.Key))
+			a.action("修改或忘记").OnClick(tap(func() { a.openAgentMemories(s.AgentID, memory.Key) }))
+		})
 	})
 }
 

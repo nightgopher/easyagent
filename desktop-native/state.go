@@ -31,7 +31,8 @@ type nativePlanEntry struct{ Content, Status string }
 
 type session struct {
 	WebContext, sentWebContext                   *webContext `json:"-"`
-	ExternalAgent, ExternalSessionID             string
+	ExternalAgent, sentExternalAgent             string
+	externalChoice                               bool
 	TasksCollapsed                               bool
 	TaskRunID, TaskState                         string
 	ReviewPoll                                   time.Time
@@ -97,27 +98,27 @@ type session struct {
 }
 
 type preview struct {
-	PhonePair                                                             phonePairState
-	UpdaterReady                                                          bool
-	Window                                                                *mygo.Window
-	Live                                                                  *liveState
-	Settings                                                              settingsState
-	Wallpaper                                                             wallpaperState
-	Sessions                                                              []*session
-	Active                                                                int
-	NextID                                                                int
-	Search                                                                string
-	Archived                                                              bool
-	Sidebar                                                               bool
-	MobileSettingsMenu                                                    bool
-	PhoneHostEditor                                                       bool
-	PhoneTools                                                            bool
-	Workbench                                                             bool
-	ModelMenu, PermissionMenu, MoreMenu, HostMenu, SlashMenu, ContextMenu bool
-	ModelSearch                                                           string
-	Permission                                                            string
-	Composer                                                              ui.Element
-	ReturnToComposer                                                      bool
+	PhonePair                                                                           phonePairState
+	UpdaterReady                                                                        bool
+	Window                                                                              *mygo.Window
+	Live                                                                                *liveState
+	Settings                                                                            settingsState
+	Wallpaper                                                                           wallpaperState
+	Sessions                                                                            []*session
+	Active                                                                              int
+	NextID                                                                              int
+	Search                                                                              string
+	Archived                                                                            bool
+	Sidebar                                                                             bool
+	MobileSettingsMenu                                                                  bool
+	PhoneHostEditor                                                                     bool
+	PhoneTools                                                                          bool
+	Workbench                                                                           bool
+	ModelMenu, PermissionMenu, MoreMenu, HostMenu, SlashMenu, ContextMenu, ComposerMenu bool
+	ModelSearch                                                                         string
+	Permission                                                                          string
+	Composer                                                                            ui.Element
+	ReturnToComposer                                                                    bool
 }
 
 const demoIntro = "可以。主会话页已经用 **Go + MyGo 原生控件**复刻，继续沿用青夜配色和现在的布局。\n\n这次先把最常用的交互打通：\n\n- **会话与草稿**：搜索、切换、新建、归档和从回复分支。\n- **消息与工具**：原生 Markdown、代码复制、流式输出与停止。\n- **输入与审批**：模型选择、斜杠命令、允许一次与拒绝。\n\n输入 `/approval` 可以试一次工具审批；也可以直接发消息，体验模拟流式回复。\n\n这是独立预览，消息和工具使用演示数据。关闭后不保存，不会调用模型或操作你的文件。"
@@ -172,6 +173,7 @@ func (a *preview) selectSession(id int) {
 	a.ModelMenu = false
 	a.PermissionMenu = false
 	a.MoreMenu = false
+	a.ComposerMenu = false
 	a.SlashMenu = false
 	if a.Live != nil {
 		a.loadSession(a.current())
@@ -335,6 +337,7 @@ func (a *preview) completeCommand(s *session) {
 
 func (a *preview) toggleMenu(open *bool) {
 	next := !*open
+	a.ComposerMenu = false
 	a.ModelMenu, a.PermissionMenu, a.MoreMenu, a.HostMenu, a.SlashMenu, a.ContextMenu = false, false, false, false, false, false
 	*open = next
 }

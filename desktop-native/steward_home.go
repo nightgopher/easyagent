@@ -10,10 +10,11 @@ import (
 )
 
 const overviewKey = "steward-task/overview/all"
+const overviewPath = "/work?view=all&limit=30"
 
 func (a *preview) refreshOverview() {
 	if a.Live.Connected && !a.Live.Loading[overviewKey] {
-		a.resource(overviewKey, "/work?view=all&limit=30")
+		a.resource(overviewKey, overviewPath)
 	}
 }
 
@@ -93,10 +94,7 @@ func (a *preview) stewardHome(c *session) {
 				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(5)).Children(func() {
 					ui.Text(item.Title).Style(s.FontSize(14), s.FontWeight(500), s.MaxLines(1))
 					ui.Text(live(func() string {
-						owner := a.businessAgentName(item.AgentID)
-						if owner == "" {
-							owner = "编程助手"
-						}
+						owner := a.workOwner(item)
 						detail := item.Progress
 						if detail == "" {
 							detail = item.Question
@@ -110,11 +108,7 @@ func (a *preview) stewardHome(c *session) {
 						return owner
 					})).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
 				})
-				label := stewardAttentionLabel(item)
-				if item.Attention == "" && item.RunState == "completed" {
-					label = "本轮结束"
-				}
-				a.accentBadge(label)
+				a.accentBadge(workLabel(item))
 				if !item.SessionMissing && item.SessionID != "" {
 					flatButton("arrow-right", "查看").OnClick(tap(func() { a.openWorkSession(item) }))
 				}

@@ -219,7 +219,7 @@ func (s *Server) pumpQueue(id string) {
 		return
 	}
 	item := q.Items[0]
-	run, duplicate, err := s.startRun(id, item.Prompt, queueRequestID(id, item.ID), item.Inputs)
+	run, duplicate, err := s.admitRun(id, item.Prompt, queueRequestID(id, item.ID), "", item.Inputs)
 	if err != nil {
 		var failure *runAdmissionError
 		if errors.As(err, &failure) && failure.code == "invalid_context" {
@@ -269,7 +269,7 @@ func (s *Server) messageQueueHTTP(w http.ResponseWriter, r *http.Request) {
 		var mutation queueMutation
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 160*1024))
 		decoder.DisallowUnknownFields()
-		if decoder.Decode(&mutation) != nil {
+		if decoder.Decode(&mutation) != nil || mutation.Inputs.ExternalAgent != "" {
 			writeError(w, 400, "invalid queue operation")
 			return
 		}

@@ -41,6 +41,7 @@ func TestNativeCoreStewardPolicyControls(t *testing.T) {
 	a.openSettings("steward")
 	waitNative(t, a, func() bool { return a.Live.Data["steward-policy"] != nil })
 	tt := ui.NewTester(a.View, 1240, 820)
+	click(t, tt, "管家高级选项")
 	click(t, tt, "允许多专家并行")
 	waitNative(t, a, func() bool { return boolean(a.policy()["single"]) })
 	tt.Frame()
@@ -68,12 +69,13 @@ func TestSettingsSidebarSpacingAndScroll(t *testing.T) {
 		a := newPreview()
 		a.openSettings("connectors")
 		tt := ui.NewTester(a.View, size.width, size.height)
-		first, ok := tt.Find("常规")
+		first, ok := tt.Find("常规与用量")
 		if !ok || first.H != size.row {
 			t.Fatalf("sidebar at %.0f: %+v", size.height, first)
 		}
 		tt.Scroll(ui.Point{X: first.X + first.W/2, Y: first.Y + first.H/2}, 0, 1000)
 		tt.Frame()
+		click(t, tt, "高级")
 		last, ok := tt.Find("动态工作流")
 		if !ok || last.Y+last.H > size.height || last.H != size.row {
 			t.Fatalf("last row at %.0f: %+v", size.height, last)
@@ -165,5 +167,82 @@ func TestFeishuSetupFirstScreen(t *testing.T) {
 		if !tt.HasText("App Secret") {
 			t.Fatal("manual connection missing")
 		}
+	}
+}
+
+func TestStewardSimpleDefaultsAndVisiblePreference(t *testing.T) {
+	a := alignmentPreview(t)
+	l := a.Live
+	l.Connected = true
+	a.Settings.Open, a.Settings.Tab = true, "steward"
+	l.Data["steward-policy"] = map[string]any{}
+	l.Data["business-delegation"] = map[string]any{"enabled": true, "memory": map[string]any{"id": "delegation", "content": "开发请用 Codex", "version": 3}}
+	tt := ui.NewTester(a.View, 900, 680)
+	if !tt.HasText("完成通知") || !tt.HasText("忘记偏好") || tt.HasText("允许多专家并行") || tt.HasText("管家专属模型") || tt.HasText("初审失败后重试") {
+		t.Fatal("basic view must focus on preference, delegation and notifications")
+	}
+	click(t, tt, "忘记偏好")
+	if l.Confirm == nil || l.Loading["business-delegation"] {
+		t.Fatal("forget must ask before deleting")
+	}
+	l.Confirm = nil
+	touch()
+	tt.Frame()
+	click(t, tt, "管家高级选项")
+	if !tt.HasText("管家专属模型") || !tt.HasText("允许多专家并行") {
+		t.Fatal("advanced controls lost")
+	}
+	click(t, tt, "委派偏好内容")
+	tt.Type("，写文档请用 Antigravity")
+	tt.Frame()
+	a.closeSettings()
+	if l.Confirm == nil || !a.Settings.Open {
+		t.Fatal("preference edit lost without confirmation")
+	}
+}
+
+func TestSettingsPrimaryNavigationAndSearch(t *testing.T) {
+	a := alignmentPreview(t)
+	a.Settings.Open, a.Settings.Tab = true, "general"
+	a.current().Draft = "未发送"
+	tt := ui.NewTester(a.View, 900, 640)
+	for _, label := range []string{"常规与用量", "外观", "对话助手", "个人管家", "记忆与资料", "连接与设备", "权限", "高级"} {
+		if r, ok := tt.Find(label); !ok || r.H < 28 || r.Y+r.H > 640 {
+			t.Fatalf("missing or clipped section %s: %+v", label, r)
+		}
+	}
+	if tt.HasText("自动触发器") || tt.HasText("手机远程访问") {
+		t.Fatal("all details should not be expanded")
+	}
+	click(t, tt, "对话助手")
+	click(t, tt, "外部 Agent")
+	if a.Settings.Tab != "external-agents" {
+		t.Fatal(a.Settings.Tab)
+	}
+	click(t, tt, "搜索设置")
+	tt.Type("电脑控制")
+	click(t, tt, "电脑控制")
+	if a.Settings.Tab != "experiments" || a.current().Draft != "未发送" {
+		t.Fatal("direct search must preserve the active draft")
+	}
+}
+
+func TestMemoryHubWithoutExperts(t *testing.T) {
+	a := alignmentPreview(t)
+	a.Live.Connected = true
+	a.Settings.Open, a.Settings.Tab = true, "memory-knowledge"
+	tt := ui.NewTester(a.View, 994, 786)
+	for _, label := range []string{"普通对话", "个人管家记忆", "专家记忆", "可查阅的资料"} {
+		if !tt.HasText(label) {
+			t.Fatalf("missing memory owner or source %s", label)
+		}
+	}
+	click(t, tt, "个人管家记忆")
+	if !tt.HasText("管理委派偏好") || tt.HasText("先创建一个专家，再为它保存记忆。") {
+		t.Fatal("a steward should never require creating an expert")
+	}
+	click(t, tt, "管理委派偏好")
+	if a.Settings.Tab != "steward" {
+		t.Fatal("steward preferences not accessible")
 	}
 }

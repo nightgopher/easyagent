@@ -270,137 +270,133 @@ func (a *preview) businessAgentEditor() {
 	ui.Show(live(func() bool { return !(v.ID != "" && s.AgentEditorTab == "memory") }), func() {
 		a.input("专家名称", &v.Name, "例如：客户反馈助手", false)
 		a.multiline("角色说明", &v.Instructions, 4, 10)
-		a.note("说明它的职责、处理方式和边界。它会使用自己的记忆与知识授权。")
-		ui.Row().Style(style.Wrap(true), style.Gap(12)).Children(func() {
-			ui.Column().Style(style.Basis(240), style.Grow(1), style.MinWidth(0)).Children(func() { a.input("默认模型（可选）", &v.Model, "留空使用主机默认模型", false) })
-			ui.Column().Style(style.Basis(240), style.Grow(1), style.MinWidth(0)).Children(func() { a.input("工作目录（可选）", &v.Workspace, "留空自动建立专属目录", false) })
-		})
-		a.note("路径属于当前运行主机。修改工作目录后，需要重新开始会话。")
 		checkbox(&v.MemoryEnabled, a.tr("启用独立记忆"))
-		checkbox(&v.Disabled, a.tr("停用此专家"))
-		a.heading("知识来源")
-		a.renderResourceFeedback("knowledge-sources", a.refreshBusiness)
-		ui.Show(live(func() bool { return !(a.resourceFeedback("knowledge-sources", a.refreshBusiness)) }), func() {
-			sources := a.knowledgeSources()
-			ui.Show(live(func() bool { return len(sources) == 0 }), func() {
-
-				a.note("尚未配置来源。先在“记忆与知识”中添加目录，再回来绑定。")
-
-			}, func() {
-
-				a.note("默认只读检索；如需写入或人工发布，请先在「记忆与知识」中开启对应来源的「允许人工发布知识文档」。")
-
+		a.note("开启后，这位专家能在自己的对话间记住偏好。普通对话和管家的记忆分开保存。")
+		if v.ID != "" {
+			checkbox(&v.Disabled, a.tr("停用此专家"))
+		} else {
+			a.note("默认可在工作目录读写文件，仍需遵守主机权限。可在「工具与技能」中调整。")
+		}
+		a.businessFooter("保存专家", func() bool { return strings.TrimSpace(v.Name) != "" && strings.TrimSpace(v.Instructions) != "" }, a.saveBusinessAgent)
+		nativeDisclosure("expert-details", a.tr("模型、目录与资料"), func() {
+			ui.Row().Style(style.Wrap(true), style.Gap(12)).Children(func() {
+				ui.Column().Style(style.Basis(240), style.Grow(1), style.MinWidth(0)).Children(func() { a.input("默认模型（可选）", &v.Model, "留空使用主机默认模型", false) })
+				ui.Column().Style(style.Basis(240), style.Grow(1), style.MinWidth(0)).Children(func() { a.input("工作目录（可选）", &v.Workspace, "留空自动建立专属目录", false) })
 			})
-			known := map[string]bool{}
-			ui.For(indexedItems(live(func() []nativeKnowledgeSource { return sources })), func(row indexed[nativeKnowledgeSource]) int { return row.Index }, func(row indexed[nativeKnowledgeSource]) {
-				_, source := row.Index, row.Item
+			a.note("路径属于当前运行主机。修改工作目录后，需要重新开始会话。")
+			a.heading("知识来源")
+			a.renderResourceFeedback("knowledge-sources", a.refreshBusiness)
+			ui.Show(live(func() bool { return !(a.resourceFeedback("knowledge-sources", a.refreshBusiness)) }), func() {
+				sources := a.knowledgeSources()
+				ui.Show(live(func() bool { return len(sources) == 0 }), func() {
 
-				known[source.ID] = true
-				access := "none"
-				for _, b := range v.Knowledge {
-					if b.SourceID == source.ID {
-						access = b.Access
+					a.note("尚未配置来源。先在「记忆与资料」中添加目录，再回来绑定。")
+
+				}, func() {
+
+					a.note("默认只读检索。如需人工发布，请先在「记忆与资料」中为该来源开启「允许人工发布知识文档」。")
+
+				})
+				known := map[string]bool{}
+				ui.For(indexedItems(live(func() []nativeKnowledgeSource { return sources })), func(row indexed[nativeKnowledgeSource]) int { return row.Index }, func(row indexed[nativeKnowledgeSource]) {
+					_, source := row.Index, row.Item
+
+					known[source.ID] = true
+					access := "none"
+					for _, b := range v.Knowledge {
+						if b.SourceID == source.ID {
+							access = b.Access
+						}
 					}
-				}
-				ui.Row().Key(source.ID).Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
-					ui.Column().Style(style.Basis(180), style.Grow(1), style.MinWidth(0)).Children(func() {
-						ui.Text(live(func() string { return source.Name })).Style(style.FontSize(12))
-						ui.Show(live(func() bool { return source.Disabled }), func() {
+					ui.Row().Key(source.ID).Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+						ui.Column().Style(style.Basis(180), style.Grow(1), style.MinWidth(0)).Children(func() {
+							ui.Text(live(func() string { return source.Name })).Style(style.FontSize(12))
+							ui.Show(live(func() bool { return source.Disabled }), func() {
 
-							a.note("来源已停用，请取消绑定或先启用来源。")
+								a.note("来源已停用，请取消绑定或先启用来源。")
 
+							})
 						})
-					})
-					choices := []businessChoice{{"none", "不绑定"}, {"read", "只读检索"}}
-					if source.Writable {
-						choices = append(choices, businessChoice{"write", "检索与人工发布"})
-					}
-					if access == "write" && !source.Writable {
-						choices = append(choices, businessChoice{"write", "写入权限已撤销"})
-					}
-					a.businessSelect("知识权限："+source.Name, &access, choices).OnChange(tap(func() {
-						v.Knowledge = slices.DeleteFunc(v.Knowledge, func(b nativeKnowledgeBinding) bool { return b.SourceID == source.ID })
-						if access != "none" {
-							v.Knowledge = append(v.Knowledge, nativeKnowledgeBinding{source.ID, access})
+						choices := []businessChoice{{"none", "不绑定"}, {"read", "只读检索"}}
+						if source.Writable {
+							choices = append(choices, businessChoice{"write", "检索与人工发布"})
 						}
-					}))
-				})
-
-			})
-			ui.For(indexedItems(live(func() []nativeKnowledgeBinding { return v.Knowledge })), func(slot indexed[nativeKnowledgeBinding]) int { return slot.Index }, func(slot indexed[nativeKnowledgeBinding]) {
-				_, binding := slot.Index, slot.Item
-
-				ui.Show(live(func() bool { return !known[binding.SourceID] }), func() {
-
-					a.note(live(func() string { return "不可用来源：" + binding.SourceID }))
-					a.action("移除不可用绑定").OnClick(tap(func() {
-						v.Knowledge = slices.DeleteFunc(v.Knowledge, func(b nativeKnowledgeBinding) bool { return b.SourceID == binding.SourceID })
-					}))
-
-				})
-
-			})
-			ui.Show(live(func() bool { return s.Advanced }), func() {
-				flatButton("chevron-down", live(func() string { return a.tr("工具与技能") })).Style(style.Justify(style.Start), style.Padding(10, 0)).OnClick(tap(func() { s.Advanced = false }))
-			}, func() {
-				flatButton("chevron-right", live(func() string { return a.tr("工具与技能") })).Style(style.Justify(style.Start), style.Padding(10, 0)).OnClick(tap(func() { s.Advanced = true }))
-			})
-			ui.Show(live(func() bool { return s.Advanced }), func() {
-
-				labels := []string{"读取工作区文件", "写入工作区文件", "向用户提问", "获取当前时间", "按需发现已授权工具", "读取网页（需主机开启）", "搜索网页（需主机开启）", "查询当前主机全部跟进任务", "搜索当前主机全部会话（含归档）", "查看当前主机 Agent 目录", "按用户要求结束跟进任务（管家）"}
-				ui.Row().Style(style.Wrap(true), style.Gap(12)).Children(func() {
-					ui.For(indexedItems(live(func() []string { return businessBaseTools })), func(place indexed[string]) int { return place.Index }, func(place indexed[string]) {
-						i, name := place.Index, place.Item
-
-						if name == "host_work_close" && v.ID != "agent-steward" {
-							return
+						if access == "write" && !source.Writable {
+							choices = append(choices, businessChoice{"write", "写入权限已撤销"})
 						}
-						on := ui.NewSignal(slices.Contains(v.Tools, name))
-						ui.Watch(live(func() bool { return slices.Contains(v.Tools, name) }), func(value, _ bool) { on.Set(value) })
-						ui.Checkbox(on, a.tr(labels[i])).Key(name).OnChange(tap(func() {
-							v.Tools = slices.DeleteFunc(v.Tools, func(x string) bool { return x == name })
-							if on.Peek() {
-								v.Tools = append(v.Tools, name)
+						a.businessSelect("知识权限："+source.Name, &access, choices).OnChange(tap(func() {
+							v.Knowledge = slices.DeleteFunc(v.Knowledge, func(b nativeKnowledgeBinding) bool { return b.SourceID == source.ID })
+							if access != "none" {
+								v.Knowledge = append(v.Knowledge, nativeKnowledgeBinding{source.ID, access})
 							}
+						}))
+					})
+
+				})
+				ui.For(indexedItems(live(func() []nativeKnowledgeBinding { return v.Knowledge })), func(slot indexed[nativeKnowledgeBinding]) int { return slot.Index }, func(slot indexed[nativeKnowledgeBinding]) {
+					_, binding := slot.Index, slot.Item
+
+					ui.Show(live(func() bool { return !known[binding.SourceID] }), func() {
+
+						a.note(live(func() string { return "不可用来源：" + binding.SourceID }))
+						a.action("移除不可用绑定").OnClick(tap(func() {
+							v.Knowledge = slices.DeleteFunc(v.Knowledge, func(b nativeKnowledgeBinding) bool { return b.SourceID == binding.SourceID })
 						}))
 
 					})
-				})
-				a.multiline("额外工具名称（每行一个）", &s.ExtraTools, 2, 4)
-				a.note("仅填写主机已提供的扩展或 MCP 工具名称。主机权限与 MCP 授权仍会生效。")
-				a.multiline("绑定技能名称（每行一个）", &s.SkillNames, 2, 4)
-				groups := groupLocalSkills(list(object(a.Live.Data[localSkillsKey])["skills"]))
-				ui.Show(live(func() bool { return len(groups) > 0 }), func() {
-
-					a.note("可从当前主机的技能中选择：")
 
 				})
-				ui.Row().Style(style.Wrap(true), style.Gap(12)).Children(func() {
-					ui.For(indexedItems(live(func() []localSkillGroup { return groups })), func(pair indexed[localSkillGroup]) int { return pair.Index }, func(pair indexed[localSkillGroup]) {
-						_, g := pair.Index, pair.Item
-
-						name := derived(func() string { return str(g.Skill["name"]) })
-						on := ui.NewSignal(slices.Contains(businessLines(s.SkillNames), name.Peek()))
-						ui.Watch(live(func() bool { return slices.Contains(businessLines(s.SkillNames), name.Get()) }), func(value, _ bool) { on.Set(value) })
-						ui.Checkbox(on, name.Peek()).Key(name.Peek()).Disabled(live(func() bool { return !boolean(g.Skill["enabled"]) })).OnChange(tap(func() {
-							names := businessLines(s.SkillNames)
-							names = slices.DeleteFunc(names, func(x string) bool { return x == name.Get() })
-							if on.Peek() {
-								names = append(names, name.Get())
-							}
-							s.SkillNames = strings.Join(names, "\n")
-						}))
-
-					})
-				})
-				a.note("绑定技能会加载摘要，并按需读取正文；技能不会扩大工具权限。")
 
 			})
-			a.businessFooter("保存专家", func() bool { return strings.TrimSpace(v.Name) != "" && strings.TrimSpace(v.Instructions) != "" }, a.saveBusinessAgent)
-		}, func() {
+		})
+		nativeDisclosure("expert-tools", a.tr("工具与技能"), func() {
+			labels := []string{"读取工作区文件", "写入工作区文件", "向用户提问", "获取当前时间", "按需发现已授权工具", "读取网页（需主机开启）", "搜索网页（需主机开启）", "查询当前主机全部跟进任务", "搜索当前主机全部会话（含归档）", "查看当前主机 Agent 目录", "按用户要求结束跟进任务（管家）"}
+			ui.Row().Style(style.Wrap(true), style.Gap(12)).Children(func() {
+				ui.For(indexedItems(live(func() []string { return businessBaseTools })), func(place indexed[string]) int { return place.Index }, func(place indexed[string]) {
+					i, name := place.Index, place.Item
 
-			return
+					if name == "host_work_close" && v.ID != "agent-steward" {
+						return
+					}
+					on := ui.NewSignal(slices.Contains(v.Tools, name))
+					ui.Watch(live(func() bool { return slices.Contains(v.Tools, name) }), func(value, _ bool) { on.Set(value) })
+					ui.Checkbox(on, a.tr(labels[i])).Key(name).OnChange(tap(func() {
+						v.Tools = slices.DeleteFunc(v.Tools, func(x string) bool { return x == name })
+						if on.Peek() {
+							v.Tools = append(v.Tools, name)
+						}
+					}))
 
+				})
+			})
+			a.multiline("额外工具名称（每行一个）", &s.ExtraTools, 2, 4)
+			a.note("仅填写主机已提供的扩展或 MCP 工具名称。主机权限与 MCP 授权仍会生效。")
+			a.multiline("绑定技能名称（每行一个）", &s.SkillNames, 2, 4)
+			groups := groupLocalSkills(list(object(a.Live.Data[localSkillsKey])["skills"]))
+			ui.Show(live(func() bool { return len(groups) > 0 }), func() {
+
+				a.note("可从当前主机的技能中选择：")
+
+			})
+			ui.Row().Style(style.Wrap(true), style.Gap(12)).Children(func() {
+				ui.For(indexedItems(live(func() []localSkillGroup { return groups })), func(pair indexed[localSkillGroup]) int { return pair.Index }, func(pair indexed[localSkillGroup]) {
+					_, g := pair.Index, pair.Item
+
+					name := derived(func() string { return str(g.Skill["name"]) })
+					on := ui.NewSignal(slices.Contains(businessLines(s.SkillNames), name.Peek()))
+					ui.Watch(live(func() bool { return slices.Contains(businessLines(s.SkillNames), name.Get()) }), func(value, _ bool) { on.Set(value) })
+					ui.Checkbox(on, name.Peek()).Key(name.Peek()).Disabled(live(func() bool { return !boolean(g.Skill["enabled"]) })).OnChange(tap(func() {
+						names := businessLines(s.SkillNames)
+						names = slices.DeleteFunc(names, func(x string) bool { return x == name.Get() })
+						if on.Peek() {
+							names = append(names, name.Get())
+						}
+						s.SkillNames = strings.Join(names, "\n")
+					}))
+
+				})
+			})
+			a.note("绑定技能会加载摘要，并按需读取正文；技能不会扩大工具权限。")
 		})
 	}, func() {
 
@@ -419,36 +415,44 @@ func (a *preview) businessAgentEditor() {
 func (a *preview) memoryKnowledgeSettings() {
 	ui.Show(live(func() bool { return !(a.Live == nil) }), func() {
 		s := &a.Settings.Business
-		ui.Row().Style(style.Gap(4)).Children(func() {
-			ui.For(indexedItems(func() []businessChoice {
-				return []businessChoice{{"sources", "知识来源"}, {"memories", "Agent 记忆"}}
-			}), func(entry indexed[businessChoice]) int { return entry.Index }, func(entry indexed[businessChoice]) {
-				_, tab := entry.Index, entry.Item
-
-				btn := a.action(live(func() string { return tab.Label })).Style(style.When(live(func() bool { return (s.Tab == tab.ID || (s.Tab != "memories" && tab.ID == "sources")) }), style.Background(style.Palette.Accent.Alpha(.12)), style.TextColor(style.Palette.Accent)))
-
-				btn.OnClick(tap(func() {
+		ui.Row().Style(style.Gap(6), style.Wrap(true)).Children(func() {
+			for _, tab := range []businessChoice{{"profile", "普通对话"}, {"steward", "个人管家记忆"}, {"memories", "专家记忆"}, {"sources", "可查阅的资料"}} {
+				active := live(func() bool {
+					if s.Tab == "memories" && s.MemoryAgentID == desktopStewardID {
+						return tab.ID == "steward"
+					}
+					return s.Tab == tab.ID || s.Tab == "" && tab.ID == "sources"
+				})
+				selectedButton(a.action(tab.Label), active).OnClick(tap(func() {
+					if active() {
+						return
+					}
 					a.businessNavigate(func() {
 						s.closeEditors()
-						if s.Tab != tab.ID {
-							a.Settings.Notice, a.Settings.Error = "", ""
-						}
+						a.Settings.Notice, a.Settings.Error = "", ""
 						s.Tab = tab.ID
-						if tab.ID == "memories" {
-							if s.MemoryAgentID == "" {
-								agents := a.businessAgents()
-								if len(agents) > 0 {
-									s.MemoryAgentID = agents[0].ID
+						switch tab.ID {
+						case "profile":
+							a.resource("profile", "/profile")
+						case "steward":
+							s.Tab = "memories"
+							a.selectMemoryAgent(desktopStewardID)
+						case "memories":
+							id := ""
+							for _, agent := range a.businessAgents() {
+								if agent.ID != desktopStewardID {
+									id = agent.ID
+									break
 								}
 							}
-							a.loadAgentMemories()
+							a.selectMemoryAgent(id)
 						}
 					})
 				}))
-
-			})
+			}
 		})
-		ui.Show(live(func() bool { return !(s.Tab == "memories") }), func() {
+		ui.Show(live(func() bool { return s.Tab == "profile" }), a.profileFacts)
+		ui.Show(live(func() bool { return s.Tab != "memories" && s.Tab != "profile" }), func() {
 			ui.Show(live(func() bool { return !(s.SourceEditor) }), func() {
 				ui.Show(live(func() bool { return !(s.BrowseSourceID != "") }), func() {
 					ui.Row().Style(style.Gap(8)).Children(func() {
@@ -529,12 +533,8 @@ func (a *preview) memoryKnowledgeSettings() {
 				return
 
 			})
-		}, func() {
-
-			a.agentMemorySettings()
-			return
-
 		})
+		ui.Show(live(func() bool { return s.Tab == "memories" }), a.agentMemorySettings)
 	}, func() {
 
 		a.note("连接运行主机后，可配置知识来源并管理 Agent 的独立记忆。")
@@ -625,7 +625,24 @@ func (a *preview) readSourceDocument(path string) {
 	a.resource("knowledge-document", "/knowledge/sources/"+url.PathEscape(s.BrowseSourceID)+"/document"+query(map[string]string{"path": path}))
 }
 func (a *preview) agentMemorySettings() {
-	a.renderAgentMemoryPanel(true)
+	s := &a.Settings.Business
+	l := a.Live
+	remountOn(live(func() string {
+		return fmt.Sprintf("%s/%d/%t", s.MemoryAgentID, l.Versions["business-agents"], l.Loading["business-agents"])
+	}), func() {
+		if s.MemoryAgentID == desktopStewardID {
+			ui.Show(live(func() bool { return !s.MemoryEditor && !s.Publishing }), func() {
+				a.action("管理委派偏好").Style(style.AlignSelf(style.Start)).OnClick(tap(func() { a.openSettings("steward") }))
+			})
+			if !slices.ContainsFunc(a.businessAgents(), func(v nativeBusinessAgent) bool { return v.ID == desktopStewardID }) && l.Data["agent-memories"] == nil && !l.Loading["agent-memories"] {
+				a.note("可以直接告诉管家想长期记住的偏好。")
+				return
+			}
+			a.renderAgentMemoryPanel(false)
+			return
+		}
+		a.renderAgentMemoryPanel(true)
+	})
 }
 func (a *preview) renderAgentMemoryPanel(showAgentPicker bool) {
 	s := &a.Settings.Business
@@ -635,7 +652,9 @@ func (a *preview) renderAgentMemoryPanel(showAgentPicker bool) {
 			enabled := false
 			found := false
 			for _, v := range a.businessAgents() {
-				choices = append(choices, businessChoice{v.ID, v.Name})
+				if v.ID != desktopStewardID {
+					choices = append(choices, businessChoice{v.ID, v.Name})
+				}
 				if v.ID == s.MemoryAgentID {
 					enabled = v.MemoryEnabled && !v.Disabled
 					found = true
@@ -657,14 +676,14 @@ func (a *preview) renderAgentMemoryPanel(showAgentPicker bool) {
 					})
 				}, func() {
 
-					a.note("先创建一个专家，再为它保存记忆。")
+					a.note("还没有自定义专家。个人偏好请在「普通对话」或「个人管家记忆」查看。")
 					a.action("管理专家").Style(style.AlignSelf(style.Start)).OnClick(tap(func() { a.openSettings("agents") }))
 					return
 
 				})
 			} else {
 				ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
-					a.note("管理此 Agent 的独立记忆，支持手动添加、修正、删除或整理为知识文档。")
+					a.note("此处只显示当前助手的独立记忆。发布为知识文档前需另行确认。")
 					ui.Spacer()
 					a.primary("添加记忆").Disabled(!enabled || !a.Live.Connected).OnClick(tap(func() { a.editAgentMemory(nativeAgentMemory{}) }))
 					a.action("刷新").Disabled(live(func() bool { return s.MemoryAgentID == "" })).OnClick(tap(a.loadAgentMemories))
@@ -683,11 +702,13 @@ func (a *preview) renderAgentMemoryPanel(showAgentPicker bool) {
 				a.renderResourceFeedback("agent-memories", a.loadAgentMemories)
 				ui.Show(live(func() bool { return !(a.resourceFeedback("agent-memories", a.loadAgentMemories)) }), func() {
 					data := derived(func() map[string]any { return object(a.Live.Data["agent-memories"]) })
-					memories := businessDecode[[]nativeAgentMemory](data.Peek()["memories"])
-					if len(memories) == 0 {
+					memories := ui.NewMemoFunc(func() []nativeAgentMemory {
+						return businessDecode[[]nativeAgentMemory](data.Get()["memories"])
+					}, nil)
+					ui.Show(func() bool { return len(memories.Get()) == 0 }, func() {
 						a.note("还没有匹配的记忆。可以手动添加，或在对话中明确告诉这个 Agent 需要记住的事实。")
-					}
-					ui.For(indexedItems(func() []nativeAgentMemory { return memories }), func(entry indexed[nativeAgentMemory]) int { return entry.Index }, func(entry indexed[nativeAgentMemory]) {
+					})
+					ui.For(indexedItems(memories.Get), func(entry indexed[nativeAgentMemory]) int { return entry.Index }, func(entry indexed[nativeAgentMemory]) {
 						_, m := entry.Index, entry.Item
 
 						// TODO(mygo 1.0): .Background(style.Palette.Surface.Alpha(.88)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -735,7 +756,7 @@ func (a *preview) renderAgentMemoryPanel(showAgentPicker bool) {
 					ui.Row().Style(style.Gap(8)).Children(func() {
 						a.action("上一页").Disabled(live(func() bool { return s.MemoryOffset == 0 || a.Live.Loading["agent-memories"] })).OnClick(tap(func() { s.MemoryOffset = max(0, s.MemoryOffset-50); a.loadAgentMemories() }))
 						a.note(live(func() string { return fmt.Sprintf("第 %d 页", s.MemoryOffset/50+1) }))
-						a.action("下一页").Disabled(live(func() bool { return !boolean(data.Peek()["has_more"]) || a.Live.Loading["agent-memories"] })).OnClick(tap(func() { s.MemoryOffset += 50; a.loadAgentMemories() }))
+						a.action("下一页").Disabled(live(func() bool { return !boolean(data.Get()["has_more"]) || a.Live.Loading["agent-memories"] })).OnClick(tap(func() { s.MemoryOffset += 50; a.loadAgentMemories() }))
 					})
 				}, func() {
 
@@ -744,7 +765,7 @@ func (a *preview) renderAgentMemoryPanel(showAgentPicker bool) {
 				})
 			}, func() {
 
-				a.note("请选择一个 Agent 查看记忆。")
+				a.note("请选择要查看的专家。")
 				return
 
 			})
@@ -765,6 +786,7 @@ func (a *preview) memoryEditor() {
 	s := &a.Settings.Business
 	m := &s.Memory
 	a.heading(live(func() string { return "保存记忆 · " + a.businessAgentName(s.MemoryAgentID) }))
+	a.note("记忆只保存在所选助手名下。选择「仅当前工作区」可进一步限制使用范围。")
 	a.input("记忆标题", &m.Key, "例如：周报格式", false).Disabled(live(func() bool { return m.ID != "" }))
 	a.multiline("记忆内容", &m.Content, 4, 10)
 	ui.Show(live(func() bool { return m.ID == "" }), func() {

@@ -629,7 +629,9 @@ func (a *preview) receive(e envelope) {
 		inBottomTolerance := s.Scroll.MaxY() <= 0 || s.Scroll.Y() >= s.Scroll.MaxY()-40
 		cooldownActive := now.Before(s.ScrollCooldown)
 		following := inBottomTolerance && !cooldownActive
-		if e.Type == "accepted" && e.RequestID == s.PendingRequest || e.Type == "snapshot" && e.Run != nil && e.Run.RequestID == s.PendingRequest {
+		accepted := e.Type == "accepted" && e.RequestID == s.PendingRequest
+		recovered := (e.Type == "snapshot" || e.Type == "replay") && e.Run != nil && e.Run.RequestID == s.PendingRequest
+		if s.PendingRequest != "" && (accepted || recovered) {
 			if s.Draft == s.SentDraft {
 				s.Draft = ""
 				s.Attachments = nil
@@ -644,6 +646,9 @@ func (a *preview) receive(e envelope) {
 		}
 		if e.Type == "error" && e.RequestID == s.PendingRequest {
 			s.Sending = false
+			if e.Code == "unknown_type" && s.sentExternalAgent != "" {
+				e.Message = "运行主机版本过旧，请升级后再使用外部 Agent。草稿已保留"
+			}
 			l.Error = e.Message
 		}
 		wasRunning, previousRun := s.Running, s.runID()
@@ -686,7 +691,7 @@ func (a *preview) subscribe(s *session) {
 	a.background(func(context.Context, *backendClient) (any, error) { return nil, b.send(value) }, nil)
 }
 
-const unconfiguredModelNotice = "尚未配置默认模型，请先在模型连接中选择并配置服务。"
+const unconfiguredModelNotice = "登录 ChatGPT，或使用这台电脑上已有的助手。"
 
 func (a *preview) refreshModels() {
 	a.operation("model-list", "GET", "/models", nil, func(v any) {
@@ -926,6 +931,7 @@ func (a *preview) createBoundSession(draft, workspace, application, agentID stri
 			s.WebContext = origin.WebContext
 			s.Attachments = origin.Attachments
 			s.FileReferences = origin.FileReferences
+			s.ExternalAgent, s.externalChoice = origin.ExternalAgent, origin.externalChoice
 			s.SelectedTeam = origin.SelectedTeam
 			s.SelectedExpertID, s.SelectedExpertName = origin.SelectedExpertID, origin.SelectedExpertName
 			for i, item := range a.Sessions {
@@ -972,7 +978,7 @@ func (a *preview) submitLive() {
 	s := a.current()
 	s.StewardOverview = false
 	l := a.Live
-	if l.Loading["permission/"+s.RemoteID] {
+	if l.Loading["permission/"+s.RemoteID] || l.Loading["model/"+s.RemoteID] {
 		return
 	}
 	if s.PermissionNeedsApply {
@@ -1017,6 +1023,10 @@ func (a *preview) submitLive() {
 	}
 	if s.ExternalAgent != "" {
 		a.sendExternalAgentPrompt(s, text)
+		return
+	}
+	if a.needsConversationSetup(s) && !strings.HasPrefix(text, "/") {
+		a.openConversationSetup()
 		return
 	}
 	if s.SelectedExpertID != "" {
@@ -1104,13 +1114,24 @@ func (a *preview) sendPromptWithContext(s *session, text, original string, attac
 		})
 		return
 	}
-	if s.PendingRequest == "" || s.SentDraft != original {
+	a.dispatchPrompt(s, text, original, inputs, "")
+}
+
+// A retry belongs to the same executor as well as the same text.
+func (a *preview) dispatchPrompt(s *session, text, original string, inputs map[string]any, external string) {
+	l := a.Live
+	if s.PendingRequest == "" || s.SentDraft != original || s.sentExternalAgent != external {
 		s.PendingRequest = requestID()
 	}
+	s.sentExternalAgent = external
 	s.SentDraft = original
 	s.Sending = true
 	request := s.PendingRequest
 	value := map[string]any{"type": "prompt", "session_id": s.RemoteID, "request_id": request, "prompt": text, "inputs": inputs}
+	if external != "" {
+		value["type"] = "external_prompt"
+		value["external_agent"] = external
+	}
 	a.SlashMenu = false
 	a.background(func(ctx context.Context, b *backendClient) (any, error) {
 		if err := b.send(value); err != nil {
@@ -1221,14 +1242,21 @@ func (a *preview) patchLiveSession(patch map[string]any) {
 }
 func (a *preview) switchLiveModel(name string) {
 	s := a.current()
-	if strings.HasPrefix(name, "ext:") {
-		s.ExternalAgent = strings.TrimPrefix(name, "ext:")
+	if a.Live.Loading["model/"+s.RemoteID] || s.Running || s.Pending || s.Sending {
+		return
+	}
+	if id, external := strings.CutPrefix(name, "ext:"); external {
 		a.ModelMenu = false
+		if !a.canUseExternalAgent(s) {
+			return
+		}
+		s.ExternalAgent, s.externalChoice = id, true
+		s.ExpertPicker, a.SlashMenu = false, false
 		a.ReturnToComposer = true
 		return
 	}
-	s.ExternalAgent = ""
 	if s.RemoteID == "" {
+		s.ExternalAgent, s.externalChoice = "", true
 		s.ModelChosen = true
 		s.Model = name
 		a.ModelMenu = false
@@ -1238,6 +1266,7 @@ func (a *preview) switchLiveModel(name string) {
 	s.InfoVersion++
 	a.operation("model/"+s.RemoteID, "POST", sessionPath(s.RemoteID)+"/model", map[string]any{"model": name}, func(v any) {
 		s.InfoVersion++
+		s.ExternalAgent, s.externalChoice = "", true
 		s.Model = str(object(v)["model"])
 		a.Live.rememberModel(s.Model)
 		a.ModelMenu = false
@@ -1338,6 +1367,9 @@ drained:
 
 func (a *preview) livePermission() string {
 	s := a.current()
+	if s.ExternalAgent != "" {
+		return "外部权限"
+	}
 	mode := s.AccessMode
 	if mode == "" && s.RemoteID == "" && a.Live != nil {
 		mode = str(object(a.Live.Data["permissions"])["default_mode"])

@@ -152,6 +152,17 @@ func (s *Store) SaveMemory(ctx context.Context, agentID, workspace, kind, sessio
 	return scanMemory(db.QueryRowContext(ctx, "SELECT "+memoryColumns+" FROM agent_memories m WHERE m.agent_id=? AND m.id=?", agentID, m.ID))
 }
 
+// AgentMemoryByKey returns the single agent-wide record, including its edit version.
+// A workspace override must never replace a personal preference.
+func (s *Store) AgentMemoryByKey(ctx context.Context, agentID, key string) (Memory, error) {
+	db, err := s.open(ctx)
+	if err != nil {
+		return Memory{}, err
+	}
+	defer func() { _ = db.Close() }()
+	return scanMemory(db.QueryRowContext(ctx, "SELECT "+memoryColumns+" FROM agent_memories m WHERE m.agent_id=? AND m.scope='agent' AND m.workspace='' AND m.key=?", agentID, key))
+}
+
 func (s *Store) GetMemory(ctx context.Context, agentID, id string) (Memory, error) {
 	db, err := s.open(ctx)
 	if err != nil {

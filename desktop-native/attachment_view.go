@@ -148,6 +148,9 @@ func (a *preview) pasteAttachments(clipboard ui.Clipboard, s *session) bool {
 	return false
 }
 func (a *preview) attachClipboardImage(s *session, data []byte) {
+	if a.rejectExternalInput(s) {
+		return
+	}
 	if len(data) > 4<<20 {
 		a.Live.Error = "单个附件必须为 1 字节至 4 MiB"
 		return

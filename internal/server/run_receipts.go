@@ -21,6 +21,8 @@ import (
 // Receipts persist admission and the final result, not the live event stream.
 // An interrupted process must never replay a prompt that may have side effects.
 type runReceipt struct {
+	FileWorkspace    string              `json:"file_workspace,omitempty"`
+	Deliveries       []runFileChange     `json:"deliveries,omitempty"`
 	SubagentUsage    ai.Usage            `json:"subagent_usage"`
 	BaseEntryID      *string             `json:"base_entry_id,omitempty"`
 	CanContinue      bool                `json:"can_continue,omitempty"`
@@ -45,7 +47,11 @@ func (s *Server) receiptPath(requestID string) string {
 }
 
 func (s *Server) saveRunReceipt(run *sessionRun) error {
-	data, err := json.Marshal(runReceipt{BaseEntryID: run.baseEntryID, CanContinue: run.CanContinue, UserEntryID: run.UserEntryID, AssistantEntryID: run.AssistantEntryID, Usage: run.Usage, SubagentUsage: run.SubagentUsage, Inputs: run.Inputs, RunID: run.ID, RequestID: run.RequestID, SessionID: run.SessionID, Prompt: run.Prompt, State: run.State, StartedAt: run.StartedAt, EndedAt: run.EndedAt, Error: run.Error, Result: run.last})
+	var workspace string
+	if run.Inputs.ExternalAgent != "" && run.files != nil {
+		workspace = run.files.Workspace
+	}
+	data, err := json.Marshal(runReceipt{FileWorkspace: workspace, Deliveries: run.Deliveries, BaseEntryID: run.baseEntryID, CanContinue: run.CanContinue, UserEntryID: run.UserEntryID, AssistantEntryID: run.AssistantEntryID, Usage: run.Usage, SubagentUsage: run.SubagentUsage, Inputs: run.Inputs, RunID: run.ID, RequestID: run.RequestID, SessionID: run.SessionID, Prompt: run.Prompt, State: run.State, StartedAt: run.StartedAt, EndedAt: run.EndedAt, Error: run.Error, Result: run.last})
 	if err != nil {
 		return err
 	}
@@ -89,7 +95,7 @@ func (s *Server) restoreRunReceipts() {
 		slog.Error("cannot list run receipts", "error", err)
 		return
 	}
-	runs := []*sessionRun{}
+	var receipts []runReceipt
 	for _, file := range files {
 		if file.IsDir() || filepath.Ext(file.Name()) != ".json" {
 			continue
@@ -102,19 +108,23 @@ func (s *Server) restoreRunReceipts() {
 		if json.Unmarshal(data, &receipt) != nil || !validRunReceipt(receipt) || filepath.Base(s.receiptPath(receipt.RequestID)) != file.Name() {
 			continue
 		}
+		receipts = append(receipts, receipt)
+	}
+	sort.Slice(receipts, func(i, j int) bool { return receipts[i].StartedAt.Before(receipts[j].StartedAt) })
+	for _, receipt := range receipts {
 		run := restoreReceipt(receipt)
 		if run.State == "interrupted" {
 			if err := s.saveRunReceipt(run); err != nil {
 				slog.Error("cannot save interrupted receipt", "request_id", run.RequestID, "error", err)
 			}
 		}
-		runs = append(runs, run)
-	}
-	sort.Slice(runs, func(i, j int) bool { return runs[i].StartedAt.Before(runs[j].StartedAt) })
-	for _, run := range runs {
 		s.runs.requests[run.RequestID] = run
 		s.runs.requestOrder = append(s.runs.requestOrder, run.RequestID)
-		s.runs.sessionLocked(run.SessionID).run = run
+		state := s.runs.sessionLocked(run.SessionID)
+		state.run = run
+		if run.State == "completed" && run.Inputs.ExternalAgent != "" {
+			state.rememberFiles(receipt.FileWorkspace, run.Deliveries)
+		}
 	}
 	s.runs.pruneRequestsLocked()
 }
@@ -131,7 +141,7 @@ func validRunReceipt(receipt runReceipt) bool {
 }
 
 func restoreReceipt(receipt runReceipt) *sessionRun {
-	run := &sessionRun{baseEntryID: receipt.BaseEntryID, CanContinue: receipt.CanContinue, UserEntryID: receipt.UserEntryID, AssistantEntryID: receipt.AssistantEntryID, Usage: receipt.Usage, SubagentUsage: receipt.SubagentUsage, Inputs: receipt.Inputs, ID: receipt.RunID, RequestID: receipt.RequestID, SessionID: receipt.SessionID, Prompt: receipt.Prompt, State: receipt.State, StartedAt: receipt.StartedAt, EndedAt: receipt.EndedAt, Error: receipt.Error, last: receipt.Result, restored: true, done: make(chan struct{}), pending: map[string]*pendingConfirmation{}}
+	run := &sessionRun{Deliveries: receipt.Deliveries, baseEntryID: receipt.BaseEntryID, CanContinue: receipt.CanContinue, UserEntryID: receipt.UserEntryID, AssistantEntryID: receipt.AssistantEntryID, Usage: receipt.Usage, SubagentUsage: receipt.SubagentUsage, Inputs: receipt.Inputs, ID: receipt.RunID, RequestID: receipt.RequestID, SessionID: receipt.SessionID, Prompt: receipt.Prompt, State: receipt.State, StartedAt: receipt.StartedAt, EndedAt: receipt.EndedAt, Error: receipt.Error, last: receipt.Result, restored: true, done: make(chan struct{}), pending: map[string]*pendingConfirmation{}}
 	if runActive(run) {
 		run.State, run.Error = "interrupted", "服务重启导致任务中断；已接受的消息不会自动重复执行，请检查历史后决定是否重新发送"
 		ended := time.Now()

@@ -118,9 +118,10 @@ func (a *preview) modelChoices(query string) []nativeModelChoice {
 		}
 	}
 	// Append enabled & installed external CLI agents when loaded from the host.
-	if a.Live.Data["external-agents"] != nil {
+	s := a.current()
+	if s.AgentID == "" && s.TeamID == "" && s.Application != "business" && a.Live.Data["external-agents"] != nil {
 		for _, ext := range a.externalAgentsList() {
-			if !ext.Installed || !ext.Enabled {
+			if !ext.Installed || !ext.Enabled || ext.needsLogin() {
 				continue
 			}
 			choice := nativeModelChoice{
@@ -149,7 +150,7 @@ func (m nativeModelChoice) listKey() string {
 // host as a model ID or saved in the API model history.
 func (a *preview) pickerChoices(query string) []nativeModelChoice {
 	choices := a.modelChoices(query)
-	if phoneClient {
+	if phoneClient || a.current().ExternalAgent != "" {
 		return choices
 	}
 	q := strings.ToLower(strings.TrimSpace(query))

@@ -150,7 +150,10 @@ func (a *preview) mentionPanel(anchor ui.Element, s *session, active func() bool
 
 func (a *preview) promptExpertMentions(anchor ui.Element, s *session) {
 	l := a.Live
-	active := func() bool { _, open := expertQuery(s.Draft); return (open || s.ExpertPicker) && l.Connected }
+	active := func() bool {
+		_, open := expertQuery(s.Draft)
+		return s.ExternalAgent == "" && (open || s.ExpertPicker) && l.Connected
+	}
 	for _, resource := range []struct{ key, path string }{{"business-agents", "/agents"}, {"business-teams", "/teams"}, {"mention-skills", "/skills/local"}} {
 		ui.Watch(live(func() bool {
 			return active() && (s.MentionDismissed != s.Draft || s.ExpertPicker) && l.Data[resource.key] == nil && !l.Loading[resource.key] && l.ResourceErrors[resource.key] == ""
@@ -227,6 +230,9 @@ func mentionQuery(text string) (string, bool) {
 	return m[1], true
 }
 func (a *preview) addFileReference(s *session, value fileReference) {
+	if a.rejectExternalInput(s) {
+		return
+	}
 	if value.Host != a.Live.Config.ActiveHost || value.Workspace != s.Workspace {
 		a.Live.Error = "这个文件来自另一个主机或项目，请在对应会话中引用。"
 		return
@@ -280,7 +286,7 @@ func (a *preview) promptFileMentions(anchor ui.Element, s *session) {
 	l := a.Live
 	active := func() bool {
 		_, open := mentionQuery(s.Draft)
-		return !s.ExpertPicker && open && s.RemoteID != "" && s.Workspace != ""
+		return s.ExternalAgent == "" && !s.ExpertPicker && open && s.RemoteID != "" && s.Workspace != ""
 	}
 	type request struct {
 		session, workspace string

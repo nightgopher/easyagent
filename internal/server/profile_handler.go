@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/nightgopher/easyagent/internal/profile"
@@ -43,7 +44,8 @@ var categoryLabels = map[string]string{
 // registerProfileRoutes adds user profile endpoints to the given mux.
 func (s *Server) registerProfileRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /profile", s.profileGet)
-	mux.HandleFunc("DELETE /profile", s.profileDelete)
+	mux.HandleFunc("PUT /profile", s.profileEdit)
+	mux.HandleFunc("DELETE /profile", s.profileEdit)
 }
 
 // ── Handlers ──────────────────────────────────────────────────────────────
@@ -87,7 +89,7 @@ func (s *Server) profileGet(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) profileDelete(w http.ResponseWriter, r *http.Request) {
+func (s *Server) profileEdit(w http.ResponseWriter, r *http.Request) {
 	ps := s.app.Profile()
 	if ps == nil {
 		writeError(w, http.StatusServiceUnavailable, "profile store not configured")
@@ -95,8 +97,10 @@ func (s *Server) profileDelete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var body struct {
-		Category string `json:"category"`
-		Key      string `json:"key"`
+		Category string    `json:"category"`
+		Key      string    `json:"key"`
+		Updated  time.Time `json:"updated"`
+		Value    string    `json:"value"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -107,8 +111,28 @@ func (s *Server) profileDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ps.Remove(body.Category, body.Key)
-	writeJSON(w, map[string]string{"status": "ok"})
+	var value *string
+	if r.Method == http.MethodPut {
+		body.Value = strings.TrimSpace(body.Value)
+		if body.Value == "" || body.Updated.IsZero() {
+			writeError(w, http.StatusBadRequest, "value and updated are required")
+			return
+		}
+		value = &body.Value
+	} else if body.Updated.IsZero() {
+		// Older clients did not send a revision on deletion.
+		ps.Remove(body.Category, body.Key)
+		writeJSON(w, map[string]string{"status": "ok"})
+		return
+	}
+	switch err := ps.EditFact(body.Category, body.Key, body.Updated, value); err {
+	case profile.ErrFactChanged:
+		writeError(w, http.StatusConflict, "这条记忆有变化，请刷新后再修改")
+	case nil:
+		writeJSON(w, map[string]string{"status": "ok"})
+	default:
+		writeError(w, http.StatusInternalServerError, "未能保存记忆，请重试")
+	}
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────

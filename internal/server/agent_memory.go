@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 	"path/filepath"
 	"strconv"
@@ -23,6 +24,15 @@ func (s *Server) agentMemory(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			writeJSON(w, m)
+			return
+		}
+		if key := r.URL.Query().Get("key"); key != "" {
+			m, err := store.AgentMemoryByKey(r.Context(), agentID, key)
+			if err != nil && !errors.Is(err, agentdata.ErrNotFound) {
+				agentDataError(w, err)
+				return
+			}
+			writeJSON(w, map[string]any{"memory": m, "enabled": a.MemoryEnabled && !a.Disabled})
 			return
 		}
 		offset := 0

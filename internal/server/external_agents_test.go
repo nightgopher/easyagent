@@ -21,7 +21,10 @@ func TestExternalAgentsEndpointsAndContextResume(t *testing.T) {
 			}
 			return "", errors.New("not found")
 		},
-		func(_ context.Context, _ string, args []string, _ string) ([]byte, []byte, error) {
+		func(_ context.Context, bin string, args []string, _ string) ([]byte, []byte, error) {
+			if bin == "/usr/local/bin/codex" && len(args) == 2 && args[0] == "login" && args[1] == "status" {
+				return nil, []byte("Logged in using ChatGPT"), nil
+			}
 			if len(args) == 1 && args[0] == "--version" {
 				return []byte("1.0.0"), nil, nil
 			}

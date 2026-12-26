@@ -7,20 +7,33 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
 
-// RunRequest invokes an external CLI coding agent, optionally resuming a stored
-// or explicit native session so multi-turn context is preserved.
+// CLI diagnostics can echo a proxy URL even on successful requests.
+var proxyUserinfo = regexp.MustCompile(`(?i)((?:https?|socks5h?)://)[^/\s?#]+@`)
+
+func redactProxyUserinfo(s string) string {
+	return proxyUserinfo.ReplaceAllString(s, "${1}[redacted]@")
+}
+
+// RunRequest invokes an external CLI coding agent, optionally resuming a native
+// session bound to this agent, session key and workspace.
 type RunRequest struct {
-	AgentID         string `json:"agent_id"`
-	Prompt          string `json:"prompt"`
-	Workspace       string `json:"workspace,omitempty"`
-	SessionKey      string `json:"session_key,omitempty"`
-	NativeSessionID string `json:"native_session_id,omitempty"`
-	ContextSummary  string `json:"context_summary,omitempty"`
-	Reset           bool   `json:"reset,omitempty"`
+	Approve         func(Approval) bool `json:"-"`
+	OnText          func(string)        `json:"-"`
+	OnStep          func(Step)          `json:"-"`
+	AgentID         string              `json:"agent_id"`
+	Prompt          string              `json:"prompt"`
+	Workspace       string              `json:"workspace,omitempty"`
+	SessionKey      string              `json:"session_key,omitempty"`
+	NativeSessionID string              `json:"native_session_id,omitempty"`
+	ContextSummary  string              `json:"context_summary,omitempty"`
+	Reset           bool                `json:"reset,omitempty"`
 }
 
 // RunResult holds the normalized output and native session ID returned by an external CLI.
@@ -34,7 +47,7 @@ type RunResult struct {
 }
 
 // Run executes a prompt against the requested external CLI agent, automatically
-// resuming the prior native session when SessionKey (or NativeSessionID) matches.
+// resuming a matching prior session. An explicit native ID must match that binding.
 func (m *Manager) Run(ctx context.Context, req RunRequest) (RunResult, error) {
 	spec, ok := m.Spec(req.AgentID)
 	if !ok {
@@ -53,18 +66,22 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (RunResult, error) {
 		return RunResult{}, fmt.Errorf("%s 当前已禁用，请先在「外部 Agent」设置中启用", spec.Name)
 	}
 
-	nativeID := strings.TrimSpace(req.NativeSessionID)
-	sessionKey := strings.TrimSpace(req.SessionKey)
-	if req.Reset && sessionKey != "" {
-		_ = m.ResetSession(spec.ID, sessionKey)
-		nativeID = ""
+	workspace, err := filepath.Abs(strings.TrimSpace(req.Workspace))
+	if err != nil {
+		return RunResult{}, fmt.Errorf("无法确定外部 Agent 工作区: %w", err)
 	}
-	if nativeID == "" && sessionKey != "" {
-		m.mu.Lock()
-		if rec, exists := m.sessions[compositeSessionKey(spec.ID, sessionKey)]; exists {
-			nativeID = rec.NativeSessionID
-		}
-		m.mu.Unlock()
+	if strings.TrimSpace(req.Workspace) != "" {
+		// A relative -C would otherwise be applied twice, once by cmd.Dir.
+		req.Workspace = workspace
+	}
+	if resolved, err := filepath.EvalSymlinks(workspace); err == nil {
+		workspace = resolved
+	}
+	sessionKey := strings.TrimSpace(req.SessionKey)
+	key := workspaceSessionKey(spec.ID, sessionKey, workspace)
+	nativeID, err := m.resumeID(req, key, sessionKey)
+	if err != nil {
+		return RunResult{}, err
 	}
 
 	resumed := nativeID != ""
@@ -75,10 +92,35 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (RunResult, error) {
 
 	args := buildCLIArgs(spec.ID, effectivePrompt, req.Workspace, nativeID)
 	start := time.Now()
-	stdout, stderr, runErr := m.execCmd(ctx, binPath, args, strings.TrimSpace(req.Workspace))
+	var parsedOutput, returnedID string
+	var stderr []byte
+	var runErr error
+	if spec.ID == "codex" || spec.ID == "claude" || spec.ID == "opencode" {
+		stream := cliStream{onStep: req.OnStep, onText: req.OnText, openCode: spec.ID == "opencode"}
+		if !stream.openCode && req.Approve != nil && m.execCmd == nil {
+			runErr = stream.interactive(ctx, binPath, spec.ID, effectivePrompt, nativeID, req)
+		} else {
+			stderr, runErr = m.execute(ctx, binPath, args, strings.TrimSpace(req.Workspace), &stream)
+			stream.flush()
+		}
+		returnedID = stream.sessionID
+		if stream.denied {
+			runErr = errors.New("有操作未获批准，任务未完整交付。请核对已执行的步骤和文件变更")
+			stderr = nil
+		} else if stream.failure != "" {
+			runErr = errors.New(stream.failure)
+			stderr = nil
+		} else if runErr == nil && stream.openCode {
+			parsedOutput = strings.Join(stream.answers, "")
+		} else if runErr == nil {
+			parsedOutput = strings.Join(stream.answers, "\n")
+		}
+	} else {
+		var stdout bytes.Buffer
+		stderr, runErr = m.execute(ctx, binPath, args, strings.TrimSpace(req.Workspace), &stdout)
+		parsedOutput, returnedID = parseAntigravityOutput(stdout.Bytes())
+	}
 	durationMS := time.Since(start).Milliseconds()
-
-	parsedOutput, returnedID := parseCLIOutput(spec.ID, stdout)
 	if returnedID == "" {
 		returnedID = nativeID
 	}
@@ -88,29 +130,36 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (RunResult, error) {
 		NativeSessionID: returnedID,
 		Resumed:         resumed,
 		Output:          strings.TrimSpace(parsedOutput),
-		Stderr:          strings.TrimSpace(string(stderr)),
+		Stderr:          redactProxyUserinfo(strings.TrimSpace(string(stderr))),
 		DurationMS:      durationMS,
 	}
 
 	if runErr != nil {
+		res.Output = redactProxyUserinfo(res.Output)
+		if ctx.Err() != nil {
+			return res, ctx.Err()
+		}
 		detail := res.Stderr
 		if detail == "" {
 			detail = res.Output
 		}
 		if detail == "" {
-			detail = runErr.Error()
+			detail = redactProxyUserinfo(runErr.Error())
+		}
+		// Diagnostics also travel in snapshots and persisted run receipts.
+		if r := []rune(detail); len(r) > 2048 {
+			detail = string(r[:2048]) + "…"
 		}
 		return res, fmt.Errorf("%s 执行失败: %s", spec.Name, detail)
 	}
 
 	if sessionKey != "" && returnedID != "" {
 		m.mu.Lock()
-		key := compositeSessionKey(spec.ID, sessionKey)
 		turns := m.sessions[key].Turns + 1
 		m.sessions[key] = SessionRecord{
 			AgentID:         spec.ID,
 			SessionKey:      sessionKey,
-			Workspace:       strings.TrimSpace(req.Workspace),
+			Workspace:       workspace,
 			NativeSessionID: returnedID,
 			Turns:           turns,
 			UpdatedAt:       time.Now().UTC(),
@@ -122,17 +171,48 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (RunResult, error) {
 	return res, nil
 }
 
+func workspaceSessionKey(agentID, sessionKey, workspace string) string {
+	return compositeSessionKey(agentID, sessionKey) + "\x00" + workspace
+}
+
+func (m *Manager) resumeID(req RunRequest, key, sessionKey string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rec, found := m.sessions[key]
+	if req.Reset {
+		if found {
+			delete(m.sessions, key)
+			return "", m.saveSessionsLocked()
+		}
+		return "", nil
+	}
+	if id := strings.TrimSpace(req.NativeSessionID); id != "" {
+		if !found || rec.NativeSessionID != id {
+			return "", errors.New("外部会话与当前工作区或会话不匹配，请新建会话")
+		}
+		return id, nil
+	}
+	// Older desktops reuse desktop-1, desktop-2, ... after every launch.
+	// Their follow-up turns carry an explicit native ID.
+	if suffix, ok := strings.CutPrefix(sessionKey, "desktop-"); ok {
+		if _, err := strconv.ParseUint(suffix, 10, 64); err == nil {
+			return "", nil
+		}
+	}
+	return rec.NativeSessionID, nil
+}
+
 func buildCLIArgs(agentID, prompt, workspace, nativeSessionID string) []string {
 	switch agentID {
 	case "claude":
-		args := []string{"-p", "--output-format", "json"}
+		args := []string{"-p", "--output-format", "stream-json", "--verbose"}
 		if nativeSessionID != "" {
 			args = append(args, "--resume", nativeSessionID)
 		}
 		return append(args, prompt)
 	case "codex":
 		if nativeSessionID != "" {
-			return []string{"exec", "resume", nativeSessionID, "--json", prompt}
+			return []string{"exec", "resume", nativeSessionID, "--json", "--skip-git-repo-check", prompt}
 		}
 		args := []string{"exec", "--json", "--skip-git-repo-check"}
 		if strings.TrimSpace(workspace) != "" {
@@ -140,11 +220,12 @@ func buildCLIArgs(agentID, prompt, workspace, nativeSessionID string) []string {
 		}
 		return append(args, prompt)
 	case "agy":
-		args := []string{"--print", "--output-format", "json"}
+		args := []string{"--output-format", "json"}
 		if nativeSessionID != "" {
-			args = append(args, "--resume", nativeSessionID)
+			args = append(args, "--conversation", nativeSessionID)
 		}
-		return append(args, prompt)
+		// agy consumes the value of --print, even if it looks like a flag.
+		return append(args, "--print="+prompt)
 	case "opencode":
 		args := []string{"run", "--format", "json"}
 		if nativeSessionID != "" {
@@ -156,23 +237,16 @@ func buildCLIArgs(agentID, prompt, workspace, nativeSessionID string) []string {
 	}
 }
 
-func parseCLIOutput(agentID string, raw []byte) (output string, sessionID string) {
+func parseAntigravityOutput(raw []byte) (output string, sessionID string) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 {
 		return "", ""
 	}
-	switch agentID {
-	case "codex":
-		return parseCodexJSONL(trimmed)
-	case "opencode":
-		return parseGenericJSONL(trimmed)
-	default:
-		// claude & agy both emit single JSON objects or NDJSON lines.
-		if text, sid, ok := parseSingleJSON(trimmed); ok {
-			return text, sid
-		}
-		return parseGenericJSONL(trimmed)
+	// agy emits single JSON objects or NDJSON lines.
+	if text, sid, ok := parseSingleJSON(trimmed); ok {
+		return text, sid
 	}
+	return parseGenericJSONL(trimmed)
 }
 
 func parseSingleJSON(data []byte) (string, string, bool) {
@@ -191,40 +265,6 @@ func parseSingleJSON(data []byte) (string, string, bool) {
 		return "", "", false
 	}
 	return text, sid, true
-}
-
-func parseCodexJSONL(data []byte) (string, string) {
-	var sessionID string
-	var messages []string
-	scanner := bufio.NewScanner(bytes.NewReader(data))
-	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	for scanner.Scan() {
-		line := bytes.TrimSpace(scanner.Bytes())
-		if len(line) == 0 {
-			continue
-		}
-		var evt map[string]any
-		if err := json.Unmarshal(line, &evt); err != nil {
-			continue
-		}
-		if sid := firstString(evt, "thread_id", "session_id"); sid != "" {
-			sessionID = sid
-		}
-		if item, ok := evt["item"].(map[string]any); ok {
-			if itemType, _ := item["type"].(string); itemType == "agent_message" || itemType == "message" {
-				if text := firstString(item, "text", "content"); text != "" {
-					messages = append(messages, text)
-				}
-			}
-		}
-		if text := firstString(evt, "result", "response"); text != "" {
-			messages = append(messages, text)
-		}
-	}
-	if len(messages) > 0 {
-		return strings.Join(messages, "\n"), sessionID
-	}
-	return string(data), sessionID
 }
 
 func parseGenericJSONL(data []byte) (string, string) {

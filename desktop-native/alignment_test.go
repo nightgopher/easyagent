@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -69,7 +70,7 @@ func TestNativeProjectCollapseAndSuggestionsPreserveDraft(t *testing.T) {
 	a.Live.Connected = true // suggestions are offered once a host is connected
 	touch()
 	tt.Frame()
-	for _, label := range []string{"梳理一个想法", "一起看看代码", "排查一个问题"} {
+	for _, label := range []string{"整理会议记录", "润色一段文字", "一起看看代码"} {
 		count := 0
 		for _, item := range tt.AccessAll() {
 			if item.Role == ui.RoleButton && item.Name == label {
@@ -83,6 +84,13 @@ func TestNativeProjectCollapseAndSuggestionsPreserveDraft(t *testing.T) {
 	click(t, tt, "一起看看代码")
 	if a.current().Draft != "保留我的草稿" {
 		t.Fatal("suggestion overwrote an existing draft")
+	}
+	a.current().Draft = ""
+	touch()
+	tt.Frame()
+	click(t, tt, "整理会议记录")
+	if !strings.Contains(a.current().Draft, "负责人") || !strings.Contains(a.current().Draft, "截止日期") || a.current().Sending {
+		t.Fatal("the example should prepare an editable task, not submit it")
 	}
 }
 func TestNativeLiveCommandPanelTracksComposer(t *testing.T) {
@@ -184,5 +192,107 @@ func TestNativeLiveScreenStates(t *testing.T) {
 			}
 			saveSnapshot(t, tt, filepath.Join(dir, fmt.Sprintf("native-%s-%s.png", mode, theme)))
 		}
+	}
+}
+
+func TestComposerWithWorkbenchKeepsSendOnRight(t *testing.T) {
+	for _, width := range []int{994, 900, 1240} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			a := alignmentPreview(t)
+			a.Live.Connected, a.Workbench = true, true
+			a.Live.Workbench.Tab = "tasks"
+			s := a.current()
+			s.Messages = nil
+			s.Model = "compatible/long-model-id-in-toolbar"
+			s.AccessMode = "full"
+			s.Usage = map[string]any{"context_window": 16000, "estimated_tokens": 13000}
+			s.Draft = "请把周会记录整理成行动清单。"
+			tt := ui.NewTester(a.View, float32(width), 680)
+			if dir := os.Getenv("EASYAGENT_PREVIEW_SNAPSHOTS"); dir != "" {
+				saveSnapshot(t, tt, filepath.Join(dir, fmt.Sprintf("send-%d.png", width)))
+			}
+			box, _ := tt.Find("输入面板")
+			send, ok := tt.Find("发送消息")
+			if !ok || send.X < box.X+box.W-64 || send.X+send.W > box.X+box.W || send.W < 30 || send.Y+send.H > 680 {
+				t.Fatalf("send off the right edge or wrapped: send=%+v input=%+v", send, box)
+			}
+			plus, ok := tt.Find("添加与工具")
+			if !ok || plus.Y > send.Y+6 || plus.Y+6 < send.Y || !tt.HasText("完全权限") || !tt.HasText("执行步骤") {
+				t.Fatalf("missing visible controls: plus=%+v send=%+v %v", plus, send, tt.Texts())
+			}
+		})
+	}
+}
+
+func TestComposerAtWorkbenchLimit(t *testing.T) {
+	for _, width := range []int{900, 1100, 1240} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			a := alignmentPreview(t)
+			a.Live.Connected, a.Workbench = true, true
+			a.Live.Workbench.Tab = "tasks"
+			a.Settings.Preferences.WorkbenchWidth = 800
+			s := a.current()
+			s.Model, s.AccessMode = "compatible/long-model-id-in-toolbar", "full"
+			s.Usage = map[string]any{"context_window": 16000, "estimated_tokens": 13000}
+			s.Draft = "整理成清单"
+			tt := ui.NewTester(a.View, float32(width), 680)
+			check := func(labels ...string) {
+				t.Helper()
+				touch()
+				tt.Frame()
+				box, _ := tt.Find("输入面板")
+				for _, label := range labels {
+					b, ok := tt.Find(label)
+					if !ok || b.X < box.X || b.X+b.W > box.X+box.W || b.Y+b.H > box.Y+box.H || b.W < 24 {
+						t.Fatalf("%s outside composer: %+v, box=%+v", label, b, box)
+					}
+				}
+			}
+			check("添加与工具", "完全权限", s.Model, "上下文占用", "语音输入", "发送消息")
+			s.Running = true
+			check("完全权限", s.Model, "停止任务", "加入发送队列")
+			s.Running = false
+			a.switchLiveModel("ext:codex")
+			check("外部权限", "Codex", "语音输入", "发送消息")
+			if !tt.HasText("首次交接最多包含最近 6 条消息的文字") {
+				t.Fatal("missing context disclosure before manual handoff")
+			}
+			s.Running = true
+			check("外部权限", "Codex", "停止任务", "当前助手执行结束后可发送")
+		})
+	}
+}
+
+func TestExternalSelectionExplainsTextOnlyAndPreservesDraft(t *testing.T) {
+	a := alignmentPreview(t)
+	a.Live.Connected = true
+	s := a.current()
+	s.Draft = "帮我核对这份清单"
+	s.Attachments = []map[string]any{{"name": "清单.md"}}
+	a.switchLiveModel("ext:codex")
+	if s.ExternalAgent != "" || s.Draft != "帮我核对这份清单" || len(s.Attachments) != 1 || !strings.Contains(a.Live.Error, "文字") {
+		t.Fatalf("incompatible draft was redirected: agent=%q err=%s", s.ExternalAgent, a.Live.Error)
+	}
+	s.Attachments = nil
+	a.Live.Error = ""
+	tt := ui.NewTester(a.View, 994, 786)
+	a.switchLiveModel("ext:codex")
+	touch()
+	tt.Frame()
+	if !tt.HasText("Codex") || !tt.HasText("仅发送文字") || s.Draft != "帮我核对这份清单" || s.Sending {
+		t.Fatalf("text-only selection: %v", tt.Texts())
+	}
+	if _, ok := tt.Find("选择专家或专家团"); ok {
+		t.Fatal("expert picker conflicts with direct external chat")
+	}
+	click(t, tt, "添加与工具")
+	if tt.HasText("网页调研") || tt.HasText("添加附件") {
+		t.Fatal("unsupported input offered")
+	}
+	a.addFileReference(s, fileReference{Host: a.Live.Config.ActiveHost, Workspace: s.Workspace, Path: "清单.md"})
+	a.attachClipboardImage(s, []byte{1})
+	a.attachNativeFiles(s, []string{"清单.md"})
+	if len(s.FileReferences)+len(s.Attachments) != 0 || !strings.Contains(a.Live.Error, "文字") || a.Live.Loading["attachments/"+s.RemoteID] {
+		t.Fatalf("unsupported items should be rejected before upload: %s", a.Live.Error)
 	}
 }

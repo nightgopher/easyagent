@@ -171,7 +171,26 @@ func (a *preview) refreshWorkbench() {
 }
 
 var workbenchTabs = []struct{ id, label, icon string }{
-	{"inbox", "收件箱", "file"}, {"artifact", "成果草稿", "file"}, {"review", "审查", "git-branch"}, {"files", "文件", "folder"}, {"workflow", "工作流", "activity"}, {"plan", "计划", "file"}, {"tasks", "任务", "check"}, {"background", "后台", "terminal"}, {"kb", "知识库", "book"}, {"profile", "记忆", "user"}, {"skills", "技能", "code"}, {"context", "上下文", "activity"}, {"tools", "工具", "wrench"},
+	{"inbox", "收件箱", "file"}, {"artifact", "成果草稿", "file"}, {"review", "审查", "git-branch"}, {"files", "文件", "folder"}, {"workflow", "工作流", "activity"}, {"plan", "计划", "file"}, {"tasks", "执行步骤", "check"}, {"background", "后台", "terminal"}, {"kb", "知识库", "book"}, {"profile", "记忆", "user"}, {"skills", "技能", "code"}, {"context", "上下文", "activity"}, {"tools", "工具", "wrench"},
+}
+
+// Use the same dimensions for the resize handle and the composer. The
+// sidebar disappears while a workbench is open on a small desktop.
+func (a *preview) desktopWidths(window float32) (chat, pane, maximum float32) {
+	chat = window
+	if a.Sidebar && (!a.Workbench || window >= 1100) {
+		chat -= 260
+	}
+	if !a.Workbench {
+		return chat, 0, 0
+	}
+	maximum = min(900, chat-320)
+	pane = a.Settings.Preferences.WorkbenchWidth
+	if pane < 340 {
+		pane = 440
+	}
+	pane = max(340, min(pane, maximum))
+	return chat - pane, pane, maximum
 }
 
 func (a *preview) liveWorkbench() {
@@ -190,19 +209,12 @@ func (a *preview) liveWorkbench() {
 	})
 	size := c.Size()
 	maxWidth := live(func() float32 {
-		width := size.Get().Width - 320
-		if a.Sidebar && size.Get().Width >= 1100 {
-			width -= 260
-		}
-		return min(900, width)
+		_, _, limit := a.desktopWidths(size.Get().Width)
+		return limit
 	})
 	paneWidth := derived(func() float32 {
-		paneWidth := a.Settings.Preferences.WorkbenchWidth
-		if paneWidth < 340 {
-			paneWidth = 440
-		}
-		paneWidth = max(340, min(paneWidth, maxWidth()))
-		return paneWidth
+		_, pane, _ := a.desktopWidths(size.Get().Width)
+		return pane
 	})
 	ui.Row().Style(style.Width(paneWidth.Get), style.MinWidth(0), style.Align(style.Stretch), style.Background(style.Palette.Background), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 0, 1)).Children(func() {
 		ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
@@ -506,7 +518,7 @@ func (a *preview) tasksWorkbench() {
 				}
 				return fmt.Sprintf("执行中 %d · 共 %d 项", running, len(items))
 			}))
-			ui.Show(live(func() bool { return len(tools()) == 0 }), func() { a.note("暂无工具任务。") })
+			ui.Show(live(func() bool { return len(tools()) == 0 }), func() { a.note("还没有执行步骤。") })
 			ui.For(indexedItems(live(tools)), func(row indexed[*message]) int { return row.Index }, func(row indexed[*message]) {
 				m := row.Item
 				ui.Row().Key(m.CallID).Style(style.Gap(10)).Children(func() {

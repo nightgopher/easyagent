@@ -23,6 +23,7 @@ const ToolName = "host_session_create"
 // (never the steward itself). An optional Prompt is delivered as the first
 // task message through the session's queue.
 type DispatchRequest struct {
+	ExternalAgent   string
 	ParentSessionID string // Bound by the host; never supplied by the model.
 	Title           string
 	Cwd             string
@@ -59,24 +60,26 @@ func (t Tool) Parameters() map[string]any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"title":       map[string]any{"type": "string", "maxLength": 160, "description": "short task label shown as the session title"},
-			"cwd":         map[string]any{"type": "string", "maxLength": 1024, "description": "working directory for the task session"},
-			"application": map[string]any{"type": "string", "enum": []string{"coding", "business"}, "description": "coding (default) for programming tasks, business with agent_id for a configured business agent"},
-			"agent_id":    map[string]any{"type": "string", "maxLength": 128, "description": "business agent id (required when application=business); never the steward"},
-			"model":       map[string]any{"type": "string", "maxLength": 128, "description": "model override for the task session"},
-			"prompt":      map[string]any{"type": "string", "maxLength": 65536, "description": "optional first task message, queued and run by the new session"},
+			"title":          map[string]any{"type": "string", "maxLength": 160, "description": "short task label shown as the session title"},
+			"cwd":            map[string]any{"type": "string", "maxLength": 1024, "description": "working directory for the task session"},
+			"application":    map[string]any{"type": "string", "enum": []string{"coding", "business"}, "description": "coding (default) for programming tasks, business with agent_id for a configured business agent"},
+			"agent_id":       map[string]any{"type": "string", "maxLength": 128, "description": "business agent id (required when application=business); never the steward"},
+			"external_agent": map[string]any{"type": "string", "maxLength": 64, "description": "External CLI id from the host's available list. Only with prompt, no model or agent_id. Follow this turn's explicit choice first."},
+			"model":          map[string]any{"type": "string", "maxLength": 128, "description": "model override for the task session"},
+			"prompt":         map[string]any{"type": "string", "maxLength": 65536, "description": "optional first task message, queued and run by the new session"},
 		},
 		"additionalProperties": false,
 	}
 }
 
 type arguments struct {
-	Title       string `json:"title"`
-	Cwd         string `json:"cwd"`
-	Application string `json:"application"`
-	AgentID     string `json:"agent_id"`
-	Model       string `json:"model"`
-	Prompt      string `json:"prompt"`
+	ExternalAgent string `json:"external_agent"`
+	Title         string `json:"title"`
+	Cwd           string `json:"cwd"`
+	Application   string `json:"application"`
+	AgentID       string `json:"agent_id"`
+	Model         string `json:"model"`
+	Prompt        string `json:"prompt"`
 }
 
 func clean(s string, maxRunes int) (string, bool) {
@@ -111,6 +114,11 @@ func (t Tool) Validate(p json.RawMessage) (json.RawMessage, error) {
 	if prompt, ok := clean(args.Prompt, 65536); !ok || (args.Prompt != "" && prompt == "") {
 		return nil, fmt.Errorf("invalid prompt")
 	}
+	if args.ExternalAgent != "" {
+		if id, ok := clean(args.ExternalAgent, 64); !ok || id == "" || args.Model != "" || args.AgentID != "" || args.Application == "business" || args.Prompt == "" || strings.HasPrefix(strings.TrimSpace(args.Prompt), "/") {
+			return nil, fmt.Errorf("external_agent requires an ordinary prompt without model or agent_id")
+		}
+	}
 	switch args.Application {
 	case "", "coding", "business":
 	default:
@@ -134,12 +142,13 @@ func (t Tool) Execute(ctx context.Context, p json.RawMessage, _ func(agent.Parti
 		return agent.ToolResult{}, err
 	}
 	req := DispatchRequest{
-		Title:       strings.TrimSpace(args.Title),
-		Cwd:         strings.TrimSpace(args.Cwd),
-		Application: strings.TrimSpace(args.Application),
-		AgentID:     strings.TrimSpace(args.AgentID),
-		Model:       strings.TrimSpace(args.Model),
-		Prompt:      strings.TrimSpace(args.Prompt),
+		ExternalAgent: strings.TrimSpace(args.ExternalAgent),
+		Title:         strings.TrimSpace(args.Title),
+		Cwd:           strings.TrimSpace(args.Cwd),
+		Application:   strings.TrimSpace(args.Application),
+		AgentID:       strings.TrimSpace(args.AgentID),
+		Model:         strings.TrimSpace(args.Model),
+		Prompt:        strings.TrimSpace(args.Prompt),
 	}
 	sessionID, queued, err := t.dispatch(ctx, req)
 	if err != nil {

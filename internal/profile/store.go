@@ -23,6 +23,7 @@ package profile
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -150,6 +151,34 @@ func (s *Store) Remove(category, key string) {
 		delete(cat, key)
 		_ = s.save()
 	}
+}
+
+// ErrFactChanged means a previously displayed fact was changed or removed.
+var ErrFactChanged = errors.New("profile fact has changed")
+
+// EditFact updates an existing fact only if the displayed revision is still
+// current. A nil value deletes it. No memory is created by this operation.
+func (s *Store) EditFact(category, key string, updated time.Time, value *string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	facts := s.facts[category]
+	old, exists := facts[key]
+	if !exists || !old.Updated.Equal(updated) {
+		return ErrFactChanged
+	}
+	if value == nil {
+		delete(facts, key)
+	} else {
+		next := old
+		next.Value, next.Source, next.Updated = *value, "user", time.Now()
+		facts[key] = next
+	}
+	if err := s.save(); err != nil {
+		facts[key] = old
+		return err
+	}
+	return nil
 }
 
 // GetFacts returns all facts in a category.

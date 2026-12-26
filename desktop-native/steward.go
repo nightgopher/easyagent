@@ -77,32 +77,6 @@ func (a *preview) openStewardWithContext(draft string, web *webContext) {
 	})
 }
 
-func stewardAttentionLabel(item nativeWorkItem) string {
-	switch item.Attention {
-	case "approval", "confirmation":
-		return "待审批"
-	case "interrupted":
-		return "执行中断"
-	case "cancelled":
-		return "已取消"
-	case "session_missing":
-		return "会话已移除"
-	case "failed":
-		return "执行失败"
-	case "waiting_answer":
-		return "等待回答"
-	case "blocked":
-		return "已阻塞"
-	case "waiting_review":
-		return "待验收"
-	default:
-		if item.RunState == "running" {
-			return "执行中"
-		}
-		return "待处理"
-	}
-}
-
 func (a *preview) stewardAttentionItems() []nativeWorkItem {
 	l := a.Live
 	if l == nil || !l.Connected {
@@ -141,7 +115,7 @@ func (a *preview) stewardAttentionStrip() {
 					a.current().Draft = "请汇总当前待处理任务的最新进展和阻塞项，并给出下一步建议"
 					a.ReturnToComposer = true
 				}))
-				flatButton("activity", "全部任务").Style(s.FontSize(11)).OnClick(tap(a.openWork))
+				flatButton("activity", "全部任务").Style(s.FontSize(11)).OnClick(tap(a.showAllWork))
 			})
 			ui.For(indexedItems(live(func() []nativeWorkItem {
 				rows := items.Get()
@@ -149,7 +123,7 @@ func (a *preview) stewardAttentionStrip() {
 			})), func(row indexed[nativeWorkItem]) int { return row.Index }, func(row indexed[nativeWorkItem]) {
 				item := row.Item
 				ui.Row().Key("steward-attn-"+item.ID).Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-					a.accentBadge(stewardAttentionLabel(item))
+					a.accentBadge(workLabel(item))
 					title := item.Title
 					if title == "" {
 						title = item.SessionID

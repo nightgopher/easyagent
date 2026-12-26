@@ -865,6 +865,8 @@ func (a *preview) settingsFormDirty() bool {
 	}
 	s, l := &a.Settings, a.Live
 	switch s.Tab {
+	case "steward":
+		return s.DelegationDirty
 	case "hooks":
 		return s.hooksDirty()
 	case "models":
@@ -909,6 +911,7 @@ func (a *preview) settingsFormDirty() bool {
 // switch or a reopened settings window.
 func (a *preview) discardSettingsForms() {
 	s, l := &a.Settings, a.Live
+	s.DelegationDirty = false
 	s.Business.closeEditors()
 	s.Teams.closeEditors()
 	s.ModelServices = modelServicesForm{}
