@@ -1,10 +1,12 @@
 package extagent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,13 +28,13 @@ type Spec struct {
 // Status reports the probed installation, login, and enablement state of an external agent.
 type Status struct {
 	Spec
-	Installed     bool   `json:"installed"`
-	BinaryPath    string `json:"binary_path,omitempty"`
-	Version       string `json:"version,omitempty"`
-	Enabled       bool   `json:"enabled"`
-	AuthStatus    string `json:"auth_status"` // "unknown", "configured", "missing"
-	AuthDetail    string `json:"auth_detail,omitempty"`
-	SessionCount  int    `json:"session_count"`
+	Installed    bool   `json:"installed"`
+	BinaryPath   string `json:"binary_path,omitempty"`
+	Version      string `json:"version,omitempty"`
+	Enabled      bool   `json:"enabled"`
+	AuthStatus   string `json:"auth_status"` // "unknown", "configured", "missing", "login_required"
+	AuthDetail   string `json:"auth_detail,omitempty"`
+	SessionCount int    `json:"session_count"`
 }
 
 // SessionRecord maps a logical session key to an external CLI's native session/thread ID.
@@ -114,7 +116,6 @@ func NewManager(dataDir string) *Manager {
 		homeDir:  home,
 		catalog:  append([]Spec(nil), DefaultCatalog...),
 		lookPath: defaultLookPath,
-		execCmd:  defaultExecCmd,
 		enabled:  map[string]bool{},
 		sessions: map[string]SessionRecord{},
 	}
@@ -176,6 +177,16 @@ func (m *Manager) SetEnabled(id string, enabled bool) error {
 	return m.saveConfigLocked()
 }
 
+// Available checks the selected CLI without probing accounts or running it.
+func (m *Manager) Available(id string) bool {
+	spec, ok := m.Spec(id)
+	if !ok || !m.IsEnabled(spec.ID, true) {
+		return false
+	}
+	path, err := m.lookPath(spec.Binary)
+	return err == nil && path != ""
+}
+
 // IsEnabled reports whether an external agent is enabled (defaults to true when installed if unset).
 func (m *Manager) IsEnabled(id string, installed bool) bool {
 	m.mu.Lock()
@@ -190,7 +201,11 @@ func (m *Manager) IsEnabled(id string, installed bool) bool {
 func (m *Manager) ResetSession(agentID, sessionKey string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	delete(m.sessions, compositeSessionKey(agentID, sessionKey))
+	for key, rec := range m.sessions {
+		if rec.AgentID == strings.ToLower(strings.TrimSpace(agentID)) && rec.SessionKey == strings.TrimSpace(sessionKey) {
+			delete(m.sessions, key)
+		}
+	}
 	return m.saveSessionsLocked()
 }
 
@@ -203,7 +218,7 @@ func (m *Manager) probeSpec(ctx context.Context, spec Spec) Status {
 		st.Installed = true
 		st.BinaryPath = binPath
 		st.Version = m.probeVersion(ctx, binPath)
-		st.AuthStatus, st.AuthDetail = m.probeAuth(spec.ID)
+		st.AuthStatus, st.AuthDetail = m.probeAuth(ctx, spec.ID, binPath)
 	}
 	st.Enabled = m.IsEnabled(spec.ID, st.Installed)
 	st.SessionCount = m.countSessions(spec.ID)
@@ -213,8 +228,9 @@ func (m *Manager) probeSpec(ctx context.Context, spec Spec) Status {
 func (m *Manager) probeVersion(ctx context.Context, binPath string) string {
 	vctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	out, errOut, err := m.execCmd(vctx, binPath, []string{"--version"}, "")
-	raw := strings.TrimSpace(string(out))
+	var out bytes.Buffer
+	errOut, err := m.execute(vctx, binPath, []string{"--version"}, "", &out)
+	raw := strings.TrimSpace(out.String())
 	if raw == "" {
 		raw = strings.TrimSpace(string(errOut))
 	}
@@ -230,7 +246,25 @@ func (m *Manager) probeVersion(ctx context.Context, binPath string) string {
 	return raw
 }
 
-func (m *Manager) probeAuth(id string) (string, string) {
+func (m *Manager) probeAuth(ctx context.Context, id, binPath string) (string, string) {
+	if id == "codex" {
+		// A model provider's key and a config file say nothing about the active
+		// CLI login. Keep the status output private, including account details.
+		probe, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		var out bytes.Buffer
+		stderr, err := m.execute(probe, binPath, []string{"login", "status"}, "", &out)
+		status := strings.ToLower(out.String() + "\n" + string(stderr))
+		switch {
+		case strings.Contains(status, "not logged in"):
+			if os.Getenv("CODEX_API_KEY") == "" {
+				return "login_required", "Codex 未登录，请在运行主机的终端执行 codex login"
+			}
+		case err == nil && strings.Contains(status, "logged in"):
+			return "configured", "Codex 已登录"
+		}
+		return "unknown", "未能确认 Codex 登录状态"
+	}
 	home := m.homeDir
 	if home == "" {
 		return "unknown", ""
@@ -244,14 +278,6 @@ func (m *Manager) probeAuth(id string) (string, string) {
 			return "configured", "已检测到本机 Claude 配置"
 		}
 		return "missing", "未检测到登录配置，请先运行 claude /login"
-	case "codex":
-		if os.Getenv("OPENAI_API_KEY") != "" {
-			return "configured", "已检测到 OPENAI_API_KEY"
-		}
-		if fileExists(filepath.Join(home, ".codex", "auth.json")) || fileExists(filepath.Join(home, ".codex", "config.toml")) {
-			return "configured", "已检测到本机 Codex 配置"
-		}
-		return "missing", "未检测到登录配置，请先运行 codex login"
 	case "agy":
 		if dirExists(filepath.Join(home, ".gemini", "antigravity")) {
 			return "configured", "已检测到本机 Antigravity 配置"
@@ -331,7 +357,22 @@ func (m *Manager) loadSessions() {
 	}
 	var st persistedSessions
 	if json.Unmarshal(data, &st) == nil && st.Sessions != nil {
-		m.sessions = st.Sessions
+		// Re-index old records by workspace too. Never guess the original
+		// directory for a legacy relative or unspecified working directory.
+		for oldKey, rec := range st.Sessions {
+			if !filepath.IsAbs(rec.Workspace) {
+				continue
+			}
+			if oldKey == compositeSessionKey(rec.AgentID, rec.SessionKey) {
+				if resolved, err := filepath.EvalSymlinks(rec.Workspace); err == nil {
+					rec.Workspace = resolved
+				}
+			}
+			key := workspaceSessionKey(rec.AgentID, rec.SessionKey, filepath.Clean(rec.Workspace))
+			if old, exists := m.sessions[key]; !exists || old.UpdatedAt.Before(rec.UpdatedAt) {
+				m.sessions[key] = rec
+			}
+		}
 	}
 }
 
@@ -377,16 +418,23 @@ func defaultLookPath(binary string) (string, error) {
 	return "", errors.New("binary not found")
 }
 
-func defaultExecCmd(ctx context.Context, binary string, args []string, dir string) ([]byte, []byte, error) {
+func (m *Manager) execute(ctx context.Context, binary string, args []string, dir string, stdout io.Writer) ([]byte, error) {
+	if m.execCmd != nil {
+		data, stderr, err := m.execCmd(ctx, binary, args, dir)
+		_, _ = stdout.Write(data)
+		return stderr, err
+	}
 	cmd := exec.CommandContext(ctx, binary, args...) // #nosec G204 -- binary is resolved from the fixed external-agent catalog
+	isolateAgent(cmd)
+	cmd.WaitDelay = 2 * time.Second
 	if dir != "" {
 		cmd.Dir = dir
 	}
-	var stdout, stderr strings.Builder
-	cmd.Stdout = &stdout
+	var stderr bytes.Buffer
+	cmd.Stdout = stdout
 	cmd.Stderr = &stderr
 	err := cmd.Run()
-	return []byte(stdout.String()), []byte(stderr.String()), err
+	return stderr.Bytes(), err
 }
 
 func fileExists(path string) bool {

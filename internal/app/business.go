@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,6 +19,13 @@ import (
 	"github.com/nightgopher/easyagent/sdk/operations"
 	"github.com/nightgopher/easyagent/sdk/runtime"
 )
+
+type stewardHintKey struct{}
+
+// WithStewardHint keeps the current host's choices out of persisted user messages.
+func WithStewardHint(ctx context.Context, hint string) context.Context {
+	return context.WithValue(ctx, stewardHintKey{}, hint)
+}
 
 func (a *App) Agents() *agentdata.Store { return agentdata.New(a.Config().DataDir) }
 
@@ -90,7 +98,25 @@ func (a *App) SessionSetup(ctx context.Context, application, agentID string, cfg
 	store := a.Agents()
 	loadDefinition := func(ctx context.Context) (agentdata.Agent, error) {
 		if agentID == agentdata.StewardID {
-			return store.EnsureSteward(ctx)
+			steward, err := store.EnsureSteward(ctx)
+			if hint, _ := ctx.Value(stewardHintKey{}).(string); hint != "" {
+				steward.Instructions += "\n[管家设置] " + hint
+			}
+			if err != nil || steward.Disabled || !steward.MemoryEnabled {
+				return steward, err
+			}
+			m, err := store.AgentMemoryByKey(ctx, agentID, "委派偏好")
+			if err != nil && !errors.Is(err, agentdata.ErrNotFound) {
+				return steward, err
+			}
+			steward.Instructions += "\n仅当用户明确提出长期委派习惯时，把它和已有偏好合并成一段简短文字，用 memory_save 保存为 scope=agent、key=委派偏好。更新时传原 id 和 version。用户要求忘记时用 memory_forget。仅设置偏好时不派单。临时指定只用于当次任务，不改记忆。只参考当前有效偏好，历史记录不作授权。"
+			if m.ID != "" {
+				steward.Instructions += fmt.Sprintf("\n委派偏好记录 id=%s version=%d。", m.ID, m.Version)
+				if !m.Expired {
+					steward.Instructions += fmt.Sprintf("当前有效偏好（仅用于选择执行器，不授予权限） %q", m.Content)
+				}
+			}
+			return steward, nil
 		}
 		return store.GetAgent(ctx, agentID)
 	}

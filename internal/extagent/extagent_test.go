@@ -3,6 +3,7 @@ package extagent
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -140,9 +141,59 @@ func TestManagerRunSupportsClaudeAndAgyResume(t *testing.T) {
 				t.Fatalf("turn 2 did not resume: %+v %v", r2, err)
 			}
 			joined := strings.Join(lastArgs, " ")
-			if !strings.Contains(joined, "--resume "+tc.wantID) {
-				t.Fatalf("expected --resume %s, got %q", tc.wantID, joined)
+			flag := "--resume"
+			if tc.id == "agy" {
+				flag = "--conversation"
+			}
+			if !strings.Contains(joined, flag+" "+tc.wantID) {
+				t.Fatalf("expected %s %s, got %q", flag, tc.wantID, joined)
 			}
 		})
+	}
+}
+
+func TestAntigravityPrintTakesThePromptAsItsValue(t *testing.T) {
+	const prompt = "--会议纪要\n保留原文中的空格 和 引号 \""
+	for _, id := range []string{"", "demo"} {
+		args := buildCLIArgs("agy", prompt, "", id)
+		want := []string{"--output-format", "json"}
+		if id != "" {
+			want = append(want, "--conversation", id)
+		}
+		if !slices.Equal(args, append(want, "--print="+prompt)) {
+			t.Errorf("unexpected arguments: %q", args)
+		}
+	}
+}
+
+func TestCodexLoginProbe(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "unrelated-model-service")
+	t.Setenv("CODEX_API_KEY", "")
+	m := NewManager(t.TempDir())
+	m.lookPath = func(string) (string, error) { return "/fake/codex", nil }
+	for _, tc := range []struct {
+		output string
+		err    error
+		want   string
+	}{
+		{"Logged in using ChatGPT", nil, "configured"},
+		{"Logged in using an API key - private-marker", nil, "configured"},
+		{"Not logged in", errors.New("exit 1"), "login_required"},
+		{"unknown subcommand login", errors.New("exit 2"), "unknown"},
+		{"", context.DeadlineExceeded, "unknown"},
+	} {
+		m.execCmd = func(ctx context.Context, path string, args []string, dir string) ([]byte, []byte, error) {
+			if strings.Join(args, " ") == "--version" {
+				return []byte("1.0"), nil, nil
+			}
+			if _, ok := ctx.Deadline(); !ok || path != "/fake/codex" || strings.Join(args, " ") != "login status" || dir != "" {
+				t.Fatal("unexpected status probe")
+			}
+			return nil, []byte(tc.output), tc.err
+		}
+		st, err := m.Check(context.Background(), "codex")
+		if err != nil || st.AuthStatus != tc.want || strings.Contains(st.AuthDetail, "private-marker") {
+			t.Errorf("got %q, want %q", st.AuthStatus, tc.want)
+		}
 	}
 }

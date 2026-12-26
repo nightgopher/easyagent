@@ -494,6 +494,13 @@ func (s *Server) downloadWorkspaceFile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "session not found or unavailable")
 		return
 	}
+	if id := r.URL.Query().Get("work_id"); id != "" {
+		item, err := s.app.Agents().GetWork(r.Context(), id)
+		if err != nil || item.SessionID != r.URL.Query().Get("session_id") || item.Workspace == "" || filepath.Clean(item.Workspace) != filepath.Clean(root) {
+			writeError(w, http.StatusNotFound, "任务来源已变化，请刷新任务后重试")
+			return
+		}
+	}
 	path, err := securePath(root, r.URL.Query().Get("path"))
 	if err != nil {
 		writeError(w, 400, err.Error())
@@ -636,5 +643,29 @@ func summarizeFiles(f *runFiles) []runFileChange {
 		out = append(out, runFileChange{Path: path, Kind: kind, Size: a.Size, Attribution: attribution, Undone: f.Undone[path]})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
+	return out
+}
+
+// externalDeliveries lists observed workspace files, never CLI-provided
+// paths. Observation doesn't grant undo rights or imply authorship.
+func externalDeliveries(f *runFiles) []runFileChange {
+	if f == nil || !f.Complete {
+		return nil
+	}
+	var out []runFileChange
+	for _, c := range summarizeFiles(f) {
+		path := filepath.ToSlash(c.Path)
+		if c.Kind == "deleted" || c.Size > 32<<20 || !fs.ValidPath(path) || strings.HasPrefix(path, ".") || strings.Contains(path, "/.") || strings.ContainsAny(path, "\\\r\n") {
+			continue
+		}
+		switch strings.ToLower(filepath.Ext(path)) {
+		case ".txt", ".md", ".markdown", ".csv", ".json", ".pdf", ".doc", ".docx", ".ppt", ".pptx", ".xls", ".xlsx", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".mov", ".wav", ".mp3", ".zip":
+			c.Path = path
+			out = append(out, c)
+			if len(out) == 8 {
+				return out
+			}
+		}
+	}
 	return out
 }

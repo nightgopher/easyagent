@@ -10,8 +10,9 @@ import (
 	"time"
 
 	"github.com/nightgopher/easyagent/internal/agentdata"
+	"github.com/nightgopher/easyagent/internal/app"
+	"github.com/nightgopher/easyagent/internal/extagent"
 	"github.com/nightgopher/easyagent/sdk/agent"
-	"github.com/nightgopher/easyagent/sdk/ai"
 	"github.com/nightgopher/easyagent/sdk/runtime"
 )
 
@@ -41,8 +42,24 @@ func (s *Server) startRun(sessionID, prompt, requestID string, values ...promptI
 }
 
 func (s *Server) startChannelRun(sessionID, prompt, requestID, channel string, values ...promptInputs) (run *sessionRun, duplicate bool, err error) {
+	inputs := promptInputs{}
+	if len(values) > 0 {
+		inputs = values[0]
+	}
+	if inputs.ExternalAgent != "" {
+		return nil, false, &runAdmissionError{"invalid_external_agent", "外部 Agent 仅接受单独的交互请求"}
+	}
+	return s.admitRun(sessionID, prompt, requestID, channel, inputs)
+}
+
+func (s *Server) admitRun(sessionID, prompt, requestID, channel string, inputs promptInputs) (run *sessionRun, duplicate bool, err error) {
 	if sessionID != "" {
 		if err := s.checkPrivateSession(s.ctx, sessionID); err != nil {
+			return nil, false, err
+		}
+	}
+	if inputs.ExternalAgent != "" {
+		if err := s.validateExternalPrompt(sessionID, requestID, inputs); err != nil {
 			return nil, false, err
 		}
 	}
@@ -53,10 +70,6 @@ func (s *Server) startChannelRun(sessionID, prompt, requestID, channel string, v
 	// 投递任务，与 feishu 桥接渠道同等对待。
 	if channel != "" && channel != "feishu" && channel != "larkwatch" {
 		return nil, false, &runAdmissionError{"invalid_channel", "unknown session channel"}
-	}
-	inputs := promptInputs{}
-	if len(values) > 0 {
-		inputs = values[0]
 	}
 	if len(requestID) > 128 {
 		return nil, false, &runAdmissionError{"invalid_request_id", "request_id 不能超过 128 字节"}
@@ -173,10 +186,23 @@ func (s *Server) startChannelRun(sessionID, prompt, requestID, channel string, v
 		return nil, false, &runAdmissionError{"busy", "此会话正在处理另一入口的请求"}
 	}
 	var policy stewardPolicy
+	var available []string
+	allowExternal := false
 	if id, _ := s.app.SessionManager().AgentID(sess.SessionID()); id == agentdata.StewardID {
 		policy, err = s.readPolicy()
 		if err != nil {
 			return nil, false, fmt.Errorf("无法读取管家设置")
+		}
+		if channel == "" && policy.Mode != "direct" && s.app.Config().ContextScope != "project" && len(inputs.Attachments)+len(inputs.Files) == 0 && inputs.Skill == "" && inputs.ContinueRunID == "" && !strings.HasPrefix(strings.TrimSpace(prompt), "/") {
+			// An opt-out can restrict this turn. Text (including quoted assistant
+			// names) can never grant permission to send a task to another agent.
+			prefix, _, hasPrefix := strings.Cut(strings.Replace(prompt, "：", ":", 1), ":")
+			allowExternal = !hasPrefix || !strings.EqualFold(strings.TrimSpace(prefix), "EasyAgent")
+			for _, spec := range extagent.DefaultCatalog {
+				if allowExternal && s.app.ExternalAgents().Available(spec.ID) {
+					available = append(available, spec.Name+" ("+spec.ID+")")
+				}
+			}
 		}
 		target := policy.Model
 		if target == "" {
@@ -226,14 +252,14 @@ func (s *Server) startChannelRun(sessionID, prompt, requestID, channel string, v
 	case "delegate":
 		hint = "有合适专家时优先委派，遵守用户明确要求。"
 	}
+	if len(available) > 0 {
+		hint += "本轮用户要求优先于长期偏好。提到助手名不等于要求委派，引用、提问或只设置偏好时不要派单。若需要外部执行器，用 host_session_create 传 prompt 和 external_agent，省略 model、agent_id。只传必要的任务信息，不传偏好原文。可用工具为 " + strings.Join(available, "、") + "。"
+	}
 	if policy.Single {
 		hint += "每轮最多新建一个专家任务。"
 	}
 	if hint != "" {
-		if message.DisplayText == "" {
-			message.DisplayText = prompt
-		}
-		message.Content = append(message.Content, ai.ContentBlock{Type: "text", Text: "\n[管家设置] " + hint})
+		ctx = app.WithStewardHint(ctx, hint)
 	}
 	// Keep the runtime's busy guard and MCP tool lease as the authoritative
 	// execution boundary; the reservation only protects server-side mutations.
@@ -244,7 +270,7 @@ func (s *Server) startChannelRun(sessionID, prompt, requestID, channel string, v
 	if err != nil {
 		return nil, false, err
 	}
-	run = &sessionRun{policy: policy, baseEntryID: &baseEntryID, Inputs: inputs, ID: newRunID("run_"), RequestID: requestID, SessionID: sess.SessionID(), Prompt: prompt, DisplayPrompt: message.DisplayText, State: "running", StartedAt: time.Now(), baseline: serializeSessionContext(sess, baseline), pending: make(map[string]*pendingConfirmation), done: make(chan struct{}), cancel: cancel, ready: make(chan struct{})}
+	run = &sessionRun{allowExternal: allowExternal, policy: policy, baseEntryID: &baseEntryID, Inputs: inputs, ID: newRunID("run_"), RequestID: requestID, SessionID: sess.SessionID(), Prompt: prompt, DisplayPrompt: message.DisplayText, State: "running", StartedAt: time.Now(), baseline: serializeSessionContext(sess, baseline), pending: make(map[string]*pendingConfirmation), done: make(chan struct{}), cancel: cancel, ready: make(chan struct{})}
 	run.Attachments = s.resolvePromptAttachments(run.SessionID, inputs.Attachments)
 	if err := s.saveRunReceipt(run); err != nil {
 		return nil, false, fmt.Errorf("无法保存消息接受凭据，消息尚未执行")
@@ -266,7 +292,9 @@ func (s *Server) startChannelRun(sessionID, prompt, requestID, channel string, v
 		ctx = agent.WithoutTools(ctx)
 	}
 	var stream <-chan agent.AgentStreamEvent
-	if inputs.ContinueRunID != "" {
+	if inputs.ExternalAgent != "" {
+		stream, err = s.startExternalTurn(ctx, sess, run, message)
+	} else if inputs.ContinueRunID != "" {
 		stream, err = sess.ContinueStream(context.WithValue(ctx, runContextKey{}, run))
 	} else {
 		stream, err = sess.PromptMessageStream(context.WithValue(ctx, runContextKey{}, run), message)

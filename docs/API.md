@@ -31,11 +31,11 @@ curl -H "Authorization: Bearer $EA_API_KEY" http://127.0.0.1:8080/health
 
 ## 持续任务
 
-持续任务由用户显式加入，每个会话最多一条；普通对话不会自动建任务。
-记录保存在当前主机的 `agents/agents.sqlite`，与会话 JSONL、单次运行回执分别保存。
+普通对话由用户显式加入，管家派生的任务会话自动加入。每个会话最多一条。
+记录保存在当前主机的 `agents/agents.sqlite`，与会话历史、单次运行回执分别保存。
 
 - `POST /work`：`{"session_id":"...","title":"准备演示"}`，返回 201。同一会话重试返回原记录，不覆盖标题或进展。Agent、应用与工作区由服务端会话元数据绑定。
-- `GET /work?view=attention&q=演示&limit=30&offset=0`：返回 `items`、`has_more`、`offset`。`view` 支持 `all`（默认）、`open`、`attention`；可用 `session_id` 精确过滤。关键词匹配标题、摘要及成果。分页在筛选后进行。
+- `GET /work?view=attention&q=演示&limit=30&offset=0` 返回 `items`、`has_more`、`offset`。`view` 支持 `all`（默认）、`open`、`attention`、`running`、`confirmation`、`failed`、`completed` 和 `history`（含已结束跟进）。可用 `session_id` 精确过滤。关键词最多 256 个字符，匹配标题、进度、摘要、问题、成果和最近文件路径。分页在筛选后进行。
 - `GET /work/{id}`：读取一条。
 - `PUT /work/{id}`：提交 `title`、`state`、`summary`、`question`、`artifacts` 和当前 `version`，冲突返回 409。所属会话不可改写。
 
@@ -43,6 +43,8 @@ curl -H "Authorization: Bearer $EA_API_KEY" http://127.0.0.1:8080/health
 等待回答或受阻必须填写 `question`；其他状态自动清空旧问题。用户可结束或重新打开工作；管家也可在用户明确要求时结束指定工作，普通任务会话仍不能自行关闭或重新打开工作。
 成果为 `{"title":"演示文稿","kind":"file","value":"output/demo.pdf"}` 或 `kind:url` 的 HTTP/S 地址，最多 16 项。
 文件路径相对于任务工作区，登记成果不会读取文件、执行命令或打开链接。
+
+最新一轮由外部助手执行时，`external_agent` 标明助手 ID。`recent_files` 最多返回 16 条同一会话工作区内去重、尚未登记的近期文件路径。用 `GET /workspace/download?session_id=…&work_id=…&path=…` 读取文件时，对三个参数分别做 URL 编码。服务端核对当前会话与任务工作区，返回文件的当前内容（上限 32 MiB）。登记文件不会保留副本。
 
 HTTP 返回的 `run_id`、`run_state`、`run_error` 来自真实运行记录；`attention` 综合运行审批、失败/中断、待答问题与待验收状态。运行完成不会自动完成工作。会话被删除后保留工作记录，标记 `session_missing`，不重建会话、不自动重发消息。
 
@@ -71,6 +73,8 @@ Coding 提供 `work_get` / `work_report`；业务 Agent 在用户跟进其会话
 ### 派生任务会话
 
 `host_session_create`（仅管家，需服务器注入；CLI/TUI 无此工具）：参数 `title?`, `cwd?`, `application?`（默认 coding，可选 business）, `agent_id?`（business 必填，不能是管家自己）, `model?`, `prompt?`（可选首条任务消息，经会话队列投递并在空闲即开始运行）。同步创建完全独立的任务会话并返回 `session_id` 与 `easyagent://session/{id}` 链接。派生会话使用核心默认权限模式，不自动提升。
+
+管家也可在普通编程会话中指定 `external_agent` 和非空 `prompt`，此时须省略 `agent_id` 和 `model`。委派偏好仅供管家参考。首次发给外部助手以及通过 `host_session_send` 在该派生会话中继续委派时，用户都要确认接收方、工作目录和任务内容。手动选择的外部助手会话由用户本人继续。
 
 `host_work_close`（仅管家，工具授权可在桌面业务 Agent 设置中关闭）：按用户明确要求，把指定跟进任务标为完成或取消。参数为 `work_id`、通过 `host_work_search` 获取的当前 `version` 和 `state`（`completed` 或 `cancelled`）；版本过期时拒绝覆盖。仅更新跟进状态，不停止运行、不归档或删除会话，保留原有成果与摘要。
 
@@ -213,6 +217,7 @@ GET 和 PUT 响应仅返回 `has_key`，不会返回密钥。`POST /knowledge/em
 没有自动从所有会话或工具输出提炼记忆的后台任务。
 
 - `GET /agents/{agent}/memories?q=关键词&offset=0`：主人管理视图，包括过期记录；
+- `GET /agents/{agent}/memories?key=委派偏好` 精确读取该助手全局范围的一条记忆，返回 `memory` 与 `enabled`。不存在时 `memory` 没有有效 ID。工作区同名条目不覆盖全局偏好，过期条目仅供管理。
   每页最多 50 条，返回 `has_more`、`offset`、`enabled`。
 - `POST /agents/{agent}/memories`：新增，字段 `key`、`content`、`scope`、可选 `expires_at`。
 - `GET/PUT /agents/{agent}/memories/{memory}`：读取或修正；修改必须带 `version`，
@@ -282,6 +287,16 @@ GET /ws
 ```
 
 全双工 WebSocket 连接，支持对话、恢复订阅、取消、工具审批、模型切换和流式回复。需要认证时使用 `ws://host:8080/ws?token=<URL 编码后的令牌>`；HTTPS 部署使用 `wss://`。
+
+要把纯文字交给外部助手，先建立普通编程会话，再通过同一 WebSocket 发送独立消息。
+
+```json
+{"type":"external_prompt","external_agent":"codex","session_id":"sess_123","prompt":"整理本周的变更","request_id":"unique-turn-1"}
+```
+
+`session_id` 和 `request_id` 均必填。助手 ID 支持 `codex`、`claude`、`agy`、`opencode`，由运行主机上的 CLI 执行。受限项目主机不支持此消息。不能通过普通 `prompt`、`inputs` 或客户端队列指定外部助手。主机不支持时请提示用户升级，避免回退到其他模型。
+
+外部消息复用下述接受、订阅、单次审批、取消及去重协议。首次交接会附带最近 6 条记录中的用户和助手文本，每条最多 400 个字符。后续使用对应工作区与对话的 CLI 线程。主机重启后中断的任务不会自动重做。
 
 客户端消息示例（继续已有会话；新会话可省略 `session_id`）：
 
@@ -451,7 +466,8 @@ POST /sessions/{id}/model
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | `GET` | `/profile` | 获取用户画像（所有分类+摘要） |
-| `DELETE` | `/profile` | 删除指定画像条目 |
+| `PUT` | `/profile` | 用 `category`、`key`、原始 `updated` 和非空 `value` 修改一条记忆，冲突返回 409 |
+| `DELETE` | `/profile` | 用 `category`、`key` 删除记忆，建议传回 `updated` 以检测冲突。兼容不传时间的旧客户端 |
 
 ---
 

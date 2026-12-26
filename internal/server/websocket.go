@@ -43,6 +43,7 @@ func (s *Server) newUpgrader() *websocket.Upgrader {
 
 // Messages carry both run identity and session-local event sequence.
 type wsClientMessage struct {
+	ExternalAgent  string          `json:"external_agent,omitempty"`
 	Inputs         promptInputs    `json:"inputs,omitempty"`
 	Type           string          `json:"type"`
 	SessionID      string          `json:"session_id"`
@@ -166,7 +167,7 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		switch msg.Type {
 		case "ping":
 			_ = ws.writeJSON(wsServerMessage{Type: "pong"})
-		case "prompt":
+		case "prompt", "external_prompt":
 			s.handleWSPrompt(ws, msg)
 		case "subscribe":
 			if _, err := s.runSnapshot(msg.SessionID, msg.AfterSeq, msg.RunID, ws); err != nil {
@@ -205,7 +206,14 @@ func (s *Server) writeWSError(ws *wsConn, msg wsClientMessage, err error) {
 }
 func (s *Server) handleWSPrompt(ws *wsConn, msg wsClientMessage) {
 	ws.legacy = msg.RequestID == ""
-	run, duplicate, err := s.startRun(msg.SessionID, msg.Prompt, msg.RequestID, msg.Inputs)
+	// A distinct frame prevents an older host from silently sending CLI work
+	// to the configured model. Never accept the executor from generic inputs.
+	if msg.Inputs.ExternalAgent != "" || (msg.Type == "external_prompt") != (msg.ExternalAgent != "") {
+		s.writeWSError(ws, msg, &runAdmissionError{"invalid_external_agent", "请明确选择外部 Agent"})
+		return
+	}
+	msg.Inputs.ExternalAgent = msg.ExternalAgent
+	run, duplicate, err := s.admitRun(msg.SessionID, msg.Prompt, msg.RequestID, "", msg.Inputs)
 	if err != nil {
 		s.writeWSError(ws, msg, err)
 		return

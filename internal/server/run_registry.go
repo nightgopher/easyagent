@@ -10,7 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -39,6 +41,8 @@ type pendingConfirmation struct {
 
 // sessionRun is owned by the session, never by a socket or HTTP request.
 type sessionRun struct {
+	allowExternal    bool
+	Deliveries       []runFileChange `json:"deliveries,omitempty"`
 	policy           stewardPolicy
 	delegated        []delegatedTask
 	review           string
@@ -73,13 +77,32 @@ type sessionRun struct {
 }
 
 type sessionRunState struct {
-	modelMu     sync.Mutex // serialize model changes with the image capability check + prompt admission
-	seq         uint64
-	run         *sessionRun
-	admission   *runAdmission
-	replay      []wsServerMessage
-	replayBytes int
-	subscribers map[*wsConn]struct{}
+	// Bounded, replayed from receipts. Observed files are not accepted artifacts.
+	fileWorkspace string
+	recentFiles   []string
+	modelMu       sync.Mutex // serialize model changes with the image capability check + prompt admission
+	seq           uint64
+	run           *sessionRun
+	admission     *runAdmission
+	replay        []wsServerMessage
+	replayBytes   int
+	subscribers   map[*wsConn]struct{}
+}
+
+func (state *sessionRunState) rememberFiles(workspace string, files []runFileChange) {
+	if workspace == "" {
+		return
+	}
+	if workspace != state.fileWorkspace {
+		state.fileWorkspace, state.recentFiles = workspace, nil
+	}
+	for _, file := range slices.Backward(files) {
+		if i := slices.Index(state.recentFiles, file.Path); i >= 0 {
+			state.recentFiles = slices.Delete(state.recentFiles, i, i+1)
+		}
+		state.recentFiles = slices.Insert(state.recentFiles, 0, file.Path)
+	}
+	state.recentFiles = state.recentFiles[:min(16, len(state.recentFiles))]
 }
 
 type runRegistry struct {
@@ -279,6 +302,12 @@ func (s *Server) consumeRun(ctx context.Context, run *sessionRun, stream <-chan 
 					break
 				}
 			}
+		}
+	}
+	if run.State == "completed" && run.Inputs.ExternalAgent != "" {
+		run.Deliveries = externalDeliveries(run.files)
+		if run.files != nil {
+			state.rememberFiles(run.files.Workspace, run.Deliveries)
 		}
 	}
 	ended := time.Now()
@@ -504,6 +533,27 @@ func (s *Server) runSnapshot(sessionID string, afterSeq uint64, runID string, ws
 		}
 		msg.Messages = serializeSessionContext(sess, messages)
 		msg.Events = []agent.AgentStreamEvent{}
+	}
+	// Join earlier deliveries by durable assistant entry, never by prompt
+	// text. Keep the baseline immutable when a new turn replaces the last run.
+	if len(msg.Messages) > 0 {
+		previous := map[string]*sessionRun{}
+		for _, prior := range s.runs.requests {
+			if prior.SessionID == sessionID && prior != state.run && prior.AssistantEntryID != "" && len(prior.Deliveries) > 0 {
+				previous[prior.AssistantEntryID] = prior
+			}
+		}
+		if len(previous) > 0 {
+			msg.Messages = slices.Clone(msg.Messages)
+			for i, row := range msg.Messages {
+				entry, _ := row["entry_id"].(string)
+				if prior := previous[entry]; prior != nil && row["role"] == "assistant" {
+					row = maps.Clone(row)
+					row["delivery_run_id"], row["deliveries"] = prior.ID, prior.Deliveries
+					msg.Messages[i] = row
+				}
+			}
+		}
 	}
 	if ws != nil {
 		// 快照先进入该 socket 的 FIFO，再挂订阅，避免先收到增量后收到旧快照。

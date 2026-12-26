@@ -32,6 +32,7 @@ type fileReference struct {
 	Workspace string `json:"workspace"`
 }
 type promptInputs struct {
+	ExternalAgent string          `json:"external_agent,omitempty"`
 	Skill         string          `json:"skill,omitempty"`
 	ContinueRunID string          `json:"continue_run_id,omitempty"`
 	Attachments   []string        `json:"attachments,omitempty"`
