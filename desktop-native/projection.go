@@ -10,6 +10,7 @@ import (
 )
 
 type runInfo struct {
+	Deliveries     []map[string]any `json:"deliveries,omitempty"`
 	Anchors        []storedMessage  `json:"message_anchors"`
 	CanContinue    bool             `json:"can_continue"`
 	Inputs         map[string]any   `json:"inputs"`
@@ -45,15 +46,17 @@ type messageQueue struct {
 	Revision uint64
 }
 type storedMessage struct {
-	ContentHash string  `json:"content_hash"`
-	DurationMS  float64 `json:"duration_ms"`
-	Role        string  `json:"role"`
-	Content     any     `json:"content"`
-	Thinking    string  `json:"thinking"`
-	EntryID     string  `json:"entry_id"`
-	ToolID      string  `json:"tool_call_id"`
-	Error       bool    `json:"is_error"`
-	StopReason  string  `json:"stop_reason"`
+	DeliveryRun string           `json:"delivery_run_id"`
+	Deliveries  []map[string]any `json:"deliveries"`
+	ContentHash string           `json:"content_hash"`
+	DurationMS  float64          `json:"duration_ms"`
+	Role        string           `json:"role"`
+	Content     any              `json:"content"`
+	Thinking    string           `json:"thinking"`
+	EntryID     string           `json:"entry_id"`
+	ToolID      string           `json:"tool_call_id"`
+	Error       bool             `json:"is_error"`
+	StopReason  string           `json:"stop_reason"`
 	ToolCalls   []struct {
 		ID, Name string
 		Args     any
@@ -83,6 +86,7 @@ type agentEvent struct {
 	} `json:"final_message"`
 }
 type envelope struct {
+	Code           string            `json:"code"`
 	Type           string            `json:"type"`
 	SessionID      string            `json:"session_id"`
 	RequestID      string            `json:"request_id"`
@@ -187,6 +191,9 @@ func (s *session) history(records []storedMessage) {
 		case "user":
 			s.Messages = append(s.Messages, &message{User: true, Text: displayText(m.Content), EntryID: m.EntryID, Images: m.Images})
 		case "assistant":
+			if m.DeliveryRun != "" {
+				s.Messages = append(s.Messages, s.externalCards(m.DeliveryRun, m.Deliveries)...)
+			}
 			if m.Thinking != "" {
 				s.Messages = append(s.Messages, &message{Tool: "思考过程", Text: m.Thinking, Kind: "thought", EntryID: m.EntryID})
 			}
@@ -348,6 +355,15 @@ func (s *session) event(e agentEvent) {
 		if text == "" {
 			text = displayText(e.Final.Content)
 		}
+		if s.Run != nil && str(s.Run.Inputs["external_agent"]) != "" && text != "" {
+			// A CLI may interleave answer fragments with tool calls. Replace the
+			// transient fragments with its one authoritative terminal message.
+			s.Messages = slices.DeleteFunc(s.Messages, func(m *message) bool {
+				return m.RunID == s.runID() && m.Kind == "" && m.Tool == "" && !m.User
+			})
+			s.Messages = append(s.Messages, &message{RunID: s.runID(), Text: text})
+			break
+		}
 		has := false
 		for _, m := range s.Messages {
 			if m.RunID == s.runID() && m.Kind == "" && !m.User {
@@ -502,12 +518,22 @@ func (s *session) reduce(e envelope) {
 	if e.Type == "snapshot" && s.Run.active() && len(e.Events) == 0 {
 		s.ensureWaiting()
 	}
+	if !s.externalChoice && s.Run != nil && (e.Type == "snapshot" || e.Type == "replay") {
+		s.ExternalAgent = str(s.Run.Inputs["external_agent"])
+	}
 	s.Running = s.Run.active()
 	s.Pending = len(s.Confirmations) > 0
+	// The approval card replaces the empty "generating" placeholder.
+	if s.Pending && s.Running {
+		s.removeWaiting()
+	} else if e.Type == "confirmed" && !s.Pending && len(s.Messages) != 0 && s.Messages[len(s.Messages)-1].User {
+		s.ensureWaiting()
+	}
 	if s.Run != nil && !s.Run.active() {
 		s.ModelRetry = nil
 		s.removeWaiting()
 		s.syncAnchors(s.Run.Anchors)
+		s.addExternalDeliveries()
 		s.Confirmations = nil
 		s.Pending = false
 		for _, m := range s.Messages {
@@ -682,4 +708,38 @@ func humanFileSize(v any) string {
 	default:
 		return fmt.Sprintf("%d B", n)
 	}
+}
+
+// Place file cards ahead of the final answer, outside the collapsed tool group.
+func (s *session) addExternalDeliveries() {
+	r := s.Run
+	if r.State != "completed" || len(r.Deliveries) == 0 || str(r.Inputs["external_agent"]) == "" {
+		return
+	}
+	at := len(s.Messages)
+	for i, m := range s.Messages {
+		if m.Kind == "file" && m.RunID == r.ID && strings.HasPrefix(m.CallID, "external-delivery/") {
+			return
+		}
+		if !m.User && m.Kind == "" && m.Tool == "" && (m.RunID == r.ID || r.AssistantEntry != "" && m.EntryID == r.AssistantEntry) {
+			at = i
+		}
+	}
+	s.Messages = slices.Insert(s.Messages, at, s.externalCards(r.ID, r.Deliveries)...)
+}
+
+func (s *session) externalCards(id string, deliveries []map[string]any) []*message {
+	var cards []*message
+	for _, d := range deliveries {
+		path := str(d["path"])
+		if path == "" {
+			continue
+		}
+		caption := "任务期间新增"
+		if str(d["kind"]) == "modified" {
+			caption = "任务期间修改"
+		}
+		cards = append(cards, &message{Kind: "file", RunID: id, CallID: "external-delivery/" + id + "/" + path, Details: map[string]any{"kind": "file", "path": path, "size": d["size"], "caption": caption}, deliverySource: s.deliverySource})
+	}
+	return cards
 }

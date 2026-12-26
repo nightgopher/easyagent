@@ -66,7 +66,7 @@ func (a *preview) loadSettingsPage() {
 			a.refreshEasyCodeModels()
 		}
 	}
-	if a.Settings.Tab == "models" && a.Settings.host().Local {
+	if a.Settings.Tab == "models" && a.Settings.host().Local && !a.shouldShowModelOnboarding() {
 		a.refreshCodexStatus()
 		a.refreshAccountSharing("codex")
 		a.refreshAccountSharing("easycode")
@@ -106,6 +106,9 @@ func (a *preview) loadSettingsPage() {
 		}
 	case "memory-knowledge":
 		a.refreshBusiness()
+		if s.Business.Tab == "profile" {
+			a.resource("profile", "/profile")
+		}
 		if s.Business.Tab == "embedding" {
 			s.Business.EmbeddingLoaded = false
 			a.operation("embedding-load", "GET", "/knowledge/embeddings", nil, func(v any) { s.Business.setEmbedding(v) })
@@ -117,6 +120,9 @@ func (a *preview) loadSettingsPage() {
 		a.refreshTeams()
 	case "models":
 		a.refreshModels()
+		if a.shouldShowModelOnboarding() && !l.Loading["external-agents"] {
+			a.resource("external-agents", "/external-agents")
+		}
 		if !phoneClient && s.ModelTab == "embedding" && !s.Business.EmbeddingLoaded {
 			a.operation("embedding-load", "GET", "/knowledge/embeddings", nil, func(v any) { s.Business.setEmbedding(v) })
 		}
@@ -133,6 +139,9 @@ func (a *preview) loadSettingsPage() {
 		a.refreshSkillLists()
 		a.resource("companions", "/companions")
 	case "steward", "connectors":
+		if !s.DelegationDirty {
+			delete(l.Data, "business-delegation")
+		}
 		a.resource("steward-policy", "/settings/steward")
 		if s.Tab == "connectors" {
 			a.resource("connector-mcp", "/mcp"+query(map[string]string{"workspace": s.Workspace}))
@@ -285,7 +294,7 @@ func (a *preview) liveSettingsPage() {
 		a.liveFeishuSettings()
 	}
 }
-func (a *preview) unifiedModelSettings() {
+func (a *preview) modelServiceTabs() {
 	s := &a.Settings
 	ui.Row().Style(style.Gap(4), style.Wrap(true)).Children(func() {
 		ui.For(indexedItems(func() []businessChoice {
@@ -324,6 +333,11 @@ func (a *preview) unifiedModelSettings() {
 
 		})
 	})
+}
+
+func (a *preview) unifiedModelSettings() {
+	s := &a.Settings
+	ui.Show(live(func() bool { return s.ModelTab != "" && s.ModelTab != "chat" || !a.shouldShowModelOnboarding() }), a.modelServiceTabs)
 	remountOn(live(func() string { return s.ModelTab }), func() {
 		switch s.ModelTab {
 		case "decision", "asr":
@@ -461,6 +475,9 @@ func (a *preview) liveModelSettings() {
 					s.OnboardingDismissed = false
 					s.OnboardingCompleted = false
 					s.OnboardingPath = ""
+					if l.Client != nil {
+						a.resource("external-agents", "/external-agents")
+					}
 				}))
 			})
 

@@ -100,7 +100,8 @@ func TestAgentEditorMemoryTabAndShortcut(t *testing.T) {
 		t.Fatalf("expected AgentEditorTab=basic, got AgentEditor=%v Tab=%q", s.AgentEditor, s.AgentEditorTab)
 	}
 	tt = ui.NewTester(a.View, 1240, 820)
-	if !tt.HasText("默认只读检索；如需写入或人工发布，请先在「记忆与知识」中开启对应来源的「允许人工发布知识文档」。") {
+	click(t, tt, "模型、目录与资料")
+	if !tt.HasText("默认只读检索。如需人工发布，请先在「记忆与资料」中为该来源开启「允许人工发布知识文档」。") {
 		t.Fatal("expected knowledge source writability hint in basic config tab")
 	}
 }

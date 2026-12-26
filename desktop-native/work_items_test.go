@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -70,6 +71,151 @@ func TestWorkPageUpdatesAfterBackgroundRefresh(t *testing.T) {
 	}
 }
 
+func TestStewardAndTaskCenterAgreeOnOutcome(t *testing.T) {
+	page := nativeWorkPage{Items: []nativeWorkItem{
+		{ID: "one", Title: "整理周会清单", State: "completed", RunState: "completed"},
+		{ID: "two", Title: "预订会议室", State: "cancelled", RunState: "completed"},
+		{ID: "three", Title: "收集反馈", State: "active", RunState: "completed"},
+	}}
+	for _, screen := range []string{"steward", "work"} {
+		t.Run(screen, func(t *testing.T) {
+			a := alignmentPreview(t)
+			a.Live.Connected = true
+			a.current().AgentID = desktopStewardID
+			a.current().Messages = nil
+			a.Live.Data["steward-attention"] = nativeWorkPage{}
+			a.Live.Data[overviewKey], a.Live.Data["work"] = page, page
+			a.Live.Work = nativeWorkState{Open: screen == "work", View: "all", NextPoll: time.Now().Add(time.Hour)}
+			tt := ui.NewTester(a.View, 994, 786)
+			tt.Frame()
+			for _, status := range []string{"已完成", "已结束跟进", "本轮结束"} {
+				if !tt.HasText(status) {
+					t.Errorf("missing %q", status)
+				}
+			}
+			if dir := os.Getenv("EASYAGENT_PREVIEW_SNAPSHOTS"); dir != "" {
+				saveSnapshot(t, tt, filepath.Join(dir, "status-"+screen+".png"))
+			}
+		})
+	}
+}
+
+func TestTrackedFileUsesOriginalSessionAndRequiresRegistration(t *testing.T) {
+	a := newConnectedPreview(t.TempDir())
+	defer a.closeLive()
+	a.current().RemoteID, a.current().Draft = "other", "保留这份草稿"
+	a.Live.Connected, a.Live.epoch = true, 1
+	a.Live.Work = nativeWorkState{Open: true, View: "all", NextPoll: time.Now().Add(time.Hour)}
+	a.Live.Data["work"] = map[string]any{"items": []any{map[string]any{
+		"id": "work-one", "session_id": "owner", "title": "整理周会清单", "workspace": "/demo/周会资料",
+		"state": "active", "run_state": "completed", "version": 7, "recent_files": []string{"行动清单.md"},
+	}}}
+	updates := make(chan map[string]any, 2)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/workspace/download":
+			q := r.URL.Query()
+			if q.Get("session_id") != "owner" || q.Get("work_id") != "work-one" || q.Get("path") != "行动清单.md" {
+				t.Error("wrong source", q)
+				w.WriteHeader(400)
+				return
+			}
+			w.Header().Set("Content-Type", "application/octet-stream")
+			fmt.Fprint(w, "周五确认场地")
+		case "/work/work-one":
+			var update map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&update)
+			updates <- update
+			fmt.Fprint(w, "{}")
+		default:
+			fmt.Fprint(w, "{}")
+		}
+	}))
+	defer srv.Close()
+	a.Live.Client, _ = newBackendClient(srv.URL, "")
+	tt := ui.NewTester(a.View, 994, 786)
+	click(t, tt, "预览文件：行动清单.md")
+	waitNative(t, a, func() bool { return !a.Live.Loading["delivery-preview"] })
+	tt.Frame()
+	if !tt.HasText("周五确认场地") || len(updates) != 0 || a.current().RemoteID != "other" || a.current().Draft != "保留这份草稿" {
+		t.Fatalf("preview must not change the work or active draft: %s", a.Live.Error)
+	}
+	if dir := os.Getenv("EASYAGENT_PREVIEW_SNAPSHOTS"); dir != "" {
+		saveSnapshot(t, tt, filepath.Join(dir, "work-file.png"))
+	}
+	click(t, tt, "登记成果：行动清单.md")
+	waitNative(t, a, func() bool { return !a.Live.Loading["work-save"] })
+	select {
+	case u := <-updates:
+		artifacts := businessDecode[[]nativeWorkArtifact](u["artifacts"])
+		if u["version"] != float64(7) || u["state"] != "active" || len(artifacts) != 1 || artifacts[0].Value != "行动清单.md" {
+			t.Fatal(u)
+		}
+	default:
+		t.Fatal("no registration")
+	}
+}
+
+func TestTaskPreviewDoesNotReopenAfterLeaving(t *testing.T) {
+	a := alignmentPreview(t)
+	l := a.Live
+	l.Connected, l.Work.Open = true, true
+	l.Work.NextPoll = time.Now().Add(time.Hour)
+	reply := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-reply
+		w.Header().Set("Content-Type", "application/octet-stream")
+		fmt.Fprint(w, "已关闭的预览")
+	}))
+	defer srv.Close()
+	l.Client, _ = newBackendClient(srv.URL, "")
+	item := nativeWorkItem{ID: "work", SessionID: "owner", RecentFiles: []string{"行动清单.md"}}
+	tt := ui.NewTester(func() {
+		ui.Show(live(func() bool { return l.Work.Open }), func() { a.workFiles(item) })
+	}, 620, 340)
+	click(t, tt, "预览文件：行动清单.md")
+	if !l.Loading["delivery-preview"] {
+		close(reply)
+		t.Fatal("preview did not start")
+	}
+	a.closeWork()
+	touch()
+	tt.Frame()
+	l.Work.Open = true
+	touch()
+	tt.Frame()
+	close(reply)
+	waitNative(t, a, func() bool { return !l.Loading["delivery-preview"] })
+	tt.Frame()
+	if l.Error != "" || tt.HasText("已关闭的预览") || l.Work.PreviewKey != "" {
+		t.Fatal("previous view finished into the reopened task")
+	}
+}
+
+func TestTaskNoticeKeepsNavigationAccessible(t *testing.T) {
+	a := alignmentPreview(t)
+	l := a.Live
+	l.Connected = true
+	l.Work = nativeWorkState{Open: true, View: "all"}
+	l.Data["work"] = nativeWorkPage{}
+	l.Error = "文件已移动，请检查原工作区。"
+	tt := ui.NewTester(a.View, 900, 680)
+	banner, ok := tt.Find("关闭提示")
+	if !ok {
+		t.Fatal("the failure must remain visible")
+	}
+	for _, label := range []string{"新建对话", "返回对话"} {
+		b, ok := tt.Find(label)
+		if !ok || b.Y < banner.Y+banner.H {
+			t.Fatalf("notice covered %s: %+v / %+v", label, b, banner)
+		}
+	}
+	click(t, tt, "返回对话")
+	if l.Work.Open {
+		t.Fatal("could not return to the chat")
+	}
+}
+
 func TestWorkTrackingAndConflictKeepOriginalConversation(t *testing.T) {
 	var mu sync.Mutex
 	item := nativeWorkItem{ID: "work-one", SessionID: "owner", Title: "交付报告", State: "active", Version: 1}
@@ -112,7 +258,7 @@ func TestWorkTrackingAndConflictKeepOriginalConversation(t *testing.T) {
 	a.trackSession(a.current())
 	waitNative(t, a, func() bool { return a.Live.Work.Open && a.Live.Data["work"] != nil })
 	body := <-requests
-	if len(body) != 2 || body["session_id"] != "owner" {
+	if len(body) != 2 || body["session_id"] != "owner" || body["title"] != "交付报告" {
 		t.Fatalf("wrong tracking payload: %#v", body)
 	}
 	page := businessDecode[nativeWorkPage](a.Live.Data["work"])
@@ -194,6 +340,103 @@ func TestNativeCoreWorkTrackingLifecycle(t *testing.T) {
 	waitNative(t, a, func() bool { return a.Live.Data["work"] != nil })
 	if a.current().Draft != "未发送内容" || businessDecode[nativeWorkPage](a.Live.Data["work"]).Items[0].State != "completed" {
 		t.Fatal("tracked work or draft was not preserved")
+	}
+}
+
+// Follow a real desktop request through the core, the host CLI adapter, durable
+// receipts and the task card. The executable writes only in the test workspace.
+func TestNativeCoreExternalFileSurvivesRestartAndReview(t *testing.T) {
+	bin := t.TempDir()
+	script := `#!/bin/sh
+set -eu
+case "$1" in
+  --version) echo fixture; exit ;;
+  --output-format) [ "$2" = json ] && [ "$#" -eq 3 ] || exit 2 ;;
+  *) exit 2 ;;
+esac
+case "$3" in
+  --print=把周会记录整理成行动清单*摄影还没人接。) ;;
+  *) exit 2 ;;
+esac
+printf '%s\n' '小林 · 周五确认场地' '摄影负责人 · 待确认' > 行动清单.md
+printf '%s\n' '{"session_id":"demo-weekly","result":"已整理两项行动，摄影负责人待确认。"}'
+`
+	if err := os.WriteFile(filepath.Join(bin, "agy"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	a, _, root, calls := nativeCoreFixture(t)
+	workspace := filepath.Join(root, "周会资料")
+	if err := os.Mkdir(workspace, 0700); err != nil {
+		t.Fatal(err)
+	}
+	l := a.Live
+	a.createLiveSessionIn("", workspace, "coding")
+	waitNative(t, a, func() bool { return a.current().RemoteID != "" && !l.Loading["create-session"] })
+	s := a.current()
+	s.Draft = "把周会记录整理成行动清单\n小林周五确认场地，摄影还没人接。"
+	a.switchLiveModel("ext:agy")
+	a.submitLive()
+	waitNative(t, a, func() bool { return s.Run != nil && !s.Running && !s.Sending && !s.Pending })
+	if s.Run.State != "completed" || s.ExternalAgent != "agy" || calls.Load() != 0 {
+		t.Fatalf("external request reached wrong destination or failed: %s %s %s", s.ExternalAgent, s.Run.State, l.Error)
+	}
+	a.trackSession(s)
+	waitNative(t, a, func() bool { return l.Work.Open && l.Data["work"] != nil })
+	a.closeWork()
+	l.Core.stop()
+	a.connectLive()
+	waitNative(t, a, func() bool { return l.Connected && !l.Connecting })
+	l.Work.View, l.Work.Query, l.Work.AppliedQuery = "all", "行动清单.md", "行动清单.md"
+	a.openWork()
+	read := func() nativeWorkItem {
+		t.Helper()
+		waitNative(t, a, func() bool { return !l.Loading["work"] && !l.Loading["work-save"] && l.Data["work"] != nil })
+		items := businessDecode[nativeWorkPage](l.Data["work"]).Items
+		if len(items) != 1 || items[0].SessionID != s.RemoteID {
+			t.Fatalf("expected just the tracked conversation, got %+v", items)
+		}
+		return items[0]
+	}
+	item := read()
+	if item.Title != "把周会记录整理成行动清单" || len(item.RecentFiles) != 1 || len(item.Artifacts) != 0 || workLabel(item) != "本轮结束" {
+		t.Fatalf("unexpected result after restart: %+v", item)
+	}
+	tt := ui.NewTester(a.View, 994, 786)
+	click(t, tt, "预览文件：行动清单.md")
+	waitNative(t, a, func() bool { return !l.Loading["delivery-preview"] })
+	tt.Frame()
+	if strings.TrimSpace(l.Work.PreviewText) != "小林 · 周五确认场地\n摄影负责人 · 待确认" || !tt.HasText(l.Work.PreviewText) {
+		t.Fatal("expected preview from original workspace", l.Error, l.Work.PreviewText)
+	}
+	if dir := os.Getenv("EASYAGENT_PREVIEW_SNAPSHOTS"); dir != "" {
+		saveSnapshot(t, tt, filepath.Join(dir, "review-after-restart.png"))
+	}
+	click(t, tt, "登记成果：行动清单.md")
+	registered := read()
+	if registered.State != "active" || len(registered.Artifacts) != 1 || len(registered.RecentFiles) != 0 {
+		t.Fatalf("registration changed task state: %+v", registered)
+	}
+	tt.Frame()
+	a.refreshOverview()
+	waitNative(t, a, func() bool { return !l.Loading[overviewKey] })
+	if overview := businessDecode[nativeWorkPage](l.Data[overviewKey]).Items; len(overview) != 1 || workLabel(overview[0]) != "本轮结束" {
+		t.Fatal("steward must still show this task as open", overview)
+	}
+	click(t, tt, "标记完成："+registered.Title)
+	if reviewed := read(); workLabel(reviewed) != "已完成" || len(reviewed.Artifacts) != 1 {
+		t.Fatalf("review should keep the registered file: %+v", reviewed)
+	}
+	waitNative(t, a, func() bool { return !l.Loading[overviewKey] })
+	if overview := businessDecode[nativeWorkPage](l.Data[overviewKey]).Items; len(overview) != 1 || overview[0].ID != item.ID || workLabel(overview[0]) != "已完成" {
+		t.Fatal("steward did not refresh after review", overview)
+	}
+	tt.Frame()
+	if !tt.HasText("已完成") || !tt.HasText("成果 · 行动清单.md") {
+		t.Fatal("expected the registered document after review")
+	}
+	if dir := os.Getenv("EASYAGENT_PREVIEW_SNAPSHOTS"); dir != "" {
+		saveSnapshot(t, tt, filepath.Join(dir, "review-completed.png"))
 	}
 }
 

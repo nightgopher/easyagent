@@ -32,7 +32,7 @@ func TestHookUnchangedFormCanSwitchSection(t *testing.T) {
 	a := loadedHookPreview(t)
 	tt := ui.NewTester(a.View, 900, 820)
 	click(t, tt, "新建触发器")
-	click(t, tt, "常规")
+	click(t, tt, "常规与用量")
 	if a.Live.Confirm != nil || a.Settings.Tab != "general" || a.Settings.HookFormOpen {
 		t.Fatal("switching away from an untouched new Hook must not prompt")
 	}
@@ -76,7 +76,7 @@ func TestHookEditBaselineIncludesEveryDisplayedValue(t *testing.T) {
 }
 
 func TestHookDirtyFormExitActions(t *testing.T) {
-	for _, exit := range []string{"取消编辑", "常规", "返回工作区"} {
+	for _, exit := range []string{"取消编辑", "常规与用量", "返回工作区"} {
 		t.Run(exit, func(t *testing.T) {
 			a := loadedHookPreview(t)
 			tt := ui.NewTester(a.View, 1080, 1100)
@@ -105,7 +105,7 @@ func TestHookDirtyFormExitActions(t *testing.T) {
 			}
 			click(t, tt, exit)
 			click(t, tt, "确认")
-			if a.Settings.HookFormOpen || a.settingsFormDirty() || a.Settings.Open != (exit != "返回工作区") || (a.Settings.Tab == "general") != (exit == "常规") {
+			if a.Settings.HookFormOpen || a.settingsFormDirty() || a.Settings.Open != (exit != "返回工作区") || (a.Settings.Tab == "general") != (exit == "常规与用量") {
 				t.Fatal("confirmed discard did not complete the requested exit")
 			}
 		})
@@ -144,7 +144,7 @@ func TestHookListActionLayoutAndStates(t *testing.T) {
 			t.Fatalf("%s enabled during save", label)
 		}
 	}
-	for _, label := range []string{"常规", "返回工作区"} {
+	for _, label := range []string{"常规与用量", "返回工作区"} {
 		click(t, tt, label)
 		if !a.Settings.Open || a.Settings.Tab != "hooks" || a.Live.Confirm != nil {
 			t.Fatal("navigation must wait for the pending save")
@@ -277,7 +277,7 @@ func TestHookSettingsFormSavesAndKeepsDraftOnConflict(t *testing.T) {
 	}
 	draft := a.Settings.HookDraft
 	tt.Frame()
-	click(t, tt, "关闭提示") // Dismiss the HTTP error banner covering the sidebar back button.
+	click(t, tt, "关闭提示")
 	if !tt.HasText("重试保存触发器") {
 		t.Fatal("failed save must offer retry")
 	}
@@ -286,7 +286,7 @@ func TestHookSettingsFormSavesAndKeepsDraftOnConflict(t *testing.T) {
 	if a.Live.Confirm != nil || a.Settings.HookFormOpen || !a.settingsFormDirty() {
 		t.Fatal("canceling an untouched editor must preserve the unapplied draft")
 	}
-	for _, exit := range []string{"重新加载触发器", "常规", "返回工作区"} {
+	for _, exit := range []string{"重新加载触发器", "常规与用量", "返回工作区"} {
 		click(t, tt, exit)
 		if a.Live.Confirm == nil {
 			t.Fatalf("%s did not guard the failed draft", exit)

@@ -65,7 +65,7 @@ func (a *preview) processMessages(s *session, p processRange, selected int) {
 		} else if p.Abnormal {
 			label = "工作过程 · 有失败或中断"
 		}
-		label += fmt.Sprintf(" · %d 个步骤 · %d 个工具调用", end-p.Start, p.Tools)
+		counts := fmt.Sprintf(" · %d 个步骤 · %d 个工具调用", end-p.Start, p.Tools)
 		ui.Column().Key(fmt.Sprintf("process/%s/%d", s.RemoteID, p.Start)).Style(style.Gap(8), style.MinWidth(0)).Children(func() {
 			ui.ButtonBase().Label("展开或收起工作过程").Expanded(open).Style(style.Width(style.Fill), style.Justify(style.Start), style.FontSize(12), style.Gap(6), style.Padding(5, 7), style.Radius(6), style.TextColor(style.Palette.TextMuted), style.Hover(style.Background(style.Palette.SurfaceHover), style.TextColor(style.Palette.Text))).OnClick(tap(func() { state.Open = !open(); state.Touched = true })).Children(func() {
 				ui.Icon(live(func() *ui.SVG {
@@ -74,7 +74,12 @@ func (a *preview) processMessages(s *session, p processRange, selected int) {
 					}
 					return icons["chevron-right"]
 				})).Style(style.FontSize(16))
-				ui.Text(label).Style(style.SingleLine(true))
+				ui.Text(live(func() string {
+					if p.Running && s.Pending {
+						return a.tr("等待审批") + counts
+					}
+					return label + counts
+				})).Style(style.SingleLine(true))
 			})
 			ui.Show(open, func() {
 				first := live(func() int { return max(p.Start, end-max(processPageSize, state.Shown)) })

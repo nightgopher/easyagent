@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -28,6 +30,8 @@ type nativeWorkItem struct {
 	State          string               `json:"state"`
 	Summary        string               `json:"summary"`
 	Question       string               `json:"question"`
+	RecentFiles    []string             `json:"recent_files"`
+	ExternalAgent  string               `json:"external_agent"`
 	Artifacts      []nativeWorkArtifact `json:"artifacts"`
 	Version        int64                `json:"version"`
 	UpdatedAt      string               `json:"updated_at"`
@@ -44,7 +48,8 @@ type nativeWorkPage struct {
 	HasMore bool             `json:"has_more"`
 }
 type nativeWorkState struct {
-	Open                                bool
+	Open, MoreFilters                   bool
+	PreviewKey, PreviewText             string
 	View, Query, AppliedQuery, Expanded string
 	Offset                              int
 	NextPoll                            time.Time
@@ -66,6 +71,7 @@ func (a *preview) closeWork() {
 	}
 	a.cancelWorkRead()
 	a.Live.Work.Open = false
+	a.Live.Work.PreviewKey, a.Live.Work.PreviewText = "", ""
 }
 func (a *preview) openWork() {
 	l := a.Live
@@ -99,6 +105,7 @@ func (a *preview) loadWorkPage(background bool) {
 		return
 	}
 	if !background {
+		s.PreviewKey, s.PreviewText = "", ""
 		delete(l.Data, "work")
 		delete(l.ResourceErrors, "work")
 		l.Loading["work"] = true
@@ -131,13 +138,27 @@ func (a *preview) trackSession(s *session) {
 	if s.RemoteID == "" || !a.Live.Connected {
 		return
 	}
+	// A just-created chat can still have its placeholder until the next
+	// session list refresh. Use the same first sent line, never the draft.
+	title := strings.TrimSpace(s.Title)
+	if title == "" || title == "新会话" {
+		for _, m := range s.Messages {
+			if m.User && strings.TrimSpace(m.Text) != "" {
+				title, _, _ = strings.Cut(strings.TrimSpace(m.Text), "\n")
+				break
+			}
+		}
+	}
+	if text := []rune(title); len(text) > 160 {
+		title = string(text[:159]) + "…"
+	}
 	a.cancelWorkRead()
-	a.operation("work-save", "POST", "/work", map[string]any{"session_id": s.RemoteID, "title": s.Title}, func(v any) {
+	a.operation("work-save", "POST", "/work", map[string]any{"session_id": s.RemoteID, "title": title}, func(v any) {
 		l := a.Live
 		l.Work.View, l.Work.Offset, l.Work.Query, l.Work.AppliedQuery = "open", 0, "", ""
 		l.Work.Expanded = str(object(v)["id"])
-		l.Notice = "已加入任务中心；会话内容和草稿已保留。"
 		a.openWork()
+		a.refreshStewardWork()
 	})
 }
 func (a *preview) updateWorkState(item nativeWorkItem, state string) {
@@ -147,7 +168,21 @@ func (a *preview) updateWorkState(item nativeWorkItem, state string) {
 		question = ""
 	}
 	body := map[string]any{"title": item.Title, "state": state, "summary": item.Summary, "question": question, "artifacts": item.Artifacts, "version": item.Version}
-	a.operation("work-save", "PUT", "/work/"+pathSegment(item.ID), body, func(any) { a.loadWorkPage(false) })
+	a.operation("work-save", "PUT", "/work/"+pathSegment(item.ID), body, func(any) {
+		a.loadWorkPage(false)
+		a.refreshStewardWork()
+	})
+}
+
+// Supersede a read that started before the user accepted the task.
+func (a *preview) refreshStewardWork() {
+	l := a.Live
+	if l.Data[overviewKey] != nil || l.Loading[overviewKey] {
+		a.resource(overviewKey, overviewPath)
+	}
+	if l.Data["steward-attention"] != nil || l.Loading["steward-attention"] {
+		a.resource("steward-attention", "/work?view=attention&limit=6")
+	}
 }
 func (a *preview) openWorkSession(item nativeWorkItem) {
 	if item.SessionMissing {
@@ -163,6 +198,16 @@ func (a *preview) openWorkSession(item nativeWorkItem) {
 	}
 	a.refreshLiveSessions(item.SessionID)
 }
+func (a *preview) workOwner(item nativeWorkItem) string {
+	if item.ExternalAgent != "" {
+		return externalAgentDisplayName(item.ExternalAgent)
+	}
+	if item.AgentID != "" {
+		return a.businessAgentName(item.AgentID)
+	}
+	return a.tr("普通对话")
+}
+
 func workLabel(item nativeWorkItem) string {
 	if item.State == "completed" {
 		return "已完成"
@@ -170,14 +215,14 @@ func workLabel(item nativeWorkItem) string {
 	if item.State == "cancelled" {
 		return "已结束跟进"
 	}
-	if label := map[string]string{"confirmation": "等待你确认", "failed": "执行失败", "interrupted": "运行已中断", "cancelled": "运行已取消", "session_missing": "原会话已删除", "waiting_answer": "等待你回答", "waiting_review": "等待你验收", "blocked": "需要你处理"}[item.Attention]; label != "" {
+	if label := map[string]string{"approval": "待审批", "confirmation": "待审批", "failed": "执行失败", "interrupted": "运行已中断", "cancelled": "运行已取消", "session_missing": "原会话已删除", "waiting_answer": "等待你回答", "waiting_review": "等待你验收", "blocked": "需要你处理"}[item.Attention]; label != "" {
 		return label
 	}
 	if item.RunState == "completed" {
 		return "本轮结束"
 	}
 	if item.RunState == "running" {
-		return "正在处理"
+		return "执行中"
 	}
 	return "待继续"
 }
@@ -202,18 +247,30 @@ func (a *preview) workItemsView() {
 			}))
 		}
 		ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
-			ui.For(indexedItems(func() []businessChoice {
-				return []businessChoice{{"all", "全部任务"}, {"attention", "待处理"}, {"running", "执行中"}, {"confirmation", "等我确认"}, {"completed", "已完成"}, {"failed", "失败或中断"}, {"open", "跟进中"}}
-			}), func(entry indexed[businessChoice]) int { return entry.Index }, func(entry indexed[businessChoice]) {
+			ui.For(indexedItems(live(func() []businessChoice {
+				choices := []businessChoice{{"all", "全部任务"}, {"attention", "需我处理"}, {"open", "跟进中"}, {"history", "历史"}}
+				for _, choice := range []businessChoice{{"running", "执行中"}, {"confirmation", "等我确认"}, {"completed", "已完成"}, {"failed", "失败或中断"}} {
+					if s.MoreFilters || choice.ID == s.View {
+						choices = append(choices, choice)
+					}
+				}
+				return choices
+			})), func(entry indexed[businessChoice]) int { return entry.Index }, func(entry indexed[businessChoice]) {
 				_, choice := entry.Index, entry.Item
 
 				a.action(live(func() string { return choice.Label })).OnClick(tap(func() { s.View, s.Offset, s.Expanded = choice.ID, 0, ""; a.loadWorkPage(false) })).Style(style.When(live(func() bool { return (s.View == choice.ID) }), style.TextColor(style.Palette.Accent), style.Background(style.Palette.Accent.Alpha(.1))))
 
 			})
+			flatButton("chevron-down", live(func() string {
+				if s.MoreFilters {
+					return a.tr("收起筛选")
+				}
+				return a.tr("更多筛选")
+			})).OnClick(tap(func() { s.MoreFilters = !s.MoreFilters }))
 		})
 		ui.Row().Style(style.Gap(8)).Children(func() {
 			search := func() { s.AppliedQuery, s.Offset = strings.TrimSpace(s.Query), 0; a.loadWorkPage(false) }
-			textInput(&s.Query).Placeholder("搜索任务名称、进展或成果…").OnSubmit(tap(search)).Label("搜索任务或成果").Style(style.Grow(1), style.MinWidth(0))
+			textInput(&s.Query).Placeholder(a.tr("搜索任务名称、进展或成果…")).OnSubmit(tap(search)).Label("搜索任务或成果").Style(style.Grow(1), style.MinWidth(0))
 			a.action("搜索任务").OnClick(tap(search))
 		})
 		ui.Show(live(func() bool { return l.ResourceErrors["work-save"] != "" }), func() {
@@ -266,7 +323,6 @@ func (a *preview) workItemsView() {
 	})
 }
 func (a *preview) workItemRow(item nativeWorkItem) {
-	c := ui.Current()
 	l, s := a.Live, &a.Live.Work
 	ui.Column().Key(item.ID).Style(style.MinWidth(0), style.Padding(16, 0), style.Gap(8), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
@@ -290,13 +346,7 @@ func (a *preview) workItemRow(item nativeWorkItem) {
 				a.businessBadge(workLabel(item))
 			}
 		})
-		owner := item.Application
-		if owner == "" {
-			owner = "编程"
-		}
-		if item.AgentID != "" {
-			owner = a.businessAgentName(item.AgentID)
-		}
+		owner := a.workOwner(item)
 		if item.Workspace != "" {
 			owner += " · " + filepath.Base(item.Workspace)
 		}
@@ -317,6 +367,7 @@ func (a *preview) workItemRow(item nativeWorkItem) {
 			a.failureDetails("work-"+item.ID, func() string { return item.RunError })
 
 		}
+		a.workFiles(item)
 		ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
 			a.workRunAction(item)
 			a.action("回到会话").Label("回到会话：" + item.Title).Disabled(live(func() bool { return item.SessionMissing || !l.Connected })).OnClick(tap(func() { a.openWorkSession(item) }))
@@ -332,24 +383,7 @@ func (a *preview) workItemRow(item nativeWorkItem) {
 			if item.Summary != "" {
 				ui.Text(item.Summary).Style(style.FontSize(13), style.LineHeight(1.6))
 			}
-			ui.For(indexedItems(func() []nativeWorkArtifact { return item.Artifacts }), func(entry indexed[nativeWorkArtifact]) int { return entry.Index }, func(entry indexed[nativeWorkArtifact]) {
-				_, artifact := entry.Index, entry.Item
-
-				ui.Column().Key(artifact.Value).Style(style.Gap(5), style.Padding(8, 0)).Children(func() {
-					ui.Text(live(func() string { return artifact.Title })).Style(style.FontSize(13), style.FontWeight(600))
-					ui.Text(live(func() string { return artifact.Value })).Style(style.FontSize(12), style.MaxLines(3), style.TextColor(style.Palette.TextMuted))
-					a.action("复制成果位置").Label(live(func() string { return "复制成果：" + artifact.Title })).Style(style.AlignSelf(style.Start)).OnClick(tap(func() {
-						value := artifact.Value
-						if artifact.Kind == "file" {
-							value = filepath.Join(item.Workspace, artifact.Value)
-						}
-						c.WriteClipboard(value)
-						c.Toast("已复制成果位置")
-					}))
-				})
-
-			})
-			if len(item.Artifacts) == 0 {
+			if len(item.Artifacts) == 0 && len(item.RecentFiles) == 0 {
 				a.note("还没有成果。回到会话，可让专家补充进展和文件链接。")
 			}
 			if item.State != "completed" && item.State != "cancelled" {
@@ -363,6 +397,89 @@ func (a *preview) workItemRow(item nativeWorkItem) {
 
 		})
 	})
+}
+
+func (a *preview) workFiles(item nativeWorkItem) {
+	l, w, c := a.Live, &a.Live.Work, ui.Current()
+	files := slices.Clip(item.Artifacts)
+	for _, name := range item.RecentFiles {
+		files = append(files, nativeWorkArtifact{Kind: "file", Value: name, Title: filepath.Base(name)})
+	}
+	for i, f := range files {
+		recent := i >= len(item.Artifacts)
+		ui.Show(live(func() bool { return i == 0 || w.Expanded == item.ID }), func() {
+			title := a.tr("成果") + " · " + f.Title
+			if recent {
+				title = a.tr("最近文件") + " · " + f.Title
+			}
+			ui.Text(title).Style(style.FontSize(13), style.FontWeight(600), style.MaxLines(2))
+			if f.Title != f.Value {
+				a.note(f.Value)
+			}
+			// Use the tracked session even if a different conversation owns the current draft.
+			endpoint := "/workspace/download" + query(map[string]string{"work_id": item.ID, "session_id": item.SessionID, "path": f.Value})
+			epoch := l.epoch
+			available := f.Kind == "file" && !item.SessionMissing && item.SessionID != "" && item.ID != "" && validDeliveryPath(f.Value)
+			unavailable := func() bool { return !l.Connected || l.Client == nil || l.epoch != epoch }
+			ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
+				if available {
+					if previewableDelivery(f.Value) {
+						visible := true
+						ui.OnCleanup(func() { visible = false })
+						a.action(live(func() string {
+							if w.PreviewKey == endpoint {
+								return "收起预览"
+							}
+							return "预览文本"
+						})).Label("预览文件：" + f.Value).Disabled(live(func() bool { return unavailable() || l.Loading["delivery-preview"] })).OnClick(tap(func() {
+							if w.PreviewKey == endpoint {
+								w.PreviewKey, w.PreviewText = "", ""
+								return
+							}
+							a.previewDelivery(endpoint, func(text string) {
+								if visible && w.Open {
+									w.PreviewKey, w.PreviewText = endpoint, text
+								}
+							})
+						}))
+					}
+					a.action("另存到本机…").Label("另存文件：" + f.Value).Disabled(live(func() bool { return unavailable() || l.Loading["delivery-save"] })).OnClick(tap(func() { a.saveDelivery(endpoint, f.Value, mygo.Dialog.Save) }))
+					if recent && item.State != "completed" && item.State != "cancelled" {
+						a.action("登记为成果").Label("登记成果：" + f.Value).Disabled(live(func() bool { return unavailable() || l.Loading["work-save"] || len(item.Artifacts) >= 16 })).OnClick(tap(func() {
+							updated := item
+							updated.Artifacts = append(slices.Clip(item.Artifacts), f)
+							a.updateWorkState(updated, item.State)
+						}))
+					}
+				}
+				a.action("复制成果位置").Label("复制成果：" + f.Title).OnClick(tap(func() {
+					value := f.Value
+					if f.Kind == "file" {
+						value = filepath.Join(item.Workspace, f.Value)
+					}
+					c.WriteClipboard(value)
+					c.Toast("已复制成果位置")
+				}))
+			})
+			ui.Show(live(func() bool { return w.PreviewKey == endpoint }), func() {
+				ui.ScrollView().Style(style.MaxHeight(160)).Children(func() { ui.Text(live(func() string { return w.PreviewText })).Style(style.FontSize(13)).Selectable() })
+			})
+		})
+	}
+	if len(files) > 1 {
+		flatButton("chevron-down", live(func() string {
+			if w.Expanded == item.ID {
+				return a.tr("收起文件")
+			}
+			return fmt.Sprintf(a.tr("查看全部 %d 项"), len(files))
+		})).Style(style.AlignSelf(style.Start)).OnClick(tap(func() {
+			if w.Expanded == item.ID {
+				w.Expanded = ""
+			} else {
+				w.Expanded = item.ID
+			}
+		}))
+	}
 }
 
 func (a *preview) showAllWork() {

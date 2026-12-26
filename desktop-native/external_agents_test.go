@@ -22,8 +22,8 @@ func TestLiveSidebarFooterNeverClippedWithManySessions(t *testing.T) {
 	}
 	a.Active = 1
 	tt := ui.NewTester(a.View, 1240, 820)
-	if tt.HasText("任务中心") {
-		t.Fatal("sidebar top nav should be collapsed by default")
+	if !tt.HasText("管家") || !tt.HasText("任务中心") || !tt.HasText("更多") || tt.HasText("专家 · 技能 · 连接器") {
+		t.Fatal("the default sidebar must keep the steward and task center visible")
 	}
 	r, ok := tt.Find("设置")
 	if !ok {
@@ -33,12 +33,12 @@ func TestLiveSidebarFooterNeverClippedWithManySessions(t *testing.T) {
 		t.Fatalf("sidebar settings footer clipped or squeezed: %+v", r)
 	}
 	click(t, tt, "展开顶部导航")
-	if !tt.HasText("任务中心") {
+	if !tt.HasText("专家 · 技能 · 连接器") || !tt.HasText("知识库") {
 		t.Fatal("sidebar top nav did not expand")
 	}
 	click(t, tt, "收起顶部导航")
-	if tt.HasText("任务中心") {
-		t.Fatal("sidebar top nav did not collapse")
+	if !tt.HasText("任务中心") || tt.HasText("专家 · 技能 · 连接器") {
+		t.Fatal("only the secondary navigation should collapse")
 	}
 }
 
@@ -88,6 +88,12 @@ func TestLiveExternalAgentsSettingsRendersCards(t *testing.T) {
 			t.Fatalf("live external-agents page missing %q", want)
 		}
 	}
+	a.Live.Loading["external-agents"] = true
+	touch()
+	tt.Frame()
+	if !tt.HasText("正在检测助手…") {
+		t.Fatal("refresh should show its pending state")
+	}
 }
 
 func TestDirectExternalAgentSelectionAndComposerBadge(t *testing.T) {
@@ -95,6 +101,8 @@ func TestDirectExternalAgentSelectionAndComposerBadge(t *testing.T) {
 	a.Live.Data["external-agents"] = map[string]any{
 		"agents": demoExternalAgents,
 	}
+	a.current().Messages = nil
+	a.current().RemoteID = ""
 	a.startExternalAgentChat("agy")
 	cur := a.current()
 	if cur.ExternalAgent != "agy" {

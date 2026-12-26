@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -10,75 +11,100 @@ import (
 )
 
 func (a *preview) profileWorkbench() {
-	ui.Show(live(func() bool { return !(a.current().AgentID != "") }), func() {
-		l := a.Live
-		a.renderResourceFeedback("profile")
-		ui.Show(live(func() bool { return !(a.resourceFeedback("profile")) }), func() {
-			m := derived(func() map[string]any { return object(l.Data["profile"]) })
-			ui.ScrollView().Style(style.Grow(1), style.MinHeight(0), style.Padding(14)).Children(func() {
-				ui.Column().Style(style.Gap(12), style.MinWidth(0)).Children(func() {
-					a.note(live(func() string { return formatCount(m.Peek()["total_facts"]) + " 条记忆" }))
-					ui.Show(live(func() bool { return str(m.Get()["summary"]) != "" }), func() {
-						ui.Text("注入 Agent 的摘要").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
-						var doc markdownDocument
-						doc.render(live(func() string { return str(m.Get()["summary"]) }))
-					})
-					categories := derived(func() []any { return list(m.Peek()["categories"]) })
-					ui.Show(live(func() bool { return len(categories.Get()) == 0 }), func() {
-						a.note("还没有记忆。你可以在对话中告诉 Agent 需要记住的偏好。")
-					})
-					ui.For(indexedItems(func() []any { return categories.Peek() }), func(row indexed[any]) int { return row.Index }, func(row indexed[any]) {
-						_, raw := row.Index, row.Item
-
-						category := derived(func() map[string]any { return object(raw) })
-						name := derived(func() string { return str(category.Peek()["name"]) })
-						box := ui.Column().Key(name.Peek()).Style(style.Gap(8))
-						open := ui.NewSignal(true)
-						box.Children(func() {
-							label := live(func() string {
-								return fmt.Sprintf("%s · %d", str(category.Get()["label"]), len(list(category.Get()["facts"])))
-							})
-							ui.Show(open, func() {
-								flatButton("chevron-down", label).Style(style.Justify(style.Start), style.Width(style.Fill), style.FontSize(12)).Expanded(true).OnClick(func() { open.Set(false) })
-							}, func() {
-								flatButton("chevron-right", label).Style(style.Justify(style.Start), style.Width(style.Fill), style.FontSize(12)).Expanded(false).OnClick(func() { open.Set(true) })
-							})
-							ui.Show(open, func() {
-								ui.For(indexedItems(live(func() []any { return list(category.Peek()["facts"]) })), func(entry indexed[any]) int { return entry.Index }, func(entry indexed[any]) {
-									_, raw := entry.Index, entry.Item
-
-									fact := derived(func() map[string]any { return object(raw) })
-									ui.Column().Key(str(fact.Peek()["key"])).Style(style.Padding(10, 0), style.Gap(6), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
-										ui.Row().Style(style.Gap(8)).Children(func() {
-											ui.Text(live(func() string { return str(fact.Peek()["key"]) })).Style(style.FontSize(12), style.FontWeight(600), style.Grow(1), style.MinWidth(0))
-											iconButton("delete", live(func() string { return "移除记忆：" + str(fact.Peek()["key"]) })).Style(style.Width(24), style.Height(24)).OnClick(tap(func() {
-												l.Confirm = &nativeConfirmation{"移除这条记忆？", str(fact.Get()["value"]), func() {
-													a.operation("profile-delete", "DELETE", "/profile", map[string]any{"category": name.Get(), "key": fact.Get()["key"]}, func(any) { a.resource("profile", "/profile") })
-												}}
-											}))
-										})
-										ui.Text(live(func() string { return str(fact.Peek()["value"]) })).Style(style.FontSize(12), style.LineHeight(1.65)).Selectable()
-										a.note(live(func() string { return str(fact.Peek()["source"]) + " · " + str(fact.Peek()["updated"]) }))
-									})
-								})
-							})
-						})
-
-					})
-				})
-			})
-		}, func() {
-
-			return
-
-		})
-	}, func() {
-
-		a.businessMemoryWorkbench()
-		return
-
+	ui.Show(live(func() bool { return a.current().AgentID != "" }), a.businessMemoryWorkbench, func() {
+		ui.ScrollView().Style(style.Grow(1), style.MinHeight(0), style.Padding(14)).Children(a.profileFacts)
 	})
 }
+
+func (a *preview) profileFacts() {
+	l := a.Live
+	reload := func() { a.resource("profile", "/profile") }
+	a.renderResourceFeedback("profile", reload)
+	ui.Show(live(func() bool { return !a.resourceFeedback("profile") }), func() {
+		m := derived(func() map[string]any { return object(l.Data["profile"]) })
+		ui.Column().Style(style.Gap(12), style.MinWidth(0)).Children(func() {
+			a.note("这些个人资料保存在当前主机。管家和专家各自的记忆在其他页签中管理。")
+			a.action("刷新记忆").Style(style.AlignSelf(style.Start)).OnClick(tap(reload))
+			a.note(live(func() string { return fmt.Sprintf(a.tr("%s 条记忆"), formatCount(m.Get()["total_facts"])) }))
+			ui.Show(live(func() bool { return str(m.Get()["summary"]) != "" }), func() {
+				a.text("个人资料摘要").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+				var doc markdownDocument
+				doc.render(live(func() string { return str(m.Get()["summary"]) }))
+			})
+			categories := derived(func() []any { return list(m.Peek()["categories"]) })
+			ui.Show(live(func() bool { return len(categories.Get()) == 0 }), func() {
+				a.note("还没有普通对话记忆。")
+			})
+			ui.For(indexedItems(func() []any { return categories.Peek() }), func(row indexed[any]) int { return row.Index }, func(row indexed[any]) {
+				_, raw := row.Index, row.Item
+
+				category := derived(func() map[string]any { return object(raw) })
+				name := derived(func() string { return str(category.Peek()["name"]) })
+				box := ui.Column().Key(name.Peek()).Style(style.Gap(8))
+				open := ui.NewSignal(true)
+				box.Children(func() {
+					label := live(func() string {
+						return fmt.Sprintf("%s · %d", str(category.Get()["label"]), len(list(category.Get()["facts"])))
+					})
+					ui.Show(open, func() {
+						flatButton("chevron-down", label).Style(style.Justify(style.Start), style.Width(style.Fill), style.FontSize(12)).Expanded(true).OnClick(func() { open.Set(false) })
+					}, func() {
+						flatButton("chevron-right", label).Style(style.Justify(style.Start), style.Width(style.Fill), style.FontSize(12)).Expanded(false).OnClick(func() { open.Set(true) })
+					})
+					ui.Show(open, func() {
+						ui.For(indexedItems(live(func() []any { return list(category.Peek()["facts"]) })), func(entry indexed[any]) int { return entry.Index }, func(entry indexed[any]) {
+							_, raw := entry.Index, entry.Item
+
+							fact := derived(func() map[string]any { return object(raw) })
+							ui.Column().Key(str(fact.Peek()["key"])).Style(style.Padding(10, 0), style.Gap(6), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+								ui.Row().Style(style.Gap(8)).Children(func() {
+									ui.Text(live(func() string { return str(fact.Peek()["key"]) })).Style(style.FontSize(12), style.FontWeight(600), style.Grow(1), style.MinWidth(0))
+									a.profileCorrection(name.Peek(), fact.Peek())
+									iconButton("delete", live(func() string { return fmt.Sprintf(a.tr("移除记忆：%s"), str(fact.Peek()["key"])) })).Style(style.Width(24), style.Height(24)).OnClick(tap(func() {
+										l.Confirm = &nativeConfirmation{"移除这条记忆？", str(fact.Get()["value"]), func() {
+											a.operation("profile-delete", "DELETE", "/profile", map[string]any{"category": name.Get(), "key": fact.Get()["key"], "updated": fact.Get()["updated"]}, func(any) { a.resource("profile", "/profile") })
+										}}
+									}))
+								})
+								ui.Text(live(func() string { return str(fact.Peek()["value"]) })).Style(style.FontSize(12), style.LineHeight(1.65)).Selectable()
+								a.note(live(func() string { return str(fact.Peek()["source"]) + " · " + str(fact.Peek()["updated"]) }))
+							})
+						})
+					})
+				})
+
+			})
+		})
+	})
+}
+func (a *preview) profileCorrection(category string, fact map[string]any) {
+	open := ui.NewSignal(false)
+	key := str(fact["key"])
+	const op = "profile-edit"
+	a.action("修正").Label(fmt.Sprintf(a.tr("修正记忆：%s"), key)).Disabled(live(func() bool { return a.Live.Loading[op] })).OnClick(tap(func() {
+		delete(a.Live.ResourceErrors, op)
+		open.Set(true)
+	}))
+	ui.Dialog(open, func(panel ui.Element) {
+		panel.Style(style.Width(420), style.Padding(20), style.Gap(12))
+		a.heading(fmt.Sprintf(a.tr("修正普通对话记忆 · %s"), key))
+		draft := str(fact["value"])
+		textArea(&draft).Lines(3, 6).Label(a.tr("修正内容")).AutoFocus()
+		a.note("只修改这条个人资料，不改动已有对话。")
+		l := a.Live
+		a.note(live(func() string { return l.ResourceErrors[op] }))
+		ui.Row().Style(style.Gap(10)).Children(func() {
+			a.action("取消").OnClick(func() { open.Set(false) })
+			a.primary("保存修正").Disabled(live(func() bool {
+				return l.Loading[op] || strings.TrimSpace(draft) == "" || strings.TrimSpace(draft) == str(fact["value"])
+			})).OnClick(tap(func() {
+				body := map[string]any{"category": category, "key": key, "updated": fact["updated"], "value": strings.TrimSpace(draft)}
+				a.operation(op, "PUT", "/profile", body, func(any) { open.Set(false); a.resource("profile", "/profile") })
+			}))
+		})
+	})
+}
+
 func (a *preview) openKBEntry(entry map[string]any) {
 	w := &a.Live.Workbench
 	path := str(entry["rel_path"])

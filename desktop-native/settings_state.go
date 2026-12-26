@@ -16,7 +16,7 @@ import (
 
 type settingsPage struct {
 	ID, Label, Icon, Description, Effect string
-	Group                                int
+	Group                                string
 }
 
 // Shared settings UI copy definitions (preventing drift between live and demo views)
@@ -32,7 +32,7 @@ const (
 	SettingCopyCmdlineMode             = "沿用命令行配置"
 	SettingCopyDesktopMode             = "在桌面客户端配置"
 	SettingCopyEasyCodeMode            = "EasyCode 飞书登录"
-	SettingCopyMagpieProvider          = "Magpie 网关（推荐）"
+	SettingCopyMagpieProvider          = "Magpie 网关"
 	SettingCopyMagpieBaseURL           = "http://127.0.0.1:3425/v1"
 	SettingCopyOpenAIProvider          = "OpenAI API Key"
 	SettingCopyOpenAIBaseURL           = "https://api.openai.com"
@@ -54,29 +54,29 @@ var zhipuModelPresets = []string{"glm-5.3", "glm-5.3-flash", "glm-4.7", "glm-4.6
 // Effect badges the page with when its changes take effect: 立即生效,
 // 新会话生效 or 需重启核心; empty pages are informational only.
 // Workspace pages remain registered for search and deep links only.
-const workspaceSearchGroup = 4
+const workspaceSearchGroup = "工作区"
 
 var settingsPages = []settingsPage{
-	{"general", "常规", "settings", "设置界面语言，管理桌面版本和命令行。", "", 0},
-	{"appearance", "外观", "sparkle", "选择适合你的界面配色与背景壁纸。", "立即生效", 0},
-	{"shortcuts", "快捷键", "terminal", "自定义对话、导航与工作台快捷键。", "立即生效", 0},
-	{"usage", "用量统计", "activity", "查看近 30 天 Token 消耗与各会话用量排行。", "", 0},
-	{"models", "模型连接", "cpu", "配置对话、任务判断、语音识别、朗读和知识检索使用的模型。", "", 1},
-	{"steward", "个人管家", "sparkle", "设置管家如何处理任务、分派专家和汇报结果。", "下次派单生效", 1},
-	{"memory-knowledge", "记忆与知识", "book", "管理知识库来源、专家记忆和知识发布权限。", "", 1},
-	{"connectors", "连接器", "link", "管理聊天软件、MCP 服务和网页 AI。", "", 2},
-	{"external-agents", "外部 Agent", "terminal", "把本机的 Claude Code、Codex、Antigravity 等编程 Agent 接进来，支持直接对话或任务外派，并保持会话上下文。", "立即生效", 2},
-	{"connections", "运行主机", "laptop", "选择执行任务的电脑，管理本机和远程主机。", "", 2},
-	{"remote-access", "手机远程访问", "globe", "同一网络可扫码直连，外出时可通过加密中继访问这台电脑。", "立即生效", 2},
-	{"permissions", "工具权限", "shield", "管理内置工具和默认审批权限。", "新会话生效", 3},
-	{"experiments", "电脑控制", "wrench", "启用电脑控制工具，配置审批策略与系统权限。", "新会话生效", 3},
-	{"hooks", "自动触发器", "wrench", "配置任务和工具事件触发的主机命令。", "下次事件生效", 3},
-	{"workflows", "动态工作流", "activity", "查看多角色协作的运行状态与执行步骤。", "", 3},
-	{"agents", "Agent 与专家团", "user", "管理专家和专家团，或从专家市场安装模板。", "下次执行生效", 4},
-	{"capabilities", "技能", "code", "管理主机上的全局技能，或从市场安装新技能。", "新会话生效", 4},
+	{"general", "常规", "settings", "设置界面语言，管理桌面版本和命令行。", "", "常规与用量"},
+	{"shortcuts", "快捷键", "terminal", "自定义对话、导航与工作台快捷键。", "立即生效", "常规与用量"},
+	{"usage", "用量统计", "activity", "查看近 30 天 Token 消耗与各会话用量排行。", "", "常规与用量"},
+	{"appearance", "外观", "sparkle", "选择适合你的界面配色与背景壁纸。", "立即生效", "外观"},
+	{"models", "模型连接", "cpu", "配置对话、任务判断、语音识别、朗读和知识检索使用的模型。", "", "对话助手"},
+	{"external-agents", "外部 Agent", "terminal", "管理 Codex、Claude Code、Antigravity 等外部助手，使用各自的账号和额度。", "立即生效", "对话助手"},
+	{"steward", "个人管家", "sparkle", "设置管家如何处理任务、分派专家和汇报结果。", "下次派单生效", "个人管家"},
+	{"memory-knowledge", "记忆与资料", "book", "分别查看普通对话、管家和专家的记忆，管理知识库来源。", "", "记忆与资料"},
+	{"connectors", "连接器", "link", "管理聊天软件、MCP 服务和网页 AI。", "", "连接与设备"},
+	{"connections", "运行主机", "laptop", "选择执行任务的电脑，管理本机和远程主机。", "", "连接与设备"},
+	{"remote-access", "手机远程访问", "globe", "同一网络可扫码直连，外出时可通过加密中继访问这台电脑。", "立即生效", "连接与设备"},
+	{"permissions", "工具权限", "shield", "管理内置工具和默认审批权限。", "新会话生效", "权限"},
+	{"experiments", "电脑控制", "wrench", "启用电脑控制工具，配置审批策略与系统权限。", "新会话生效", "权限"},
+	{"hooks", "自动触发器", "wrench", "配置任务和工具事件触发的主机命令。", "下次事件生效", "高级"},
+	{"workflows", "动态工作流", "activity", "查看多角色协作的运行状态与执行步骤。", "", "高级"},
+	{"agents", "专家与专家团", "user", "管理专家和专家团，或从专家市场安装模板。", "下次执行生效", workspaceSearchGroup},
+	{"capabilities", "技能", "code", "管理主机上的全局技能，或从市场安装新技能。", "新会话生效", workspaceSearchGroup},
 }
 
-var phoneSpeechSettingsPage = settingsPage{"speech", "语音朗读", "play", "选择朗读服务和声音。", "立即生效", 0}
+var phoneSpeechSettingsPage = settingsPage{"speech", "语音朗读", "play", "选择朗读服务和声音。", "立即生效", "常规与用量"}
 
 type localPreferences struct {
 	FavoriteExperts     map[string][]string  `json:"favorite_experts,omitempty"`
@@ -176,6 +176,7 @@ type settingsState struct {
 	OnboardingForce                    bool
 	OnboardingDismissed                bool
 	OnboardingCompleted                bool
+	DelegationDirty                    bool
 	ModelServices, SavedModelServices  modelServicesForm
 	ModelServicesLoaded                bool
 	SpeechAPIKey                       string
@@ -290,6 +291,9 @@ func (a *preview) openSettings(tab string) {
 	a.MobileSettingsMenu = false
 	focus(a.Settings.Heading)
 	a.Settings.Tab = tab
+	if tab == "memory-knowledge" && a.Settings.Business.Tab == "" {
+		a.Settings.Business.Tab = "profile"
+	}
 	if !phoneClient && (tab == "agents" || tab == "capabilities") {
 		a.Settings.CapabilityHub = true
 		a.Settings.Search = ""
@@ -308,6 +312,7 @@ func (a *preview) openSettings(tab string) {
 	a.PermissionMenu = false
 	a.MoreMenu = false
 	a.HostMenu = false
+	a.ComposerMenu = false
 	a.SlashMenu = false
 	if a.Live != nil {
 		a.loadSettingsPage()
@@ -351,7 +356,7 @@ func (a *preview) closeSettings() {
 		a.teamNavigate(a.closeSettings)
 		return
 	}
-	if a.Live != nil && a.Settings.Open && !phoneClient && (a.Settings.Tab == "models" || a.Settings.Tab == "feishu" || a.Settings.Tab == "mcp" && a.Settings.MCPEditorOpen) && a.settingsFormDirty() {
+	if a.Live != nil && a.Settings.Open && !phoneClient && (a.Settings.Tab == "models" || a.Settings.Tab == "steward" || a.Settings.Tab == "feishu" || a.Settings.Tab == "mcp" && a.Settings.MCPEditorOpen) && a.settingsFormDirty() {
 		if a.settingProgress() != "" {
 			return
 		}
@@ -377,13 +382,13 @@ func (a *preview) closeSettings() {
 }
 func (s *settingsState) page() settingsPage {
 	if s.Tab == "web-ai" {
-		return settingsPage{"web-ai", "连接器", "link", "在客户端内使用 ChatGPT，或通过 ego-lite 继续调研。两个入口分别登录。", "", 2}
+		return settingsPage{"web-ai", "连接器", "link", "在客户端内使用 ChatGPT，或通过 ego-lite 继续调研。两个入口分别登录。", "", "连接与设备"}
 	}
 	if s.Tab == "mcp" {
-		return settingsPage{"mcp", "连接器", "link", "为当前主机接入 MCP 服务，管理信任与授权。", "立即生效", 2}
+		return settingsPage{"mcp", "连接器", "link", "为当前主机接入 MCP 服务，管理信任与授权。", "立即生效", "连接与设备"}
 	}
 	if s.Tab == "feishu" {
-		return settingsPage{"feishu", "飞书机器人", "feishu", "配置应用凭据、查看桥接状态，并完成私聊配对。", "立即生效", 1}
+		return settingsPage{"feishu", "飞书机器人", "feishu", "配置应用凭据、查看桥接状态，并完成私聊配对。", "立即生效", "连接与设备"}
 	}
 	if s.Tab == phoneSpeechSettingsPage.ID {
 		return phoneSpeechSettingsPage
@@ -425,7 +430,7 @@ func settingsPageMatches(p settingsPage, search string) bool {
 	if search == "" {
 		return true
 	}
-	text := strings.ToLower(p.Label + p.Description + p.ID)
+	text := strings.ToLower(p.Label + p.Description + p.ID + p.Group + " " + english[p.Label] + " " + english[p.Group])
 	// Extra aliases so common synonyms reach the right page from settings search.
 	switch p.ID {
 	case "capabilities":
@@ -439,7 +444,7 @@ func settingsPageMatches(p settingsPage, search string) bool {
 	case "shortcuts":
 		text += " 按键 热键 改键 keyboard hotkeys shortcuts"
 	case "steward":
-		text += " 管家 自动委派 并行 专家分派 初审 验收 自动汇总 通知 重试"
+		text += " 管家 委派偏好 自动委派 并行 专家分派 初审 验收 自动汇总 通知 重试"
 	case "usage":
 		text += " token 消耗 统计 排行"
 	case "connections":
@@ -447,7 +452,7 @@ func settingsPageMatches(p settingsPage, search string) bool {
 	case "remote-access":
 		text += " 手机 配对 中继 直连 二维码 局域网 wifi tailscale pair relay"
 	case "models":
-		text += " asr tts embedding api key 推理强度 思考预算 流空闲超时 供应商 provider 模型服务 网关 codex"
+		text += " chatgpt asr tts embedding api key 推理强度 思考预算 流空闲超时 供应商 provider 模型服务 网关 codex"
 	case "permissions":
 		text += " 审批 批准 自动执行 approval"
 	case "hooks":
@@ -459,7 +464,7 @@ func settingsPageMatches(p settingsPage, search string) bool {
 	case "teams":
 		text += " 团队 协作 委派"
 	case "memory-knowledge":
-		text += " 知识库 记忆 检索 来源 agent"
+		text += " 知识库 记忆与知识 记忆 检索 来源 agent 普通对话 用户偏好 资料"
 	}
 	return strings.Contains(text, search)
 }

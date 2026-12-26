@@ -20,7 +20,7 @@ func TestDisconnectedSessionSaysSo(t *testing.T) {
 	if _, ok := tt.Find("未连接提示"); !ok {
 		t.Fatal("empty state does not explain the missing connection")
 	}
-	if tt.HasText("梳理一个想法") {
+	if tt.HasText("整理会议记录") {
 		t.Fatal("suggestions offered although nothing can be sent")
 	}
 	click(t, tt, "管理运行主机")
@@ -45,9 +45,18 @@ func TestComposerToolbarLabels(t *testing.T) {
 	if _, ok := tt.Find("上下文占用"); ok {
 		t.Fatal("unknown context usage should not render a dead control")
 	}
-	if !tt.HasText("/ 命令") {
-		t.Fatal("slash entry has no visible meaning")
+	if tt.HasText("/ 命令") || tt.HasText("网页调研") {
+		t.Fatal("secondary tools should be in the add menu")
 	}
+	click(t, tt, "添加与工具")
+	if !tt.HasText("/ 命令") || !tt.HasText("添加附件") || !tt.HasText("先记下来") || !tt.HasText("网页调研") {
+		t.Fatalf("incomplete tools menu: %v", tt.Texts())
+	}
+	click(t, tt, "斜杠命令")
+	if _, ok := tt.Find("命令菜单"); !ok {
+		t.Fatal("slash menu did not open")
+	}
+	a.SlashMenu = false
 	a.current().Usage = map[string]any{"context_window": float64(200000), "estimated_tokens": float64(170000)}
 	touch()
 	tt.Frame()

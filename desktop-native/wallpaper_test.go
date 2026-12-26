@@ -139,8 +139,9 @@ func TestWallpaperLegacyPreferencesAndPathValidation(t *testing.T) {
 			t.Fatalf("invalid preference not normalized: %+v", p)
 		}
 	}
+	a.Settings.Tab = "appearance"
 	for _, query := range []string{"壁纸", "background", "模糊"} {
-		if !settingsPageMatches(settingsPages[1], query) {
+		if !settingsPageMatches(a.Settings.page(), query) {
 			t.Errorf("wallpaper cannot be found with %s", query)
 		}
 	}

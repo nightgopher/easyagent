@@ -86,7 +86,7 @@ type businessSettingsState struct {
 	Embedding                                                                       nativeEmbeddingSettings
 	EmbeddingLoaded                                                                 bool
 	EmbeddingBaseline                                                               string
-	AgentEditor, SourceEditor, MemoryEditor, Publishing, Advanced                   bool
+	AgentEditor, SourceEditor, MemoryEditor, Publishing                             bool
 	Agent                                                                           nativeBusinessAgent
 	Source                                                                          nativeKnowledgeSource
 	Memory                                                                          nativeAgentMemory
@@ -211,7 +211,6 @@ func (a *preview) editBusinessAgent(v nativeBusinessAgent) {
 	s.closeEditors()
 	s.AgentEditor = true
 	s.AgentEditorTab = "basic"
-	s.Advanced = false
 	if v.ID == "" {
 		v.Tools = slices.Clone(businessDefaultTools)
 		v.Skills = []string{}
@@ -388,8 +387,18 @@ func (a *preview) selectMemoryAgent(id string) {
 	s := &a.Settings.Business
 	s.closeEditors()
 	s.MemoryAgentID = id
+	s.MemoryQuery, s.AppliedMemoryQuery = "", ""
 	s.MemoryOffset = 0
-	delete(a.Live.Data, "agent-memories")
+	const key = "agent-memories"
+	l := a.Live
+	delete(l.Data, key)
+	if id == "" || id == desktopStewardID && !slices.ContainsFunc(a.businessAgents(), func(v nativeBusinessAgent) bool { return v.ID == id }) {
+		// Invalidate an outstanding response even when the new owner does not exist yet.
+		l.Versions[key]++
+		delete(l.Loading, key)
+		delete(l.ResourceErrors, key)
+		return
+	}
 	a.loadAgentMemories()
 }
 func (a *preview) editAgentMemory(v nativeAgentMemory) {

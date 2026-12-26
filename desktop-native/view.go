@@ -513,9 +513,16 @@ func (a *preview) transcript() {
 						a.teamRoster(s)
 						ui.Show(live(func() bool { return len(s.Messages) == 0 }), func() {
 							landscape := live(func() bool { return phoneClient && size.Get().Width > size.Get().Height })
+							narrow := live(func() bool {
+								width, _, _ := a.desktopWidths(size.Get().Width)
+								return !phoneClient && a.Live != nil && width < 450
+							})
 							empty := ui.Column().Style(mygostyle.Padding(80, 0), mygostyle.Gap(12), mygostyle.Dynamic(func() mygostyle.Attr {
 								if landscape() {
 									return mygostyle.Of(mygostyle.Padding(8, 0), mygostyle.Gap(4))
+								}
+								if narrow() {
+									return mygostyle.Of(mygostyle.Padding(20, 0), mygostyle.Gap(8))
 								}
 								return mygostyle.Attr{}
 							}))
@@ -528,37 +535,42 @@ func (a *preview) transcript() {
 									}
 									title = "今天，想一起完成什么？"
 								}
-								ui.Text("ea·").Style(mygostyle.FontSize(logoSize), mygostyle.FontWeight(600), mygostyle.TextColor(mygostyle.Palette.Accent))
+								ui.Text("ea·").Style(mygostyle.FontSize(logoSize), mygostyle.When(narrow, mygostyle.FontSize(42)), mygostyle.FontWeight(600), mygostyle.TextColor(mygostyle.Palette.Accent))
 								titleSize := float32(29)
 								if phoneClient {
 									titleSize = 23
 								}
-								a.text(title).Style(mygostyle.FontSize(titleSize), mygostyle.FontWeight(500), mygostyle.Margin(20, 0, 4, 0), mygostyle.Dynamic(func() mygostyle.Attr {
-									if landscape() {
+								a.text(title).Style(mygostyle.FontSize(titleSize), mygostyle.When(narrow, mygostyle.FontSize(22)), mygostyle.FontWeight(500), mygostyle.Margin(20, 0, 4, 0), mygostyle.Dynamic(func() mygostyle.Attr {
+									if landscape() || narrow() {
 										return mygostyle.Margin(2, 0, 2, 0)
 									}
 									return mygostyle.Attr{}
 								}))
 								if a.Live == nil {
 									a.text("在下方输入消息，或用 /approval 体验工具审批。").Style(mygostyle.TextColor(mygostyle.Palette.TextMuted))
-								} else if !phoneClient {
-									a.text("说说你的任务。回复、工具执行和每一步结果，都留在这段对话里。").Style(mygostyle.FontSize(14), mygostyle.LineHeight(1.85), mygostyle.TextColor(mygostyle.Palette.TextMuted))
-								}
-								if a.Live == nil {
 									a.text("此预览只使用演示数据。").Style(mygostyle.FontSize(12), mygostyle.TextColor(mygostyle.Palette.TextMuted))
 								} else {
 									ui.Show(live(func() bool { return a.Live.Connected }), func() {
 										if !phoneClient {
-											suggestions := ui.Row().Style(mygostyle.Wrap(true), mygostyle.Gap(12), mygostyle.Margin(18, 0, 0, 0))
-											suggestions.Children(func() {
-												for _, suggestion := range []string{"梳理一个想法", "一起看看代码", "排查一个问题"} {
-													ui.ButtonBase().Label(live(func() string { return a.tr(suggestion) })).Style(mygostyle.Gap(8), mygostyle.Radius(8), mygostyle.TextColor(mygostyle.Palette.Text), mygostyle.Padding(8, 13), mygostyle.Background(mygostyle.Palette.Surface.Alpha(.62)), mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Palette.Border)).Children(func() { a.text(suggestion); icon("arrow-right") }).OnClick(tap(func() {
-														if s.Draft == "" {
-															s.Draft = suggestion
-														}
-														a.ReturnToComposer = true
-													}))
-												}
+											ui.Show(live(func() bool { return a.needsConversationSetup(s) }), func() {
+												a.note(unconfiguredModelNotice)
+												a.primary("选择对话方式").Style(mygostyle.AlignSelf(mygostyle.Start)).OnClick(tap(a.openConversationSetup))
+											}, func() {
+												suggestions := ui.Row().Style(mygostyle.Wrap(true), mygostyle.Gap(12), mygostyle.Margin(18, 0, 0, 0))
+												suggestions.Children(func() {
+													for _, suggestion := range []struct{ label, draft string }{
+														{"整理会议记录", "把下面的会议记录整理成行动清单，列出负责人和截止日期。没说清楚的地方请标注「待确认」。\n\n"},
+														{"润色一段文字", "请保留原意，把下面这段文字改得简洁、自然，适合发给同事。\n\n"},
+														{"一起看看代码", "请帮我检查下面的代码，解释最可能出错的地方，并给出修改建议。\n\n"},
+													} {
+														ui.ButtonBase().Label(live(func() string { return a.tr(suggestion.label) })).Style(mygostyle.Gap(8), mygostyle.Radius(8), mygostyle.TextColor(mygostyle.Palette.Text), mygostyle.Padding(8, 13), mygostyle.Background(mygostyle.Palette.Surface.Alpha(.62)), mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Palette.Border)).Children(func() { a.text(suggestion.label); icon("arrow-right") }).OnClick(tap(func() {
+															if s.Draft == "" {
+																s.Draft = a.tr(suggestion.draft)
+															}
+															a.ReturnToComposer = true
+														}))
+													}
+												})
 											})
 										}
 									}, func() {
@@ -582,7 +594,7 @@ func (a *preview) transcript() {
 			// Shown while the transcript is scrolled away from its end, unless a
 			// keyboard takes the foot of a landscape phone.
 			flatButton("chevron-down", "回到最新").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Attach(mygostyle.AnchorBottom, mygostyle.AnchorBottom), mygostyle.Margin(0, 0, 12, 0), mygostyle.Background(mygostyle.Palette.Surface), mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Palette.Border)).Hidden(live(func() bool {
-				return phoneClient && insets.Get().Bottom > 80 && size.Get().Width > size.Get().Height || s.Scroll.MaxY() <= 0 || s.Scroll.Y() >= s.Scroll.MaxY()-48
+				return len(s.Messages) == 0 || phoneClient && insets.Get().Bottom > 80 && size.Get().Width > size.Get().Height || s.Scroll.MaxY() <= 0 || s.Scroll.Y() >= s.Scroll.MaxY()-48
 			})).OnClick(tap(func() { follow(s) }))
 		})
 	})
@@ -917,6 +929,15 @@ func (a *preview) conversationMessage(s *session, i int, m *message, reveal func
 								}
 								return "预览文本"
 							})).Disabled(live(func() bool { return a.Live == nil || a.Live.Loading["delivery-preview"] })).OnClick(tap(func() { a.previewDeliveredFile(s, m) }))
+						}
+						switch strings.ToLower(filepath.Ext(path)) {
+						case ".txt", ".md", ".markdown", ".csv", ".json", ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg":
+							a.action("打开文件").Disabled(live(func() bool { return a.Live == nil || a.Live.Client == nil })).OnClick(tap(func() {
+								if a.deliveryEndpoint(s, m) != "" {
+									a.openResource("files")
+									a.openNativeFile(path)
+								}
+							}))
 						}
 						a.action("另存到本机…").Disabled(live(func() bool { return a.Live == nil || a.Live.Loading["delivery-save"] })).OnClick(tap(func() { a.saveDeliveredFile(s, m, mygo.Dialog.Save) }))
 					})

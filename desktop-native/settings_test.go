@@ -15,12 +15,16 @@ func TestSettingsNavigationKeepsConversation(t *testing.T) {
 	a.current().Draft = "保留草稿"
 	tt := ui.NewTester(a.View, 1240, 820)
 	click(t, tt, "设置")
-	for _, entry := range settingsNav("") {
-		page := entry.Page
-		if page.ID == "" {
+	for _, page := range settingsPages {
+		if page.Group == workspaceSearchGroup {
 			continue
 		}
-		click(t, tt, page.Label)
+		if a.Settings.page().Group != page.Group {
+			click(t, tt, page.Group)
+		}
+		if page.Group != page.Label {
+			click(t, tt, page.Label)
+		}
 		if !a.Settings.Open || a.Settings.Tab != page.ID || !tt.HasText(page.Description) {
 			t.Fatalf("page %s missing", page.ID)
 		}

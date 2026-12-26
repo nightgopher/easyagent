@@ -15,6 +15,7 @@ func TestWebChatContext(t *testing.T) {
 	s := a.current()
 	s.Draft = "保留问题"
 	tt := ui.NewTester(a.View, 900, 640)
+	click(t, tt, "添加与工具")
 	click(t, tt, "网页调研")
 	w := l.Research.Chat
 	tt.SetClipboard("第一段 **原文**")

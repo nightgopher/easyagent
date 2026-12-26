@@ -9,14 +9,20 @@ import (
 
 // Business conversations show their own resources; the legacy global profile
 // and agent-lessons browser remain available to the original applications.
+func (a *preview) openAgentMemories(id, key string) {
+	b := &a.Settings.Business
+	b.Tab = "memories"
+	b.MemoryAgentID, b.MemoryQuery, b.AppliedMemoryQuery, b.MemoryOffset = id, key, key, 0
+	delete(a.Live.Data, "agent-memories")
+	a.openSettings("memory-knowledge")
+}
+
 func (a *preview) businessMemoryWorkbench() {
 	id := derived(func() string { return a.current().AgentID })
 	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Padding(14), s.Gap(10)).Children(func() {
 		a.heading(a.businessAgentName(id.Peek()) + " · 独立记忆")
 		a.action("管理此 Agent 的记忆").Style(s.AlignSelf(s.Start)).OnClick(tap(func() {
-			a.openSettings("memory-knowledge")
-			a.Settings.Business.Tab = "memories"
-			a.selectMemoryAgent(id.Get())
+			a.openAgentMemories(id.Get(), "")
 		}))
 		a.renderResourceFeedback("business-context-memory", a.refreshWorkbench)
 		ui.Show(live(func() bool { return !(a.resourceFeedback("business-context-memory", a.refreshWorkbench)) }), func() {

@@ -145,6 +145,15 @@ func TestNativeCoreBusinessAgentLifecycle(t *testing.T) {
 	a.current().Draft = "fixture_memory_save 请记住交付偏好"
 	a.submitLive()
 	waitNative(t, a, func() bool { return a.current().Run != nil && !a.current().Running && !a.current().Sending })
+	tt := ui.NewTester(a.View, 994, 786)
+	tt.Frame()
+	click(t, tt, "修改或忘记")
+	waitNative(t, a, func() bool { return !a.Live.Loading["agent-memories"] && !a.Live.Loading["business-agents"] })
+	tt.Frame()
+	if a.Settings.Business.MemoryAgentID != role.ID || a.Settings.Business.AppliedMemoryQuery != "交付偏好" || !tt.HasText("交付偏好") {
+		t.Fatal("the original conversation should open the memory it saved")
+	}
+	a.closeSettings()
 	a.startBusinessSession(role.ID)
 	waitNative(t, a, func() bool {
 		return a.current().RemoteID != "" && a.current().RemoteID != first && a.current().Workspace != ""
@@ -198,6 +207,7 @@ func TestBusinessKnowledgeBindingUsesReadableChoices(t *testing.T) {
 	a.Settings.Tab = "agents"
 	a.editBusinessAgent(a.businessAgents()[0])
 	tt := ui.NewTester(a.View, 1240, 1000)
+	click(t, tt, "模型、目录与资料")
 	click(t, tt, "知识权限：团队操作手册")
 	click(t, tt, "只读检索")
 	bindings := a.Settings.Business.Agent.Knowledge
@@ -229,5 +239,162 @@ func TestEmbeddingUnsavedSecretGuard(t *testing.T) {
 	a.Live.Confirm.Action()
 	if a.Settings.Open || a.Settings.Business.Embedding.APIKey != "" {
 		t.Fatal("discard did not clear the secret")
+	}
+}
+
+func TestNewExpertKeepsSaveAndMemoryInView(t *testing.T) {
+	for _, width := range []int{900, 994} {
+		a := businessFixture(t)
+		a.openSettings("agents")
+		a.editBusinessAgent(nativeBusinessAgent{})
+		tt := ui.NewTester(a.View, float32(width), 680)
+		if dir := os.Getenv("EASYAGENT_PREVIEW_SNAPSHOTS"); dir != "" {
+			saveSnapshot(t, tt, filepath.Join(dir, fmt.Sprintf("expert-new-%d.png", width)))
+		}
+		button, ok := tt.Find("保存专家")
+		if !ok || button.Y+button.H > 680 || !tt.HasText("启用独立记忆") || tt.HasText("停用此专家") || tt.HasText("工作目录（可选）") {
+			t.Errorf("new expert form at %d: save=%+v", width, button)
+		}
+		form := &a.Settings.Business.Agent
+		form.Name, form.Instructions = "会议助手", "只整理用户提供的会议记录。"
+		touch()
+		tt.Frame()
+		click(t, tt, "模型、目录与资料")
+		if !tt.HasText("工作目录（可选）") {
+			t.Fatal("advanced fields inaccessible")
+		}
+		form.Workspace = "/demo/周会"
+		click(t, tt, "模型、目录与资料")
+		if form.Name != "会议助手" || form.Workspace != "/demo/周会" || !a.settingsFormDirty() {
+			t.Fatal("collapsing the form lost unsaved fields")
+		}
+	}
+}
+
+func TestMemoryEntryFromOriginalConversation(t *testing.T) {
+	a := businessFixture(t)
+	c := a.current()
+	c.AgentID, c.Application, c.Draft = desktopStewardID, "business", "还有一件事"
+	c.Messages = []*message{
+		{User: true, Text: "以后开发用 Codex"},
+		{Kind: "tool", Tool: "memory_save", Status: "完成", Result: `{"id":"m1","agent_id":"agent-steward","scope":"agent","key":"委派偏好","version":2}`},
+		{Text: "好的，已保存。"},
+	}
+	tt := ui.NewTester(a.View, 994, 786)
+	if !tt.HasText("管家已记住 · 委派偏好") {
+		t.Fatalf("memory change buried in execution steps: %v", tt.Texts())
+	}
+	click(t, tt, "修改或忘记")
+	b := &a.Settings.Business
+	if a.Settings.Tab != "memory-knowledge" || b.Tab != "memories" || b.MemoryAgentID != desktopStewardID || b.AppliedMemoryQuery != "委派偏好" || c.Draft != "还有一件事" {
+		t.Fatal("wrong memory owner or lost draft")
+	}
+}
+
+func TestMemoryNoticeChecksSuccessfulSaveAndOwner(t *testing.T) {
+	a := businessFixture(t)
+	c := a.current()
+	c.AgentID = "agent-support"
+	c.Messages = []*message{
+		{User: true, Text: "修改记忆"},
+		{Kind: "tool", Tool: "memory_save", Status: "失败", Result: `{"id":"1","agent_id":"agent-support","key":"失败记录"}`},
+		{Kind: "tool", Tool: "memory_save", Status: "完成", Result: `{"id":"2","agent_id":"agent-review","key":"其他专家"}`},
+		{Text: "收到。"},
+	}
+	tt := ui.NewTester(a.View, 994, 786)
+	if tt.HasText("修改或忘记") {
+		t.Fatal("failed or foreign records must not be actionable")
+	}
+}
+
+func TestMemoryProfileCorrectionUsesOriginalRevision(t *testing.T) {
+	a := businessFixture(t)
+	body := make(chan map[string]any, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path != "/profile" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Method == http.MethodPut {
+			var payload map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+				t.Error(err)
+			}
+			body <- payload
+			fmt.Fprintln(w, `{"status":"ok"}`)
+			return
+		}
+		fmt.Fprintln(w, `{"total_facts":1,"categories":[{"name":"general","label":"通用","facts":[{"key":"语言","value":"保留术语","updated":"2026-01-01T00:00:01Z"}]}]}`)
+	}))
+	defer server.Close()
+	l := a.Live
+	l.Client, _ = newBackendClient(server.URL, "")
+	a.Settings.Open, a.Settings.Tab, a.Settings.Business.Tab = true, "memory-knowledge", "profile"
+	l.Data["profile"] = map[string]any{"total_facts": 1, "categories": []any{map[string]any{"name": "general", "label": "通用", "facts": []any{map[string]any{"key": "语言", "value": "中文", "updated": "2026-01-01T00:00:00Z"}}}}}
+	tt := ui.NewTester(a.View, 994, 786)
+	click(t, tt, "修正记忆：语言")
+	click(t, tt, "修正内容")
+	tt.Type("保留术语")
+	tt.Frame()
+	click(t, tt, "保存修正")
+	waitNative(t, a, func() bool { return !l.Loading["profile-edit"] && !l.Loading["profile"] })
+	select {
+	case v := <-body:
+		if v["key"] != "语言" || v["updated"] != "2026-01-01T00:00:00Z" || v["category"] != "general" || !strings.Contains(str(v["value"]), "保留术语") {
+			t.Fatal("wrong revision", v)
+		}
+	default:
+		t.Fatal("no correction submitted", l.Error)
+	}
+	tt.Frame()
+	if !tt.HasText("保留术语") || tt.HasText("修正内容") {
+		t.Fatalf("stale profile view: %v", tt.Texts())
+	}
+}
+
+func TestMemoryListRefreshesCorrectionsAndDeletion(t *testing.T) {
+	a := businessFixture(t)
+	s := &a.Settings.Business
+	a.Settings.Open, a.Settings.Tab, s.Tab, s.MemoryAgentID = true, "memory-knowledge", "memories", "agent-support"
+	tt := ui.NewTester(a.View, 994, 786)
+	if !tt.HasText("交付偏好") {
+		t.Fatal("missing initial memory")
+	}
+	l := a.Live
+	refresh := func(rows []nativeAgentMemory) {
+		l.Versions["agent-memories"]++
+		l.Data["agent-memories"] = map[string]any{"memories": rows}
+		touch()
+		tt.Frame()
+	}
+	refresh([]nativeAgentMemory{{ID: "memory-one", Key: "交付偏好", Content: "改为 Markdown 交付", Version: 2}})
+	if !tt.HasText("改为 Markdown 交付") || tt.HasText("项目联系窗口") {
+		t.Fatal("same-owner refresh left stale records visible")
+	}
+	refresh(nil)
+	if tt.HasText("交付偏好") || !tt.HasText("还没有匹配的记忆") {
+		t.Fatal("deleted memory still shown")
+	}
+}
+
+func TestMemoryOwnerSwitchDoesNotShowPreviousOwner(t *testing.T) {
+	a := businessFixture(t)
+	s := &a.Settings.Business
+	l := a.Live
+	l.Data["business-agents"] = map[string]any{"agents": []nativeBusinessAgent{{ID: "agent-support", Name: "客户反馈助手", MemoryEnabled: true}, {ID: desktopStewardID, Name: "个人管家", MemoryEnabled: true}}}
+	a.Settings.Open, a.Settings.Tab, s.Tab, s.MemoryAgentID = true, "memory-knowledge", "memories", "agent-support"
+	s.MemoryQuery, s.AppliedMemoryQuery = "偏好", "偏好"
+	tt := ui.NewTester(a.View, 994, 786)
+	if !tt.HasText("交付偏好") {
+		t.Fatal("no fixture memory")
+	}
+	click(t, tt, "个人管家记忆")
+	if tt.HasText("交付偏好") || s.MemoryAgentID != desktopStewardID || s.AppliedMemoryQuery != "" || s.MemoryQuery != "" {
+		t.Fatal("previous owner persisted after switching")
+	}
+	click(t, tt, "专家记忆")
+	if s.MemoryAgentID != "agent-support" || tt.HasText("管理委派偏好") {
+		t.Fatal("steward must not be the default custom expert")
 	}
 }
